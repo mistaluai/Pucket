@@ -1,10 +1,18 @@
 from datetime import datetime, timezone
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
+from interfaces.prompt_service import PromptServiceProtocol
+from schemas.prompts import (
+    ArchivePromptResponse,
+    PromptListResponse,
+    PromptResponse,
+    PromptSummaryResponse,
+    PromptVersionResponse,
+)
 from services.errors import ConflictError, NotFoundError
 
 
-class PromptService:
+class PromptService(PromptServiceProtocol):
     """Standalone service layer that fakes domain outputs directly."""
 
     def __init__(self) -> None:
@@ -17,8 +25,8 @@ class PromptService:
         }
 
     @staticmethod
-    def _now_iso() -> str:
-        return datetime.now(timezone.utc).isoformat()
+    def _now() -> datetime:
+        return datetime.now(timezone.utc)
 
     def _upsert_label(self, prompt_id: str, label_value: str, version_number: int) -> None:
         """Upserts (prompt_id, label_value) -> version_number without mutating versions."""
@@ -41,32 +49,32 @@ class PromptService:
         project_id: str,
         name: str,
         template: str,
-        config: Dict | None = None,
+        config: Dict[str, Any] | None = None,
         labels: List[str] | None = None,
-    ) -> dict:
+    ) -> PromptResponse:
         if name == "existing-prompt":
             raise ConflictError(f"Prompt '{name}' already exists in project '{project_id}'.")
 
-        now = self._now_iso()
+        now = self._now()
         for label in sorted(set(labels or [])):
             self._upsert_label(name, label, 1)
 
-        return {
-            "project_id": project_id,
-            "name": name,
-            "archived": False,
-            "created_at": now,
-            "updated_at": now,
-            "labels": self._get_labels_for_prompt(name),
-            "versions": [
-                {
-                    "version": 1,
-                    "template": template,
-                    "config": config or {},
-                    "created_at": now,
-                }
+        return PromptResponse(
+            project_id=project_id,
+            name=name,
+            archived=False,
+            created_at=now,
+            updated_at=now,
+            labels=self._get_labels_for_prompt(name),
+            versions=[
+                PromptVersionResponse(
+                    version=1,
+                    template=template,
+                    config=config or {},
+                    created_at=now,
+                )
             ],
-        }
+        )
 
     async def list_prompts(
         self,
@@ -74,54 +82,54 @@ class PromptService:
         page: int = 1,
         page_size: int = 10,
         include_archived: bool = False,
-    ) -> dict:
-        now = self._now_iso()
+    ) -> PromptListResponse:
+        now = self._now()
 
-        faked_prompts: List[dict] = [
-            {
-                "project_id": project_id,
-                "name": "welcome-email",
-                "archived": False,
-                "latest_version": 1,
-                "labels": self._get_labels_for_prompt("welcome-email"),
-                "created_at": now,
-                "updated_at": now,
-            },
-            {
-                "project_id": project_id,
-                "name": "draft-classifier",
-                "archived": False,
-                "latest_version": 1,
-                "labels": self._get_labels_for_prompt("draft-classifier"),
-                "created_at": now,
-                "updated_at": now,
-            },
-            {
-                "project_id": project_id,
-                "name": "old-archived-prompt",
-                "archived": True,
-                "latest_version": 1,
-                "labels": self._get_labels_for_prompt("old-archived-prompt"),
-                "created_at": now,
-                "updated_at": now,
-            },
+        faked_prompts: List[PromptSummaryResponse] = [
+            PromptSummaryResponse(
+                project_id=project_id,
+                name="welcome-email",
+                archived=False,
+                latest_version=1,
+                labels=self._get_labels_for_prompt("welcome-email"),
+                created_at=now,
+                updated_at=now,
+            ),
+            PromptSummaryResponse(
+                project_id=project_id,
+                name="draft-classifier",
+                archived=False,
+                latest_version=1,
+                labels=self._get_labels_for_prompt("draft-classifier"),
+                created_at=now,
+                updated_at=now,
+            ),
+            PromptSummaryResponse(
+                project_id=project_id,
+                name="old-archived-prompt",
+                archived=True,
+                latest_version=1,
+                labels=self._get_labels_for_prompt("old-archived-prompt"),
+                created_at=now,
+                updated_at=now,
+            ),
         ]
 
-        items = [p for p in faked_prompts if include_archived or not p["archived"]]
+        items = [p for p in faked_prompts if include_archived or not p.archived]
         total = len(items)
         total_pages = (total + page_size - 1) // page_size if total > 0 else 1
         start = (page - 1) * page_size
         end = start + page_size
 
-        return {
-            "items": items[start:end],
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": total_pages,
-        }
+        return PromptListResponse(
+            items=items[start:end],
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+        )
 
-    async def archive_prompt(self, project_id: str, prompt_name: str) -> dict:
+    async def archive_prompt(self, project_id: str, prompt_name: str) -> ArchivePromptResponse:
         if prompt_name == "missing-prompt":
             raise NotFoundError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
 
@@ -131,9 +139,9 @@ class PromptService:
                 f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
             )
 
-        return {
-            "status": "archived",
-            "project_id": project_id,
-            "prompt_name": prompt_name,
-            "archived_at": self._now_iso(),
-        }
+        return ArchivePromptResponse(
+            status="archived",
+            project_id=project_id,
+            prompt_name=prompt_name,
+            archived_at=self._now(),
+        )

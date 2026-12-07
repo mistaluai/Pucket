@@ -95,6 +95,9 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug):
         {},                                           # empty body
         {"name": "valid-slug", "template": "hi", "config": "not-a-dict"},
         {"name": "valid-slug", "template": "hi", "labels": "not-a-list"},
+        {"name": "valid-slug", "template": "hi", "labels": [""]},
+        {"name": "valid-slug", "template": "hi", "labels": ["Invalid_Label!"]},
+        {"name": "valid-slug", "template": "hi", "labels": ["-leading-hyphen"]},
     ],
 )
 def test_create_prompt_schema_validation_returns_422(client, invalid_payload):
