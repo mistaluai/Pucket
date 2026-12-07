@@ -5,7 +5,7 @@ from fastapi import status
 
 from main import app
 from routers.prompts import get_prompt_service
-from services.mock.prompt_mock import ConflictError, NotFoundError, ValidationDomainError
+from services.errors import ConflictError, NotFoundError, ValidationDomainError
 
 
 @pytest.fixture(autouse=True)
@@ -35,11 +35,12 @@ def test_create_prompt_success(client):
     assert data["archived"] is False
     assert data["created_at"]
     assert data["updated_at"]
+    assert data["labels"] == {"production": 1, "staging": 1}
     assert len(data["versions"]) == 1
     assert data["versions"][0]["version"] == 1
     assert data["versions"][0]["template"] == "Review this diff: {{diff}}"
     assert data["versions"][0]["config"] == {"temperature": 0.2}
-    assert data["versions"][0]["labels"] == ["production", "staging"]
+    assert "labels" not in data["versions"][0]
 
 
 def test_create_prompt_minimal_payload_defaults(client):
@@ -51,9 +52,11 @@ def test_create_prompt_minimal_payload_defaults(client):
     response = client.post("/projects/proj-1/prompts", json=payload)
 
     assert response.status_code == status.HTTP_201_CREATED
-    version = response.json()["versions"][0]
+    data = response.json()
+    assert data["labels"] == {}
+    version = data["versions"][0]
     assert version["config"] == {}
-    assert version["labels"] == []
+    assert "labels" not in version
 
 
 @pytest.mark.parametrize(
@@ -123,6 +126,11 @@ def test_list_prompts_default_excludes_archived(client):
     assert data["total_pages"] == 1
     names = [item["name"] for item in data["items"]]
     assert names == ["welcome-email", "draft-classifier"]
+    assert all("versions" not in item for item in data["items"])
+    assert data["items"][0]["latest_version"] == 1
+    assert data["items"][0]["labels"] == {"production": 1}
+    assert data["items"][1]["latest_version"] == 1
+    assert data["items"][1]["labels"] == {}
 
 
 def test_list_prompts_include_archived_and_pagination(client):
@@ -262,3 +270,30 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(client
 
     assert mock_service.archive_prompt.await_count == 3
     mock_service.archive_prompt.assert_any_await(project_id="p1", prompt_name="ok-prompt")
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_status"),
+    [
+        (NotFoundError("project missing"), status.HTTP_404_NOT_FOUND),
+        (ValidationDomainError("invalid domain input"), status.HTTP_422_UNPROCESSABLE_CONTENT),
+        (ConflictError("already exists"), status.HTTP_409_CONFLICT),
+    ],
+)
+def test_global_exception_handlers_cover_all_prompt_routes(client, exc, expected_status):
+    mock_service = AsyncMock()
+    mock_service.create_prompt_with_v1.side_effect = exc
+    mock_service.list_prompts.side_effect = exc
+    mock_service.archive_prompt.side_effect = exc
+    app.dependency_overrides[get_prompt_service] = lambda: mock_service
+
+    create_resp = client.post(
+        "/projects/missing-proj/prompts",
+        json={"name": "my-prompt", "template": "hi"},
+    )
+    list_resp = client.get("/projects/missing-proj/prompts")
+    archive_resp = client.delete("/projects/missing-proj/prompts/my-prompt")
+
+    for resp in (create_resp, list_resp, archive_resp):
+        assert resp.status_code == expected_status
+        assert resp.json()["detail"] == str(exc)

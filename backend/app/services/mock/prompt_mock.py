@@ -1,24 +1,23 @@
 from datetime import datetime, timezone
 import re
-from typing import Dict, List
+from typing import Dict, List, Tuple
+
+from services.errors import ConflictError, NotFoundError, ValidationDomainError
 
 SLUG_REGEX = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
-class ConflictError(Exception):
-    """Raised when an operation conflicts with current prompt state."""
-
-
-class NotFoundError(Exception):
-    """Raised when a prompt does not exist."""
-
-
-class ValidationDomainError(Exception):
-    """Raised when domain input rules fail."""
-
-
 class PromptService:
     """Standalone service layer that fakes domain outputs directly."""
+
+    def __init__(self) -> None:
+        # Models the prompt_labels table: (prompt_id, label_value) -> version_number.
+        # The composite key enforces the unique constraint on (prompt_id, label_value),
+        # so one label points to at most one version and PUT is an upsert.
+        self._prompt_labels: Dict[Tuple[str, str], int] = {
+            ("welcome-email", "production"): 1,
+            ("staging-bot", "staging"): 1,
+        }
 
     @staticmethod
     def _now_iso() -> str:
@@ -30,6 +29,22 @@ class PromptService:
             raise ValidationDomainError(
                 "Prompt name must be a valid slug (lowercase alphanumeric and hyphens only)."
             )
+
+    def _upsert_label(self, prompt_id: str, label_value: str, version_number: int) -> None:
+        """Upserts (prompt_id, label_value) -> version_number without mutating versions."""
+        self._prompt_labels[(prompt_id, label_value)] = version_number
+
+    def _get_labels_for_prompt(self, prompt_id: str) -> Dict[str, int]:
+        """Returns {label_value: version_number} pointers for a prompt."""
+        return {
+            label: version
+            for (pid, label), version in sorted(self._prompt_labels.items())
+            if pid == prompt_id
+        }
+
+    def _has_active_labels(self, prompt_id: str) -> bool:
+        """Checks whether any label points to this prompt (EXISTS query)."""
+        return any(pid == prompt_id for pid, _ in self._prompt_labels)
 
     async def create_prompt_with_v1(
         self,
@@ -45,7 +60,8 @@ class PromptService:
             raise ConflictError(f"Prompt '{name}' already exists in project '{project_id}'.")
 
         now = self._now_iso()
-        clean_labels = sorted(set(labels or []))
+        for label in sorted(set(labels or [])):
+            self._upsert_label(name, label, 1)
 
         return {
             "project_id": project_id,
@@ -53,12 +69,12 @@ class PromptService:
             "archived": False,
             "created_at": now,
             "updated_at": now,
+            "labels": self._get_labels_for_prompt(name),
             "versions": [
                 {
                     "version": 1,
                     "template": template,
                     "config": config or {},
-                    "labels": clean_labels,
                     "created_at": now,
                 }
             ],
@@ -78,49 +94,28 @@ class PromptService:
                 "project_id": project_id,
                 "name": "welcome-email",
                 "archived": False,
+                "latest_version": 1,
+                "labels": self._get_labels_for_prompt("welcome-email"),
                 "created_at": now,
                 "updated_at": now,
-                "versions": [
-                    {
-                        "version": 1,
-                        "template": "Write a welcome email to {{user_name}}.",
-                        "config": {"temperature": 0.7},
-                        "labels": ["production"],
-                        "created_at": now,
-                    }
-                ],
             },
             {
                 "project_id": project_id,
                 "name": "draft-classifier",
                 "archived": False,
+                "latest_version": 1,
+                "labels": self._get_labels_for_prompt("draft-classifier"),
                 "created_at": now,
                 "updated_at": now,
-                "versions": [
-                    {
-                        "version": 1,
-                        "template": "Classify intent: {{input}}",
-                        "config": {"temperature": 0.1},
-                        "labels": [],
-                        "created_at": now,
-                    }
-                ],
             },
             {
                 "project_id": project_id,
                 "name": "old-archived-prompt",
                 "archived": True,
+                "latest_version": 1,
+                "labels": self._get_labels_for_prompt("old-archived-prompt"),
                 "created_at": now,
                 "updated_at": now,
-                "versions": [
-                    {
-                        "version": 1,
-                        "template": "Legacy prompt template",
-                        "config": {},
-                        "labels": [],
-                        "created_at": now,
-                    }
-                ],
             },
         ]
 
@@ -142,13 +137,8 @@ class PromptService:
         if prompt_name == "missing-prompt":
             raise NotFoundError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
 
-        active_labels_by_prompt: Dict[str, List[str]] = {
-            "welcome-email": ["production"],
-            "staging-bot": ["staging"],
-        }
-
-        active_labels = active_labels_by_prompt.get(prompt_name, [])
-        if active_labels:
+        if self._has_active_labels(prompt_name):
+            active_labels = list(self._get_labels_for_prompt(prompt_name).keys())
             raise ConflictError(
                 f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
             )

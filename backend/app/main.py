@@ -1,5 +1,24 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 from routers.prompts import router as prompts_router
+from services.errors import ConflictError, NotFoundError, ValidationDomainError
+
+
+def register_exception_handlers(application: FastAPI) -> None:
+    """Register global handlers mapping domain errors to HTTP status codes."""
+    error_status_map = (
+        (ValidationDomainError, status.HTTP_422_UNPROCESSABLE_CONTENT),
+        (NotFoundError, status.HTTP_404_NOT_FOUND),
+        (ConflictError, status.HTTP_409_CONFLICT),
+    )
+
+    for exc_class, status_code in error_status_map:
+        async def _handler(_request: Request, exc: Exception, code: int = status_code) -> JSONResponse:
+            return JSONResponse(status_code=code, content={"detail": str(exc)})
+
+        application.add_exception_handler(exc_class, _handler)
+
 
 app = FastAPI(title="Prompt Service")
+register_exception_handlers(app)
 app.include_router(prompts_router)
