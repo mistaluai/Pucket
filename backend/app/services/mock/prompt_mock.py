@@ -1,10 +1,7 @@
 from datetime import datetime, timezone
-import re
 from typing import Dict, List, Tuple
 
-from services.errors import ConflictError, NotFoundError, ValidationDomainError
-
-SLUG_REGEX = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+from services.errors import ConflictError, NotFoundError
 
 
 class PromptService:
@@ -22,13 +19,6 @@ class PromptService:
     @staticmethod
     def _now_iso() -> str:
         return datetime.now(timezone.utc).isoformat()
-
-    @staticmethod
-    def _validate_slug(name: str) -> None:
-        if not SLUG_REGEX.match(name):
-            raise ValidationDomainError(
-                "Prompt name must be a valid slug (lowercase alphanumeric and hyphens only)."
-            )
 
     def _upsert_label(self, prompt_id: str, label_value: str, version_number: int) -> None:
         """Upserts (prompt_id, label_value) -> version_number without mutating versions."""
@@ -54,8 +44,6 @@ class PromptService:
         config: Dict | None = None,
         labels: List[str] | None = None,
     ) -> dict:
-        self._validate_slug(name)
-
         if name == "existing-prompt":
             raise ConflictError(f"Prompt '{name}' already exists in project '{project_id}'.")
 

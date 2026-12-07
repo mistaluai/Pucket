@@ -5,7 +5,7 @@ from fastapi import status
 
 from main import app
 from routers.prompts import get_prompt_service
-from services.errors import ConflictError, NotFoundError, ValidationDomainError
+from services.errors import ConflictError, NotFoundError
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +63,7 @@ def test_create_prompt_minimal_payload_defaults(client):
     "bad_slug",
     [
         "",
+        "a" * 101,         # exceeds max_length
         "Invalid_Slug!",
         "My-Prompt",       # uppercase letters
         "-leading-hyphen", # leading hyphen
@@ -80,7 +81,9 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug):
     response = client.post("/projects/proj-1/prompts", json=payload)
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    assert "slug" in response.json()["detail"].lower()
+    detail = response.json()["detail"]
+    assert isinstance(detail, list)
+    assert any(err["loc"] == ["body", "name"] for err in detail)
 
 
 @pytest.mark.parametrize(
@@ -215,7 +218,15 @@ def test_archive_prompt_active_labels_conflict_returns_409(client, protected_pro
 
 def test_router_delegates_and_maps_service_errors_via_dependency_override(client):
     mock_service = AsyncMock()
-    mock_service.create_prompt_with_v1.side_effect = ValidationDomainError("bad domain input")
+    mock_service.create_prompt_with_v1.return_value = {
+        "project_id": "p1",
+        "name": "my-prompt",
+        "archived": False,
+        "created_at": "2026-12-07T00:00:00Z",
+        "updated_at": "2026-12-07T00:00:00Z",
+        "labels": {},
+        "versions": [{"version": 1, "template": "hi", "config": {}, "created_at": "2026-12-07T00:00:00Z"}],
+    }
     mock_service.list_prompts.return_value = {
         "items": [],
         "total": 0,
@@ -230,13 +241,13 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(client
     ]
     app.dependency_overrides[get_prompt_service] = lambda: mock_service
 
-    # 1. Create delegation + 422 mapping
+    # 1. Create delegation
     create_resp = client.post(
         "/projects/p1/prompts",
         json={"name": "my-prompt", "template": "hi"},
     )
-    assert create_resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    assert create_resp.json()["detail"] == "bad domain input"
+    assert create_resp.status_code == status.HTTP_201_CREATED
+    assert create_resp.json()["name"] == "my-prompt"
     mock_service.create_prompt_with_v1.assert_awaited_once_with(
         project_id="p1",
         name="my-prompt",
@@ -276,7 +287,6 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(client
     ("exc", "expected_status"),
     [
         (NotFoundError("project missing"), status.HTTP_404_NOT_FOUND),
-        (ValidationDomainError("invalid domain input"), status.HTTP_422_UNPROCESSABLE_CONTENT),
         (ConflictError("already exists"), status.HTTP_409_CONFLICT),
     ],
 )

@@ -4,7 +4,3 @@ class ConflictError(Exception):
 
 class NotFoundError(Exception):
     """Raised when a requested resource does not exist."""
-
-
-class ValidationDomainError(Exception):
-    """Raised when domain input rules fail."""

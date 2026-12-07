@@ -1,13 +1,12 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from routers.prompts import router as prompts_router
-from services.errors import ConflictError, NotFoundError, ValidationDomainError
+from services.errors import ConflictError, NotFoundError
 
 
 def register_exception_handlers(application: FastAPI) -> None:
     """Register global handlers mapping domain errors to HTTP status codes."""
     error_status_map = (
-        (ValidationDomainError, status.HTTP_422_UNPROCESSABLE_CONTENT),
         (NotFoundError, status.HTTP_404_NOT_FOUND),
         (ConflictError, status.HTTP_409_CONFLICT),
     )
