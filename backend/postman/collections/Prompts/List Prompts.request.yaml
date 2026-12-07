@@ -1,0 +1,8 @@
+$kind: http-request
+url: http://localhost:8000/projects/project-123/prompts?page=1&page_size=10&include_archived=false
+method: GET
+queryParams:
+  page: "1"
+  page_size: "10"
+  include_archived: "false"
+order: 2000

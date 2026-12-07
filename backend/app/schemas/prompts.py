@@ -1,8 +1,10 @@
-from typing import Dict, List
-from pydantic import BaseModel, Field
+from datetime import datetime
+from typing import Annotated, Any, Dict, List
+from pydantic import BaseModel, Field, PositiveInt
 
 
 SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+LabelName = Annotated[str, Field(min_length=1, max_length=100, pattern=SLUG_PATTERN)]
 
 
 class CreatePromptRequest(BaseModel):
@@ -14,5 +16,47 @@ class CreatePromptRequest(BaseModel):
         examples=["code-reviewer"],
     )
     template: str = Field(..., min_length=1, examples=["Review this diff: {{diff}}"])
-    config: Dict = Field(default_factory=dict)
-    labels: List[str] = Field(default_factory=list)
+    config: Dict[str, Any] = Field(default_factory=dict)
+    labels: List[LabelName] = Field(default_factory=list)
+
+
+class PromptVersionResponse(BaseModel):
+    version: PositiveInt
+    template: str
+    config: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class PromptResponse(BaseModel):
+    project_id: str
+    name: str
+    archived: bool
+    created_at: datetime
+    updated_at: datetime
+    labels: Dict[LabelName, PositiveInt] = Field(default_factory=dict)
+    versions: List[PromptVersionResponse]
+
+
+class PromptSummaryResponse(BaseModel):
+    project_id: str
+    name: str
+    archived: bool
+    latest_version: PositiveInt
+    labels: Dict[LabelName, PositiveInt] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+
+class PromptListResponse(BaseModel):
+    items: List[PromptSummaryResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class ArchivePromptResponse(BaseModel):
+    status: str
+    project_id: str
+    prompt_name: str
+    archived_at: datetime
