@@ -1,7 +1,11 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 from typing import Dict, Optional
 from uuid import UUID, uuid4
+
+SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
+SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
 
 
 @dataclass(frozen=True)
@@ -22,12 +26,37 @@ class MockAuthRepository:
         self._users_by_id: Dict[UUID, UserRecord] = {}
         self._users_by_email: Dict[str, UUID] = {}
         self._tokens: Dict[str, UUID] = {}
+        self._seed_data()
 
     def reset(self) -> None:
-        """Clear all stored users and tokens."""
+        """Restore the repository to its initial seeded state."""
         self._users_by_id.clear()
         self._users_by_email.clear()
         self._tokens.clear()
+        self._seed_data()
+
+    def _seed_data(self) -> None:
+        """Populate default users linked to seeded projects."""
+        default_hash = hashlib.sha256("password123".encode("utf-8")).hexdigest()
+        seeded_users = (
+            UserRecord(
+                id=SEED_OWNER_ID,
+                email="owner@pucket.dev",
+                password_hash=default_hash,
+                full_name="Project Owner",
+                created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            ),
+            UserRecord(
+                id=SEED_COLLAB_ID,
+                email="collab@pucket.dev",
+                password_hash=default_hash,
+                full_name="Project Collaborator",
+                created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            ),
+        )
+        for user in seeded_users:
+            self._users_by_id[user.id] = user
+            self._users_by_email[user.email] = user.id
 
     def create_user(
         self,
