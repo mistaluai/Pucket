@@ -4,3 +4,7 @@ class ConflictError(Exception):
 
 class NotFoundError(Exception):
     """Raised when a requested resource does not exist."""
+
+
+class UnauthorizedError(Exception):
+    """Raised when authentication credentials are invalid."""

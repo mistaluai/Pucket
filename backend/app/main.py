@@ -1,7 +1,8 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from routers.prompts import router as prompts_router
-from services.errors import ConflictError, NotFoundError
+from services.errors import ConflictError, NotFoundError, UnauthorizedError
+from routers.auth import auth_router
 
 
 def register_exception_handlers(application: FastAPI) -> None:
@@ -9,10 +10,14 @@ def register_exception_handlers(application: FastAPI) -> None:
     error_status_map = (
         (NotFoundError, status.HTTP_404_NOT_FOUND),
         (ConflictError, status.HTTP_409_CONFLICT),
+        (UnauthorizedError, status.HTTP_401_UNAUTHORIZED),
     )
 
     for exc_class, status_code in error_status_map:
-        async def _handler(_request: Request, exc: Exception, code: int = status_code) -> JSONResponse:
+
+        async def _handler(
+            _request: Request, exc: Exception, code: int = status_code
+        ) -> JSONResponse:
             return JSONResponse(status_code=code, content={"detail": str(exc)})
 
         application.add_exception_handler(exc_class, _handler)
@@ -21,3 +26,4 @@ def register_exception_handlers(application: FastAPI) -> None:
 app = FastAPI(title="Prompt Service")
 register_exception_handlers(app)
 app.include_router(prompts_router)
+app.include_router(auth_router)
