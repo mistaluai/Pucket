@@ -1,0 +1,6 @@
+$kind: http-request
+url: http://localhost:8000/auth/me
+method: GET
+headers:
+  Authorization: Bearer {{access_token}}
+order: 3000

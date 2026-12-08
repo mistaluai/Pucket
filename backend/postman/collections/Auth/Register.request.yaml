@@ -1,0 +1,12 @@
+$kind: http-request
+url: http://localhost:8000/auth/register
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "email": "ziad@example.com",
+      "password": "securepassword123",
+      "full_name": "Ziad Nasser"
+    }
+order: 1000
