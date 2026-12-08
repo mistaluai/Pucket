@@ -1,18 +1,14 @@
+from core.dependencies import get_prompt_service
 from fastapi import APIRouter, Depends, Query, status
-from interfaces.prompt_service import PromptServiceProtocol
+from interfaces.services.prompt_service import PromptServiceProtocol
 from schemas.prompts import (
     ArchivePromptResponse,
     CreatePromptRequest,
     PromptListResponse,
     PromptResponse,
 )
-from services.mock.prompt_mock import PromptService
 
 router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
-
-
-def get_prompt_service() -> PromptServiceProtocol:
-    return PromptService()
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=PromptResponse)

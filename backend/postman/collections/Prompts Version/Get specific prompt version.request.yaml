@@ -1,0 +1,4 @@
+$kind: http-request
+url: http://localhost:8000/projects/project-123/prompts/luai/versions/2
+method: GET
+order: 3000
