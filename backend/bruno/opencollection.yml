@@ -1,0 +1,26 @@
+opencollection: 1.0.0
+info:
+  name: Pucket API
+config:
+  proxy:
+    inherit: true
+    config:
+      protocol: http
+      hostname: ""
+      port: ""
+      auth:
+        username: ""
+        password: ""
+      bypassProxy: ""
+runtime:
+  variables:
+    - name: baseUrl
+      value: http://localhost:8000
+    - name: access_token
+      value: ""
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git
