@@ -377,3 +377,22 @@ class MockPromptRepository:
         if prompt_id is None:
             return False
         return any(pid == prompt_id for pid, _ in self._prompt_labels)
+    
+
+    def delete_label(
+        self,
+        project_id: str,
+        prompt_name: str,
+        label_value: str,
+    ) -> bool:
+        """Delete a label from a prompt.
+
+        Returns True if the label existed and was deleted.
+        Returns False if the label did not exist.
+        """
+        prompt_id = self._prompt_index.get((project_id, prompt_name))
+
+        if prompt_id is None:
+            return False
+
+        return self._prompt_labels.pop((prompt_id, label_value), None) is not None
