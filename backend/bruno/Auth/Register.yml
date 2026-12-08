@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: http://localhost:8000/auth/register
+  url: "{{baseUrl}}/auth/register"
   body:
     type: json
     data: |-

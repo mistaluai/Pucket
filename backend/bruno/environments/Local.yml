@@ -1,0 +1,16 @@
+name: Local
+variables:
+  - name: baseUrl
+    value: http://localhost:8000
+    description: ""
+  - name: project_id
+    value: project-123
+    description: ""
+  - name: prompt_name
+    value: code-reviewer
+    description: ""
+  - name: version_number
+    value:
+      type: number
+      data: "2"
+    description: ""

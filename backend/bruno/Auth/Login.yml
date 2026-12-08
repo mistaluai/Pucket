@@ -5,7 +5,8 @@ info:
 
 http:
   method: POST
-  url: http://localhost:8000/auth/login
+  url: "{{baseUrl}}/auth/login"
+
   body:
     type: json
     data: |-
@@ -14,6 +15,14 @@ http:
         "password": "securepassword123"
       }
   auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 200 && res.body?.access_token) {
+          bru.setVar("access_token", res.body.access_token);
+        }
 
 settings:
   encodeUrl: true

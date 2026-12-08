@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: http://localhost:8000/projects/project-123/prompts/luai/versions
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/versions"
   body:
     type: json
     data: |-
@@ -17,7 +17,7 @@ http:
           "max_tokens": 3000,
           "top_p": 0.9
         },
-        "change_summary": "Added bla bla"
+        "change_summary": "Added detailed review criteria"
       }
   auth: inherit
 

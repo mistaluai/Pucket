@@ -5,16 +5,11 @@ info:
 
 http:
   method: GET
-  url: http://localhost:8000/auth/me
+  url: "{{baseUrl}}/auth/me"
   headers:
     - name: Authorization
       value: Bearer {{access_token}}
   auth: inherit
-
-runtime:
-  variables:
-    - name: access_token
-      value: mock-token-4e2a6dde-80fb-4422-bbee-3da56cd78f3e
 
 settings:
   encodeUrl: true
