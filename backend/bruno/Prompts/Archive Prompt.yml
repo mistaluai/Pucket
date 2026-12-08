@@ -5,7 +5,7 @@ info:
 
 http:
   method: DELETE
-  url: http://localhost:8000/projects/project-123/prompts/code-reviewer
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}"
   auth: inherit
 
 settings:

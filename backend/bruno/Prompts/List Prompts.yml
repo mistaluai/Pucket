@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: http://localhost:8000/projects/project-123/prompts?page=1&page_size=10&include_archived=false
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts?page=1&page_size=10&include_archived=false"
   params:
     - name: page
       value: "1"

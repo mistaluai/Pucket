@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: http://localhost:8000/projects/project-123/prompts
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts"
   body:
     type: json
     data: |-
