@@ -1,0 +1,29 @@
+info:
+  name: Create Prompt Version
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: http://localhost:8000/projects/project-123/prompts/luai/versions
+  body:
+    type: json
+    data: |-
+      {
+        "template": "You are an expert Python code reviewer. Review this diff: {{diff}}. Identify bugs, security vulnerabilities, and performance issues.",
+        "config": {
+          "model": "gpt-4.1",
+          "temperature": 0.2,
+          "max_tokens": 3000,
+          "top_p": 0.9
+        },
+        "change_summary": "Added bla bla"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

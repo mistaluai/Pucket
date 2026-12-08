@@ -1,0 +1,26 @@
+info:
+  name: List Prompts
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: http://localhost:8000/projects/project-123/prompts?page=1&page_size=10&include_archived=false
+  params:
+    - name: page
+      value: "1"
+      type: query
+    - name: page_size
+      value: "10"
+      type: query
+    - name: include_archived
+      value: "false"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,16 @@
+info:
+  name: Get specific prompt version
+  type: http
+  seq: 3
+
+http:
+  method: GET
+  url: http://localhost:8000/projects/project-123/prompts/luai/versions/2
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

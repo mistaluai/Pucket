@@ -1,7 +1,0 @@
-$kind: http-request
-url: http://localhost:8000/projects/project-123/prompts/luai/versions?page=1&page_size=10
-method: GET
-queryParams:
-  page: "1"
-  page_size: "10"
-order: 2000
