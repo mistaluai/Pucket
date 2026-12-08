@@ -9,3 +9,6 @@ extend-exclude = '''
   | __pycache__
 )/
 '''
+
+[tool.pyrefly]
+search-path = ["backend/app"]
