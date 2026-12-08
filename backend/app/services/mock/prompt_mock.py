@@ -32,7 +32,9 @@ class PromptService(PromptServiceProtocol):
         labels: List[str] | None = None,
     ) -> PromptResponse:
         if self._repository.get_prompt(project_id, name) is not None:
-            raise ConflictError(f"Prompt '{name}' already exists in project '{project_id}'.")
+            raise ConflictError(
+                f"Prompt '{name}' already exists in project '{project_id}'."
+            )
 
         now = self._now()
         prompt = self._repository.create_prompt(
@@ -90,7 +92,9 @@ class PromptService(PromptServiceProtocol):
                 name=prompt.name,
                 archived=prompt.archived,
                 latest_version=prompt.latest_version,
-                labels=self._repository.get_labels_for_prompt(prompt.project_id, prompt.name),
+                labels=self._repository.get_labels_for_prompt(
+                    prompt.project_id, prompt.name
+                ),
                 created_at=prompt.created_at,
                 updated_at=prompt.updated_at,
             )
@@ -106,13 +110,19 @@ class PromptService(PromptServiceProtocol):
             total_pages=total_pages,
         )
 
-    async def archive_prompt(self, project_id: str, prompt_name: str) -> ArchivePromptResponse:
+    async def archive_prompt(
+        self, project_id: str, prompt_name: str
+    ) -> ArchivePromptResponse:
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
-            raise NotFoundError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise NotFoundError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
 
         if self._repository.has_active_labels(project_id, prompt_name):
-            active_labels = list(self._repository.get_labels_for_prompt(project_id, prompt_name).keys())
+            active_labels = list(
+                self._repository.get_labels_for_prompt(project_id, prompt_name).keys()
+            )
             raise ConflictError(
                 f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
             )
@@ -122,15 +132,6 @@ class PromptService(PromptServiceProtocol):
             prompt_name=prompt_name,
             archived_at=self._now(),
         )
-        assert archived_prompt is not None and archived_prompt.archived_at is not None
-
-        return ArchivePromptResponse(
-            status="archived",
-            project_id=archived_prompt.project_id,
-            prompt_name=archived_prompt.name,
-            archived_at=archived_prompt.archived_at,
-        )
-
         assert archived_prompt is not None and archived_prompt.archived_at is not None
 
         return ArchivePromptResponse(
