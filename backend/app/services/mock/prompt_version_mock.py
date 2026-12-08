@@ -10,7 +10,7 @@ from schemas.prompt_version import (
     PromptVersionResponse,
     PromptVersionSummary,
 )
-from services.errors import NotFoundError
+from services.errors import NotFoundError, ConflictError
 
 
 class PromptVersionService(PromptVersionServiceProtocol):
@@ -19,9 +19,13 @@ class PromptVersionService(PromptVersionServiceProtocol):
     def __init__(self, repository: MockPromptRepository) -> None:
         self._repository = repository
 
-    def _require_prompt(self, project_id: str, prompt_name: str) -> None:
-        if self._repository.get_prompt(project_id, prompt_name) is None:
-            raise NotFoundError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+    def _require_prompt(self, project_id: str, prompt_name: str):
+        prompt = self._repository.get_prompt(project_id, prompt_name)
+        if prompt is None:
+            raise NotFoundError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
+        return prompt
 
     @staticmethod
     def _to_version_response(version: PromptVersionRecord) -> PromptVersionResponse:
@@ -43,7 +47,11 @@ class PromptVersionService(PromptVersionServiceProtocol):
         request: CreatePromptVersionRequest,
     ) -> PromptVersionResponse:
         """Create a new immutable prompt version."""
-        self._require_prompt(project_id, prompt_name)
+        prompt = self._require_prompt(project_id, prompt_name)
+        if prompt.archived:
+            raise ConflictError(
+                f"Cannot add versions to archived prompt '{prompt_name}'."
+            )
 
         new_version = self._repository.create_prompt_version(
             project_id=project_id,
@@ -104,7 +112,9 @@ class PromptVersionService(PromptVersionServiceProtocol):
             for version in versions
         ]
 
-        total_pages = (total_items + page_size - 1) // page_size if total_items > 0 else 0
+        total_pages = (
+            (total_items + page_size - 1) // page_size if total_items > 0 else 0
+        )
 
         return PromptVersionListResponse(
             items=items,

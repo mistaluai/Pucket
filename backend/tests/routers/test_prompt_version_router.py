@@ -84,9 +84,15 @@ def test_cross_endpoint_prompt_and_version_lifecycle(client):
     archive_resp = client.delete("/projects/proj-int/prompts/release-notes")
     assert archive_resp.status_code == status.HTTP_200_OK
 
-    versions_after_archive = client.get("/projects/proj-int/prompts/release-notes/versions")
+    versions_after_archive = client.get(
+        "/projects/proj-int/prompts/release-notes/versions"
+    )
     assert versions_after_archive.status_code == status.HTTP_200_OK
-    assert [i["version_number"] for i in versions_after_archive.json()["items"]] == [3, 2, 1]
+    assert [i["version_number"] for i in versions_after_archive.json()["items"]] == [
+        3,
+        2,
+        1,
+    ]
 
 
 def test_version_endpoints_return_404_for_missing_prompt_or_version(client):
@@ -96,10 +102,14 @@ def test_version_endpoints_return_404_for_missing_prompt_or_version(client):
     )
     assert missing_prompt_create.status_code == status.HTTP_404_NOT_FOUND
 
-    missing_prompt_list = client.get("/projects/project-123/prompts/nonexistent/versions")
+    missing_prompt_list = client.get(
+        "/projects/project-123/prompts/nonexistent/versions"
+    )
     assert missing_prompt_list.status_code == status.HTTP_404_NOT_FOUND
 
-    missing_version_get = client.get("/projects/project-123/prompts/code-reviewer/versions/999")
+    missing_version_get = client.get(
+        "/projects/project-123/prompts/code-reviewer/versions/999"
+    )
     assert missing_version_get.status_code == status.HTTP_404_NOT_FOUND
 
 
@@ -111,3 +121,11 @@ def test_version_router_delegates_and_handles_not_found(client):
     resp = client.get("/projects/p1/prompts/my-prompt/versions/1")
     assert resp.status_code == status.HTTP_404_NOT_FOUND
     assert resp.json()["detail"] == "version missing"
+
+
+def test_create_version_on_archived_prompt_returns_409(client):
+    resp = client.post(
+        "/projects/project-123/prompts/old-archived-prompt/versions",
+        json={"template": "Should fail"},
+    )
+    assert resp.status_code == status.HTTP_409_CONFLICT
