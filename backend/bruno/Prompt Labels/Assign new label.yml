@@ -5,7 +5,13 @@ info:
 
 http:
   method: PUT
-  url: http://localhost:8000/projects/project-123/prompts/code-reviewer/labels/staging
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/labels/{{label_value}}"
+  body:
+    type: json
+    data: |-
+      {
+        "version_number": 1
+      }
   auth: inherit
 
 settings:

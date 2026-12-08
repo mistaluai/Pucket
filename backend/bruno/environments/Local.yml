@@ -14,3 +14,6 @@ variables:
       type: number
       data: "2"
     description: ""
+  - name: label_value
+    value: staging
+    description: ""

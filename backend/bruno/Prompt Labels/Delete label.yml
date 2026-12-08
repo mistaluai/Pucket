@@ -5,7 +5,7 @@ info:
 
 http:
   method: DELETE
-  url: ""
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/labels/{{label_value}}"
   auth: inherit
 
 settings:
