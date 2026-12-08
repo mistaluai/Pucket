@@ -8,3 +8,7 @@ class NotFoundError(Exception):
 
 class UnauthorizedError(Exception):
     """Raised when authentication credentials are invalid."""
+
+
+class ForbiddenError(Exception):
+    """Raised when an authenticated user lacks permission for an action."""
