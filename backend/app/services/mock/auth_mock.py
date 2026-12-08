@@ -1,53 +1,55 @@
-from datetime import datetime, timezone
-from uuid import uuid4
+import hashlib
 
+from interfaces.services.auth import AuthServiceProtocol
+from repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
+from schemas.auth import TokenResponse, UserResponse
 from services.errors import ConflictError, UnauthorizedError
-from schemas.auth import UserResponse, TokenResponse
-
-# In-memory mock stores (persist across requests)
-_USERS_BY_EMAIL: dict[str, dict] = {}
-_TOKENS: dict[str, str] = {}  # Maps access token -> user email
 
 
-class AuthService:
+class AuthService(AuthServiceProtocol):
+    """Service layer managing authentication via a shared mock repository."""
+
+    def __init__(self, repository: MockAuthRepository) -> None:
+        self._repository = repository
+
+    @staticmethod
+    def _hash_password(password: str) -> str:
+        return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _public_user(user: UserRecord) -> UserResponse:
+        return UserResponse(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            created_at=user.created_at,
+        )
+
     async def register(
         self, email: str, password: str, full_name: str | None
     ) -> UserResponse:
         normalized_email = email.strip().lower()
-        if normalized_email in _USERS_BY_EMAIL:
+        if self._repository.get_user_by_email(normalized_email) is not None:
             raise ConflictError("Email already registered")
 
-        user = {
-            "id": uuid4(),
-            "email": normalized_email,
-            "password": password,
-            "full_name": full_name,
-            "created_at": datetime.now(timezone.utc),
-        }
-        _USERS_BY_EMAIL[normalized_email] = user
+        user = self._repository.create_user(
+            email=normalized_email,
+            password_hash=self._hash_password(password),
+            full_name=full_name,
+        )
         return self._public_user(user)
 
-    def _public_user(self, user: dict) -> UserResponse:
-        """Strip sensitive fields before returning user data."""
-        return UserResponse(
-            id=user["id"],
-            email=user["email"],
-            full_name=user["full_name"],
-            created_at=user["created_at"],
-        )
-
     async def login(self, email: str, password: str) -> TokenResponse:
-        user = _USERS_BY_EMAIL.get(email.strip().lower())
-        if not user or user["password"] != password:
+        user = self._repository.get_user_by_email(email)
+        if user is None or user.password_hash != self._hash_password(password):
             raise UnauthorizedError("Invalid email or password")
 
-        token = f"mock-token-{uuid4()}"
-        _TOKENS[token] = user["email"]
+        token = self._repository.create_token(user.id)
         return TokenResponse(access_token=token, token_type="bearer")
 
     async def get_me(self, token: str) -> UserResponse:
-        email = _TOKENS.get(token)
-        if not email or email not in _USERS_BY_EMAIL:
+        user = self._repository.get_user_by_token(token)
+        if user is None:
             raise UnauthorizedError("Invalid or expired token")
 
-        return self._public_user(_USERS_BY_EMAIL[email])
+        return self._public_user(user)

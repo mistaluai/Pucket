@@ -1,3 +1,4 @@
+from core.dependencies import get_auth_service
 from fastapi import APIRouter, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from interfaces.services.auth import AuthServiceProtocol
@@ -8,14 +9,9 @@ from schemas.auth import (
     UserResponse,
 )
 from services.errors import UnauthorizedError
-from services.mock.auth_mock import AuthService
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
-
-
-def get_auth_service() -> AuthServiceProtocol:
-    return AuthService()
 
 
 @auth_router.post(

@@ -4,21 +4,8 @@ import pytest
 from fastapi import status
 
 from main import app
-from routers.auth import get_auth_service
 from services.errors import ConflictError, UnauthorizedError
-from services.mock.auth_mock import _TOKENS, _USERS_BY_EMAIL
-
-
-@pytest.fixture(autouse=True)
-def reset_auth_state():
-    """Clear in-memory auth stores and dependency overrides between tests."""
-    _USERS_BY_EMAIL.clear()
-    _TOKENS.clear()
-    yield
-    _USERS_BY_EMAIL.clear()
-    _TOKENS.clear()
-    app.dependency_overrides.clear()
-
+from core.dependencies import get_auth_service
 
 # --- POST /auth/register ---
 
