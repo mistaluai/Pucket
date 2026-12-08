@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+from routers.prompt_version import router as prompt_version_router
 from routers.prompts import router as prompts_router
 from services.errors import ConflictError, NotFoundError, UnauthorizedError
 from routers.auth import auth_router
@@ -26,4 +27,5 @@ def register_exception_handlers(application: FastAPI) -> None:
 app = FastAPI(title="Prompt Service")
 register_exception_handlers(app)
 app.include_router(prompts_router)
+app.include_router(prompt_version_router)
 app.include_router(auth_router)

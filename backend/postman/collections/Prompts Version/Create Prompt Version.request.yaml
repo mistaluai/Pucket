@@ -1,0 +1,17 @@
+$kind: http-request
+url: http://localhost:8000/projects/project-123/prompts/luai/versions
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "template": "You are an expert Python code reviewer. Review this diff: {{diff}}. Identify bugs, security vulnerabilities, and performance issues.",
+      "config": {
+        "model": "gpt-4.1",
+        "temperature": 0.2,
+        "max_tokens": 3000,
+        "top_p": 0.9
+      },
+      "change_summary": "Added bla bla"
+    }
+order: 1000

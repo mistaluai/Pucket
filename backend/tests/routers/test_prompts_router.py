@@ -112,60 +112,66 @@ def test_create_prompt_conflict_returns_409(client):
         "template": "Hello {{name}}",
     }
 
-    response = client.post("/projects/proj-1/prompts", json=payload)
+    first_response = client.post("/projects/proj-1/prompts", json=payload)
+    assert first_response.status_code == status.HTTP_201_CREATED
 
-    assert response.status_code == status.HTTP_409_CONFLICT
-    assert "already exists" in response.json()["detail"].lower()
+    conflict_response = client.post("/projects/proj-1/prompts", json=payload)
+
+    assert conflict_response.status_code == status.HTTP_409_CONFLICT
+    assert "already exists" in conflict_response.json()["detail"].lower()
 
 
 # --- GET /projects/{project_id}/prompts ---
 
 
 def test_list_prompts_default_excludes_archived(client):
-    response = client.get("/projects/proj-1/prompts")
+    response = client.get("/projects/project-123/prompts")
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    assert data["total"] == 2
+    assert data["total"] == 4
     assert data["page"] == 1
     assert data["page_size"] == 10
     assert data["total_pages"] == 1
     names = [item["name"] for item in data["items"]]
-    assert names == ["welcome-email", "draft-classifier"]
+    assert names == ["welcome-email", "draft-classifier", "code-reviewer", "staging-bot"]
     assert all("versions" not in item for item in data["items"])
     assert data["items"][0]["latest_version"] == 1
     assert data["items"][0]["labels"] == {"production": 1}
     assert data["items"][1]["latest_version"] == 1
     assert data["items"][1]["labels"] == {}
+    assert data["items"][2]["latest_version"] == 2
+    assert data["items"][3]["labels"] == {"staging": 1}
 
 
 def test_list_prompts_include_archived_and_pagination(client):
     response = client.get(
-        "/projects/proj-1/prompts",
-        params={"page": 2, "page_size": 2, "include_archived": True},
+        "/projects/project-123/prompts",
+        params={"page": 2, "page_size": 3, "include_archived": True},
     )
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    assert data["total"] == 3
+    assert data["total"] == 5
     assert data["page"] == 2
-    assert data["page_size"] == 2
+    assert data["page_size"] == 3
     assert data["total_pages"] == 2
-    assert len(data["items"]) == 1
-    assert data["items"][0]["name"] == "old-archived-prompt"
-    assert data["items"][0]["archived"] is True
+    assert len(data["items"]) == 2
+    archived_items = [item for item in data["items"] if item["name"] == "old-archived-prompt"]
+    assert len(archived_items) == 1
+    assert archived_items[0]["archived"] is True
 
 
 def test_list_prompts_page_beyond_total_returns_empty_items(client):
     response = client.get(
-        "/projects/proj-1/prompts",
+        "/projects/project-123/prompts",
         params={"page": 99, "page_size": 10},
     )
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert data["items"] == []
-    assert data["total"] == 2
+    assert data["total"] == 4
     assert data["page"] == 99
     assert data["total_pages"] == 1
 
@@ -191,18 +197,21 @@ def test_list_prompts_invalid_query_params_return_422(client, bad_params):
 
 
 def test_archive_prompt_success(client):
-    response = client.delete("/projects/proj-1/prompts/draft-classifier")
+    response = client.delete("/projects/project-123/prompts/draft-classifier")
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert data["status"] == "archived"
-    assert data["project_id"] == "proj-1"
+    assert data["project_id"] == "project-123"
     assert data["prompt_name"] == "draft-classifier"
     assert isinstance(data["archived_at"], str) and len(data["archived_at"]) > 0
 
+    listed = client.get("/projects/project-123/prompts").json()
+    assert all(item["name"] != "draft-classifier" for item in listed["items"])
+
 
 def test_archive_prompt_not_found_returns_404(client):
-    response = client.delete("/projects/proj-1/prompts/missing-prompt")
+    response = client.delete("/projects/project-123/prompts/missing-prompt")
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert "not found" in response.json()["detail"].lower()
@@ -210,7 +219,7 @@ def test_archive_prompt_not_found_returns_404(client):
 
 @pytest.mark.parametrize("protected_prompt", ["welcome-email", "staging-bot"])
 def test_archive_prompt_active_labels_conflict_returns_409(client, protected_prompt):
-    response = client.delete(f"/projects/proj-1/prompts/{protected_prompt}")
+    response = client.delete(f"/projects/project-123/prompts/{protected_prompt}")
 
     assert response.status_code == status.HTTP_409_CONFLICT
     assert "active labels" in response.json()["detail"].lower()
