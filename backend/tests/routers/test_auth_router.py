@@ -83,7 +83,7 @@ def test_register_duplicate_email_returns_409(client):
 )
 def test_register_validation_errors_return_422(client, payload):
     response = client.post("/auth/register", json=payload)
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 # --- POST /auth/login ---
@@ -146,7 +146,7 @@ def test_login_invalid_email_returns_422(client):
         "/auth/login",
         json={"email": "invalid", "password": "securepassword123"},
     )
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 # --- GET /auth/me ---
