@@ -1,7 +1,7 @@
 from core.dependencies import get_auth_service
 from fastapi import APIRouter, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from interfaces.services.auth import AuthServiceProtocol
+from interfaces.services.auth_service import AuthServiceProtocol
 from schemas.auth import (
     LoginRequest,
     RegisterRequest,
@@ -10,11 +10,11 @@ from schemas.auth import (
 )
 from services.errors import UnauthorizedError
 
-auth_router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-@auth_router.post(
+@router.post(
     "/register", status_code=status.HTTP_201_CREATED, response_model=UserResponse
 )
 async def register(
@@ -28,9 +28,7 @@ async def register(
     )
 
 
-@auth_router.post(
-    "/login", status_code=status.HTTP_200_OK, response_model=TokenResponse
-)
+@router.post("/login", status_code=status.HTTP_200_OK, response_model=TokenResponse)
 async def login(
     body: LoginRequest,
     service: AuthServiceProtocol = Depends(get_auth_service),
@@ -41,7 +39,7 @@ async def login(
     )
 
 
-@auth_router.get("/me", response_model=UserResponse)
+@router.get("/me", response_model=UserResponse)
 async def get_me(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     service: AuthServiceProtocol = Depends(get_auth_service),
