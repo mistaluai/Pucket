@@ -126,3 +126,32 @@ class PromptVersionService(PromptVersionServiceProtocol):
                 total_pages=total_pages,
             ),
         )
+
+    async def get_version_by_label(
+        self,
+        project_id: str,
+        prompt_name: str,
+        label_value: str,
+    ) -> PromptVersionResponse:
+        """Retrieve a prompt version through its associated label."""
+
+        self._require_prompt(project_id, prompt_name)
+
+        labels = self._repository.get_labels_for_prompt(
+            project_id=project_id,
+            prompt_name=prompt_name,
+        )
+
+        version_number = labels.get(label_value)
+
+        if version_number is None:
+            raise NotFoundError(
+                f"Label '{label_value}' not found for prompt '{prompt_name}' "
+                f"in project '{project_id}'."
+            )
+
+        return await self.get_version(
+            project_id=project_id,
+            prompt_name=prompt_name,
+            version_number=version_number,
+        )

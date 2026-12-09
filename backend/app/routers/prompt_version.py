@@ -100,3 +100,24 @@ async def get_prompt_version(
         prompt_name=prompt_name,
         version_number=version_number,
     )
+
+    @router.get(
+        "/labels/{label_value}",
+        response_model=PromptVersionResponse,
+        status_code=status.HTTP_200_OK,
+        summary="Get prompt version by label",
+        description="Resolves a label and retrieves its associated prompt version.",
+        dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    )
+    async def get_prompt_version_by_label(
+        project_id: str,
+        prompt_name: str,
+        label_value: str,
+        service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
+    ) -> PromptVersionResponse:
+
+        return await service.get_version_by_label(
+            project_id=project_id,
+            prompt_name=prompt_name,
+            label_value=label_value,
+        )
