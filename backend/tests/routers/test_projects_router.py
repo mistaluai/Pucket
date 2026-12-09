@@ -1,6 +1,7 @@
 from fastapi import status
 
 from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
+from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 
 def _auth_header(client, email: str, password: str = "password123") -> dict[str, str]:
@@ -34,10 +35,11 @@ def test_projects_endpoints_require_bearer_token(client):
     )
     assert client.get("/projects").status_code == status.HTTP_401_UNAUTHORIZED
     assert (
-        client.get("/projects/project-123").status_code == status.HTTP_401_UNAUTHORIZED
+        client.get(f"/projects/{SEED_PROJECT_ID}").status_code
+        == status.HTTP_401_UNAUTHORIZED
     )
     assert (
-        client.get("/projects/project-123/members").status_code
+        client.get(f"/projects/{SEED_PROJECT_ID}/members").status_code
         == status.HTTP_401_UNAUTHORIZED
     )
 
@@ -89,16 +91,16 @@ def test_seeded_project_access_by_role(client):
     _, outsider_headers = _register_and_login(client, "outsider@example.com")
 
     # Owner and collaborator can view project
-    owner_resp = client.get("/projects/project-123", headers=owner_headers)
+    owner_resp = client.get(f"/projects/{SEED_PROJECT_ID}", headers=owner_headers)
     assert owner_resp.status_code == status.HTTP_200_OK
     assert owner_resp.json()["role"] == "owner"
 
-    collab_resp = client.get("/projects/project-123", headers=collab_headers)
+    collab_resp = client.get(f"/projects/{SEED_PROJECT_ID}", headers=collab_headers)
     assert collab_resp.status_code == status.HTTP_200_OK
     assert collab_resp.json()["role"] == "collaborator"
 
     # Non-member gets 403
-    outsider_resp = client.get("/projects/project-123", headers=outsider_headers)
+    outsider_resp = client.get(f"/projects/{SEED_PROJECT_ID}", headers=outsider_headers)
     assert outsider_resp.status_code == status.HTTP_403_FORBIDDEN
 
     # Missing project gets 404
@@ -113,18 +115,22 @@ def test_update_and_delete_project_owner_only(client):
     # Collaborator cannot update or delete
     assert (
         client.patch(
-            "/projects/project-123", json={"name": "Hacked"}, headers=collab_headers
+            f"/projects/{SEED_PROJECT_ID}",
+            json={"name": "Hacked"},
+            headers=collab_headers,
         ).status_code
         == status.HTTP_403_FORBIDDEN
     )
     assert (
-        client.delete("/projects/project-123", headers=collab_headers).status_code
+        client.delete(
+            f"/projects/{SEED_PROJECT_ID}", headers=collab_headers
+        ).status_code
         == status.HTTP_403_FORBIDDEN
     )
 
     # Owner can update
     patch_resp = client.patch(
-        "/projects/project-123",
+        f"/projects/{SEED_PROJECT_ID}",
         json={"name": "Pucket Renamed", "description": "Updated desc"},
         headers=owner_headers,
     )
@@ -133,12 +139,12 @@ def test_update_and_delete_project_owner_only(client):
     assert patch_resp.json()["description"] == "Updated desc"
 
     # Owner can delete
-    del_resp = client.delete("/projects/project-123", headers=owner_headers)
+    del_resp = client.delete(f"/projects/{SEED_PROJECT_ID}", headers=owner_headers)
     assert del_resp.status_code == status.HTTP_200_OK
-    assert del_resp.json() == {"status": "deleted", "project_id": "project-123"}
+    assert del_resp.json() == {"status": "deleted", "project_id": SEED_PROJECT_ID}
 
     assert (
-        client.get("/projects/project-123", headers=owner_headers).status_code
+        client.get(f"/projects/{SEED_PROJECT_ID}", headers=owner_headers).status_code
         == status.HTTP_404_NOT_FOUND
     )
 
@@ -154,14 +160,16 @@ def test_manage_project_members_lifecycle_and_rbac(client):
     )
 
     # Both owner and collaborator can list members
-    list_resp = client.get("/projects/project-123/members", headers=collab_headers)
+    list_resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/members", headers=collab_headers
+    )
     assert list_resp.status_code == status.HTTP_200_OK
     assert len(list_resp.json()["items"]) == 2
 
     # Collaborator cannot add or remove members
     assert (
         client.post(
-            "/projects/project-123/members",
+            f"/projects/{SEED_PROJECT_ID}/members",
             json={"email": "dev@example.com"},
             headers=collab_headers,
         ).status_code
@@ -169,7 +177,7 @@ def test_manage_project_members_lifecycle_and_rbac(client):
     )
     assert (
         client.delete(
-            f"/projects/project-123/members/{SEED_COLLAB_ID}",
+            f"/projects/{SEED_PROJECT_ID}/members/{SEED_COLLAB_ID}",
             headers=collab_headers,
         ).status_code
         == status.HTTP_403_FORBIDDEN
@@ -177,7 +185,7 @@ def test_manage_project_members_lifecycle_and_rbac(client):
 
     # Owner adds new collaborator
     add_resp = client.post(
-        "/projects/project-123/members",
+        f"/projects/{SEED_PROJECT_ID}/members",
         json={"email": "  DEV@example.com "},
         headers=owner_headers,
     )
@@ -188,7 +196,7 @@ def test_manage_project_members_lifecycle_and_rbac(client):
     # Duplicate member -> 409; unknown email -> 404
     assert (
         client.post(
-            "/projects/project-123/members",
+            f"/projects/{SEED_PROJECT_ID}/members",
             json={"email": "dev@example.com"},
             headers=owner_headers,
         ).status_code
@@ -196,7 +204,7 @@ def test_manage_project_members_lifecycle_and_rbac(client):
     )
     assert (
         client.post(
-            "/projects/project-123/members",
+            f"/projects/{SEED_PROJECT_ID}/members",
             json={"email": "ghost@example.com"},
             headers=owner_headers,
         ).status_code
@@ -205,14 +213,14 @@ def test_manage_project_members_lifecycle_and_rbac(client):
 
     # New collaborator can now access the project
     assert (
-        client.get("/projects/project-123", headers=new_user_headers).status_code
+        client.get(f"/projects/{SEED_PROJECT_ID}", headers=new_user_headers).status_code
         == status.HTTP_200_OK
     )
 
     # Owner cannot remove themselves
     assert (
         client.delete(
-            f"/projects/project-123/members/{SEED_OWNER_ID}",
+            f"/projects/{SEED_PROJECT_ID}/members/{SEED_OWNER_ID}",
             headers=owner_headers,
         ).status_code
         == status.HTTP_403_FORBIDDEN
@@ -220,13 +228,13 @@ def test_manage_project_members_lifecycle_and_rbac(client):
 
     # Owner removes collaborator -> loses access
     remove_resp = client.delete(
-        f"/projects/project-123/members/{new_user_id}",
+        f"/projects/{SEED_PROJECT_ID}/members/{new_user_id}",
         headers=owner_headers,
     )
     assert remove_resp.status_code == status.HTTP_200_OK
     assert remove_resp.json() == {"status": "removed", "user_id": new_user_id}
 
     assert (
-        client.get("/projects/project-123", headers=new_user_headers).status_code
+        client.get(f"/projects/{SEED_PROJECT_ID}", headers=new_user_headers).status_code
         == status.HTTP_403_FORBIDDEN
     )

@@ -6,19 +6,13 @@ from fastapi import status
 from main import app
 from routers.prompts import get_prompt_service
 from services.errors import ConflictError, NotFoundError
-
-
-@pytest.fixture(autouse=True)
-def clear_dependency_overrides():
-    """Ensures dependency overrides never leak between tests."""
-    yield
-    app.dependency_overrides.clear()
-
+from repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 # --- POST /projects/{project_id}/prompts ---
 
 
-def test_create_prompt_success(client):
+def test_create_prompt_success(client, owner_headers, fresh_project_id):
     payload = {
         "name": "code-reviewer",
         "template": "Review this diff: {{diff}}",
@@ -26,11 +20,13 @@ def test_create_prompt_success(client):
         "labels": ["staging", "production", "staging"],
     }
 
-    response = client.post("/projects/proj-1/prompts", json=payload)
+    response = client.post(
+        f"/projects/{fresh_project_id}/prompts", json=payload, headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_201_CREATED
     data = response.json()
-    assert data["project_id"] == "proj-1"
+    assert data["project_id"] == fresh_project_id
     assert data["name"] == "code-reviewer"
     assert data["archived"] is False
     assert data["created_at"]
@@ -43,13 +39,17 @@ def test_create_prompt_success(client):
     assert "labels" not in data["versions"][0]
 
 
-def test_create_prompt_minimal_payload_defaults(client):
+def test_create_prompt_minimal_payload_defaults(
+    client, owner_headers, fresh_project_id
+):
     payload = {
         "name": "a",  # Single-character valid slug boundary
         "template": "Minimal prompt",
     }
 
-    response = client.post("/projects/proj-1/prompts", json=payload)
+    response = client.post(
+        f"/projects/{fresh_project_id}/prompts", json=payload, headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_201_CREATED
     data = response.json()
@@ -63,22 +63,24 @@ def test_create_prompt_minimal_payload_defaults(client):
     "bad_slug",
     [
         "",
-        "a" * 101,         # exceeds max_length
+        "a" * 101,  # exceeds max_length
         "Invalid_Slug!",
-        "My-Prompt",       # uppercase letters
-        "-leading-hyphen", # leading hyphen
-        "trailing-hyphen-",# trailing hyphen
+        "My-Prompt",  # uppercase letters
+        "-leading-hyphen",  # leading hyphen
+        "trailing-hyphen-",  # trailing hyphen
         "double--hyphen",  # consecutive hyphens
-        "has space",       # whitespace
+        "has space",  # whitespace
     ],
 )
-def test_create_prompt_invalid_slug_returns_422(client, bad_slug):
+def test_create_prompt_invalid_slug_returns_422(client, bad_slug, owner_headers):
     payload = {
         "name": bad_slug,
         "template": "Hello {{name}}",
     }
 
-    response = client.post("/projects/proj-1/prompts", json=payload)
+    response = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts", json=payload, headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     detail = response.json()["detail"]
@@ -89,10 +91,10 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug):
 @pytest.mark.parametrize(
     "invalid_payload",
     [
-        {"name": "valid-slug", "template": ""},       # empty template
-        {"name": "valid-slug"},                       # missing template
-        {"template": "Hello {{name}}"},               # missing name
-        {},                                           # empty body
+        {"name": "valid-slug", "template": ""},  # empty template
+        {"name": "valid-slug"},  # missing template
+        {"template": "Hello {{name}}"},  # missing name
+        {},  # empty body
         {"name": "valid-slug", "template": "hi", "config": "not-a-dict"},
         {"name": "valid-slug", "template": "hi", "labels": "not-a-list"},
         {"name": "valid-slug", "template": "hi", "labels": [""]},
@@ -100,22 +102,32 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug):
         {"name": "valid-slug", "template": "hi", "labels": ["-leading-hyphen"]},
     ],
 )
-def test_create_prompt_schema_validation_returns_422(client, invalid_payload):
-    response = client.post("/projects/proj-1/prompts", json=invalid_payload)
+def test_create_prompt_schema_validation_returns_422(
+    client, invalid_payload, owner_headers
+):
+    response = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts",
+        json=invalid_payload,
+        headers=owner_headers,
+    )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def test_create_prompt_conflict_returns_409(client):
+def test_create_prompt_conflict_returns_409(client, fresh_project_id, owner_headers):
     payload = {
         "name": "existing-prompt",
         "template": "Hello {{name}}",
     }
 
-    first_response = client.post("/projects/proj-1/prompts", json=payload)
+    first_response = client.post(
+        f"/projects/{fresh_project_id}/prompts", json=payload, headers=owner_headers
+    )
     assert first_response.status_code == status.HTTP_201_CREATED
 
-    conflict_response = client.post("/projects/proj-1/prompts", json=payload)
+    conflict_response = client.post(
+        f"/projects/{fresh_project_id}/prompts", json=payload, headers=owner_headers
+    )
 
     assert conflict_response.status_code == status.HTTP_409_CONFLICT
     assert "already exists" in conflict_response.json()["detail"].lower()
@@ -124,8 +136,8 @@ def test_create_prompt_conflict_returns_409(client):
 # --- GET /projects/{project_id}/prompts ---
 
 
-def test_list_prompts_default_excludes_archived(client):
-    response = client.get("/projects/project-123/prompts")
+def test_list_prompts_default_excludes_archived(client, owner_headers):
+    response = client.get(f"/projects/{SEED_PROJECT_ID}/prompts", headers=owner_headers)
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
@@ -134,7 +146,12 @@ def test_list_prompts_default_excludes_archived(client):
     assert data["page_size"] == 10
     assert data["total_pages"] == 1
     names = [item["name"] for item in data["items"]]
-    assert names == ["welcome-email", "draft-classifier", "code-reviewer", "staging-bot"]
+    assert names == [
+        "welcome-email",
+        "draft-classifier",
+        "code-reviewer",
+        "staging-bot",
+    ]
     assert all("versions" not in item for item in data["items"])
     assert data["items"][0]["latest_version"] == 1
     assert data["items"][0]["labels"] == {"production": 1}
@@ -144,10 +161,11 @@ def test_list_prompts_default_excludes_archived(client):
     assert data["items"][3]["labels"] == {"staging": 1}
 
 
-def test_list_prompts_include_archived_and_pagination(client):
+def test_list_prompts_include_archived_and_pagination(client, owner_headers):
     response = client.get(
-        "/projects/project-123/prompts",
+        f"/projects/{SEED_PROJECT_ID}/prompts",
         params={"page": 2, "page_size": 3, "include_archived": True},
+        headers=owner_headers,
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -157,15 +175,18 @@ def test_list_prompts_include_archived_and_pagination(client):
     assert data["page_size"] == 3
     assert data["total_pages"] == 2
     assert len(data["items"]) == 2
-    archived_items = [item for item in data["items"] if item["name"] == "old-archived-prompt"]
+    archived_items = [
+        item for item in data["items"] if item["name"] == "old-archived-prompt"
+    ]
     assert len(archived_items) == 1
     assert archived_items[0]["archived"] is True
 
 
-def test_list_prompts_page_beyond_total_returns_empty_items(client):
+def test_list_prompts_page_beyond_total_returns_empty_items(client, owner_headers):
     response = client.get(
-        "/projects/project-123/prompts",
+        f"/projects/{SEED_PROJECT_ID}/prompts",
         params={"page": 99, "page_size": 10},
+        headers=owner_headers,
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -187,8 +208,12 @@ def test_list_prompts_page_beyond_total_returns_empty_items(client):
         {"include_archived": "not-a-bool"},
     ],
 )
-def test_list_prompts_invalid_query_params_return_422(client, bad_params):
-    response = client.get("/projects/proj-1/prompts", params=bad_params)
+def test_list_prompts_invalid_query_params_return_422(
+    client, bad_params, owner_headers
+):
+    response = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts", params=bad_params, headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
@@ -196,30 +221,40 @@ def test_list_prompts_invalid_query_params_return_422(client, bad_params):
 # --- DELETE /projects/{project_id}/prompts/{prompt_name} ---
 
 
-def test_archive_prompt_success(client):
-    response = client.delete("/projects/project-123/prompts/draft-classifier")
+def test_archive_prompt_success(client, owner_headers):
+    response = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/draft-classifier", headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert data["status"] == "archived"
-    assert data["project_id"] == "project-123"
+    assert data["project_id"] == SEED_PROJECT_ID
     assert data["prompt_name"] == "draft-classifier"
     assert isinstance(data["archived_at"], str) and len(data["archived_at"]) > 0
 
-    listed = client.get("/projects/project-123/prompts").json()
+    listed = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts", headers=owner_headers
+    ).json()
     assert all(item["name"] != "draft-classifier" for item in listed["items"])
 
 
-def test_archive_prompt_not_found_returns_404(client):
-    response = client.delete("/projects/project-123/prompts/missing-prompt")
+def test_archive_prompt_not_found_returns_404(client, owner_headers):
+    response = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/missing-prompt", headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert "not found" in response.json()["detail"].lower()
 
 
 @pytest.mark.parametrize("protected_prompt", ["welcome-email", "staging-bot"])
-def test_archive_prompt_active_labels_conflict_returns_409(client, protected_prompt):
-    response = client.delete(f"/projects/project-123/prompts/{protected_prompt}")
+def test_archive_prompt_active_labels_conflict_returns_409(
+    client, protected_prompt, owner_headers
+):
+    response = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/{protected_prompt}", headers=owner_headers
+    )
 
     assert response.status_code == status.HTTP_409_CONFLICT
     assert "active labels" in response.json()["detail"].lower()
@@ -228,16 +263,25 @@ def test_archive_prompt_active_labels_conflict_returns_409(client, protected_pro
 # --- Router Delegation & Error Mapping ---
 
 
-def test_router_delegates_and_maps_service_errors_via_dependency_override(client):
+def test_router_delegates_and_maps_service_errors_via_dependency_override(
+    client, owner_headers
+):
     mock_service = AsyncMock()
     mock_service.create_prompt_with_v1.return_value = {
-        "project_id": "p1",
+        "project_id": SEED_PROJECT_ID,
         "name": "my-prompt",
         "archived": False,
         "created_at": "2026-12-07T00:00:00Z",
         "updated_at": "2026-12-07T00:00:00Z",
         "labels": {},
-        "versions": [{"version": 1, "template": "hi", "config": {}, "created_at": "2026-12-07T00:00:00Z"}],
+        "versions": [
+            {
+                "version": 1,
+                "template": "hi",
+                "config": {},
+                "created_at": "2026-12-07T00:00:00Z",
+            }
+        ],
     }
     mock_service.list_prompts.return_value = {
         "items": [],
@@ -247,7 +291,12 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(client
         "total_pages": 1,
     }
     mock_service.archive_prompt.side_effect = [
-        {"status": "archived", "project_id": "p1", "prompt_name": "ok-prompt", "archived_at": "2026-12-07T00:00:00Z"},
+        {
+            "status": "archived",
+            "project_id": SEED_PROJECT_ID,
+            "prompt_name": "ok-prompt",
+            "archived_at": "2026-12-07T00:00:00Z",
+        },
         NotFoundError("not here"),
         ConflictError("cannot archive"),
     ]
@@ -255,44 +304,58 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(client
 
     # 1. Create delegation
     create_resp = client.post(
-        "/projects/p1/prompts",
+        f"/projects/{SEED_PROJECT_ID}/prompts",
         json={"name": "my-prompt", "template": "hi"},
+        headers=owner_headers,
     )
     assert create_resp.status_code == status.HTTP_201_CREATED
     assert create_resp.json()["name"] == "my-prompt"
     mock_service.create_prompt_with_v1.assert_awaited_once_with(
-        project_id="p1",
+        project_id=SEED_PROJECT_ID,
         name="my-prompt",
         template="hi",
         config={},
         labels=[],
+        created_by=str(SEED_OWNER_ID),
     )
 
     # 2. List delegation
-    list_resp = client.get("/projects/p1/prompts", params={"page": 1, "page_size": 5})
+    list_resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts",
+        params={"page": 1, "page_size": 5},
+        headers=owner_headers,
+    )
     assert list_resp.status_code == status.HTTP_200_OK
     mock_service.list_prompts.assert_awaited_once_with(
-        project_id="p1",
+        project_id=SEED_PROJECT_ID,
         page=1,
         page_size=5,
         include_archived=False,
     )
 
     # 3. Archive delegation (200, 404, 409)
-    ok_resp = client.delete("/projects/p1/prompts/ok-prompt")
+    ok_resp = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/ok-prompt", headers=owner_headers
+    )
     assert ok_resp.status_code == status.HTTP_200_OK
     assert ok_resp.json()["status"] == "archived"
 
-    not_found_resp = client.delete("/projects/p1/prompts/foo")
+    not_found_resp = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/foo", headers=owner_headers
+    )
     assert not_found_resp.status_code == status.HTTP_404_NOT_FOUND
     assert not_found_resp.json()["detail"] == "not here"
 
-    conflict_resp = client.delete("/projects/p1/prompts/bar")
+    conflict_resp = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/bar", headers=owner_headers
+    )
     assert conflict_resp.status_code == status.HTTP_409_CONFLICT
     assert conflict_resp.json()["detail"] == "cannot archive"
 
     assert mock_service.archive_prompt.await_count == 3
-    mock_service.archive_prompt.assert_any_await(project_id="p1", prompt_name="ok-prompt")
+    mock_service.archive_prompt.assert_any_await(
+        project_id=SEED_PROJECT_ID, prompt_name="ok-prompt"
+    )
 
 
 @pytest.mark.parametrize(
@@ -302,7 +365,9 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(client
         (ConflictError("already exists"), status.HTTP_409_CONFLICT),
     ],
 )
-def test_global_exception_handlers_cover_all_prompt_routes(client, exc, expected_status):
+def test_global_exception_handlers_cover_all_prompt_routes(
+    client, exc, expected_status, owner_headers
+):
     mock_service = AsyncMock()
     mock_service.create_prompt_with_v1.side_effect = exc
     mock_service.list_prompts.side_effect = exc
@@ -310,12 +375,89 @@ def test_global_exception_handlers_cover_all_prompt_routes(client, exc, expected
     app.dependency_overrides[get_prompt_service] = lambda: mock_service
 
     create_resp = client.post(
-        "/projects/missing-proj/prompts",
+        f"/projects/{SEED_PROJECT_ID}/prompts",
         json={"name": "my-prompt", "template": "hi"},
+        headers=owner_headers,
     )
-    list_resp = client.get("/projects/missing-proj/prompts")
-    archive_resp = client.delete("/projects/missing-proj/prompts/my-prompt")
+    list_resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts", headers=owner_headers
+    )
+    archive_resp = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/my-prompt", headers=owner_headers
+    )
 
     for resp in (create_resp, list_resp, archive_resp):
         assert resp.status_code == expected_status
         assert resp.json()["detail"] == str(exc)
+
+
+# --- RBAC Enforcement ---
+
+
+def test_prompts_routes_enforce_auth_and_membership(client, collab_headers):
+    # 1. Missing token -> 401 Unauthorized across all prompt endpoints
+    assert (
+        client.get(f"/projects/{SEED_PROJECT_ID}/prompts").status_code
+        == status.HTTP_401_UNAUTHORIZED
+    )
+    assert (
+        client.post(
+            f"/projects/{SEED_PROJECT_ID}/prompts",
+            json={"name": "unauth-prompt", "template": "Hello"},
+        ).status_code
+        == status.HTTP_401_UNAUTHORIZED
+    )
+    assert (
+        client.delete(
+            f"/projects/{SEED_PROJECT_ID}/prompts/draft-classifier"
+        ).status_code
+        == status.HTTP_401_UNAUTHORIZED
+    )
+
+    # 2. Project collaborator -> 200 OK
+    collab_resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts", headers=collab_headers
+    )
+    assert collab_resp.status_code == status.HTTP_200_OK
+
+    # 3. Missing project -> 404 Not Found
+    missing_resp = client.get(
+        "/projects/does-not-exist/prompts", headers=collab_headers
+    )
+    assert missing_resp.status_code == status.HTTP_404_NOT_FOUND
+
+    # 4. Authenticated non-member -> 403 Forbidden across all prompt endpoints
+    reg_resp = client.post(
+        "/auth/register",
+        json={"email": "stranger@example.com", "password": "securepassword123"},
+    )
+    assert reg_resp.status_code == status.HTTP_201_CREATED
+
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "stranger@example.com", "password": "securepassword123"},
+    )
+    assert login_resp.status_code == status.HTTP_200_OK
+    stranger_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+    assert (
+        client.get(
+            f"/projects/{SEED_PROJECT_ID}/prompts", headers=stranger_headers
+        ).status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+    assert (
+        client.post(
+            f"/projects/{SEED_PROJECT_ID}/prompts",
+            json={"name": "stranger-prompt", "template": "Hello"},
+            headers=stranger_headers,
+        ).status_code
+        == status.HTTP_403_FORBIDDEN
+    )
+    assert (
+        client.delete(
+            f"/projects/{SEED_PROJECT_ID}/prompts/draft-classifier",
+            headers=stranger_headers,
+        ).status_code
+        == status.HTTP_403_FORBIDDEN
+    )

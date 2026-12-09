@@ -33,3 +33,32 @@ def client():
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def owner_headers(client) -> dict[str, str]:
+    resp = client.post(
+        "/auth/login",
+        json={"email": "owner@pucket.dev", "password": "password123"},
+    )
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture()
+def collab_headers(client) -> dict[str, str]:
+    resp = client.post(
+        "/auth/login",
+        json={"email": "collab@pucket.dev", "password": "password123"},
+    )
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture()
+def fresh_project_id(client, owner_headers) -> str:
+    """Create a brand-new empty project owned by the seeded owner."""
+    resp = client.post(
+        "/projects",
+        json={"name": "Fresh Test Project"},
+        headers=owner_headers,
+    )
+    return resp.json()["id"]
