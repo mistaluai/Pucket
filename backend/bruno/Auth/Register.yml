@@ -10,13 +10,20 @@ http:
     type: json
     data: |-
       {
-        "email": "ziad@example.com",
-        "password": "securepassword123",
+        "email": "{{login_email}}",
+        "password": "{{login_password}}",
         "full_name": "Ziad Nasser"
       }
   auth: inherit
 
 runtime:
+  variables:
+    - name: baseUrl
+      value: http://127.0.0.1:8000
+    - name: login_email
+      value: luai@gmail.com
+    - name: login_password
+      value: "12345678"
   scripts:
     - type: after-response
       code: |-
