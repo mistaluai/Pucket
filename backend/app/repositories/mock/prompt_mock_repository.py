@@ -2,7 +2,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from uuid import uuid4
+from repositories.mock.auth_mock_repository import SEED_OWNER_ID
 
 
 @dataclass
@@ -88,7 +91,7 @@ class MockPromptRepository:
 
     def _seed_data(self) -> None:
         """Populate shared mock prompts, versions, and labels."""
-        project_id = "project-123"
+        project_id = SEED_PROJECT_ID
 
         self.create_prompt(
             project_id=project_id,
@@ -101,7 +104,7 @@ class MockPromptRepository:
             template="Welcome {{user_name}}! Thanks for joining {{company}}.",
             config={"model": "gpt-4.1", "temperature": 0.4, "max_tokens": 500},
             change_summary="Initial prompt version",
-            created_by="user-123",
+            created_by=str(SEED_OWNER_ID),
             created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
             version_id="version-welcome-001",
         )
@@ -118,7 +121,7 @@ class MockPromptRepository:
             template="Classify the following draft into support, sales, or billing:\n\n{{text}}",
             config={"model": "gpt-4.1-mini", "temperature": 0.0, "max_tokens": 200},
             change_summary="Initial prompt version",
-            created_by="user-123",
+            created_by=str(SEED_OWNER_ID),
             created_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
             version_id="version-draft-001",
         )
@@ -134,7 +137,7 @@ class MockPromptRepository:
             template="Review this diff: {{diff}}",
             config={"model": "gpt-4.1", "temperature": 0.5, "max_tokens": 1000},
             change_summary="Initial prompt version",
-            created_by="user-123",
+            created_by=str(SEED_OWNER_ID),
             created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
             version_id="version-001",
         )
@@ -142,12 +145,11 @@ class MockPromptRepository:
             project_id=project_id,
             prompt_name="code-reviewer",
             template=(
-                "You are an expert Python code reviewer. "
-                "Review this diff: {{diff}}"
+                "You are an expert Python code reviewer. " "Review this diff: {{diff}}"
             ),
             config={"model": "gpt-4.1", "temperature": 0.3, "max_tokens": 2000},
             change_summary="Improved review instructions",
-            created_by="user-123",
+            created_by=str(SEED_OWNER_ID),
             created_at=datetime(2026, 12, 5, tzinfo=timezone.utc),
             version_id="version-002",
         )
@@ -166,7 +168,7 @@ class MockPromptRepository:
             template="Legacy prompt template: {{input}}",
             config={"model": "gpt-4o-mini", "temperature": 0.7, "max_tokens": 800},
             change_summary="Initial prompt version",
-            created_by="user-123",
+            created_by=str(SEED_OWNER_ID),
             created_at=datetime(2026, 11, 20, tzinfo=timezone.utc),
             version_id="version-archived-001",
         )
@@ -185,7 +187,7 @@ class MockPromptRepository:
             template="Respond to staging user query: {{query}}",
             config={"model": "gpt-4.1", "temperature": 0.2, "max_tokens": 1000},
             change_summary="Initial prompt version",
-            created_by="user-123",
+            created_by=str(SEED_OWNER_ID),
             created_at=datetime(2026, 12, 4, tzinfo=timezone.utc),
             version_id="version-staging-001",
         )
@@ -202,7 +204,9 @@ class MockPromptRepository:
         """Create and store a new prompt record scoped to a project."""
         key = (project_id, name)
         if key in self._prompt_index:
-            raise ValueError(f"Prompt '{name}' already exists in project '{project_id}'.")
+            raise ValueError(
+                f"Prompt '{name}' already exists in project '{project_id}'."
+            )
 
         timestamp = created_at or self._now()
         prompt_id = str(uuid4())
@@ -239,7 +243,8 @@ class MockPromptRepository:
         matching = [
             self._copy_prompt(prompt)
             for prompt in self._prompts.values()
-            if prompt.project_id == project_id and (include_archived or not prompt.archived)
+            if prompt.project_id == project_id
+            and (include_archived or not prompt.archived)
         ]
         total = len(matching)
         start = (page - 1) * page_size
@@ -271,14 +276,16 @@ class MockPromptRepository:
         template: str,
         config: Optional[Dict[str, Any]] = None,
         change_summary: Optional[str] = None,
-        created_by: Optional[str] = "user-123",
+        created_by: Optional[str] = None,
         created_at: Optional[datetime] = None,
         version_id: Optional[str] = None,
     ) -> PromptVersionRecord:
         """Append a new immutable version to an existing prompt."""
         prompt_id = self._prompt_index.get((project_id, prompt_name))
         if prompt_id is None:
-            raise KeyError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise KeyError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
 
         prompt = self._prompts[prompt_id]
         versions = self._versions[prompt_id]
@@ -357,10 +364,14 @@ class MockPromptRepository:
         """Associate a label with a specific version number on an existing prompt."""
         prompt_id = self._prompt_index.get((project_id, prompt_name))
         if prompt_id is None:
-            raise KeyError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise KeyError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
         self._prompt_labels[(prompt_id, label_value)] = version_number
 
-    def get_labels_for_prompt(self, project_id: str, prompt_name: str) -> Dict[str, int]:
+    def get_labels_for_prompt(
+        self, project_id: str, prompt_name: str
+    ) -> Dict[str, int]:
         """Return {label_value: version_number} pointers for a prompt."""
         prompt_id = self._prompt_index.get((project_id, prompt_name))
         if prompt_id is None:
@@ -377,7 +388,6 @@ class MockPromptRepository:
         if prompt_id is None:
             return False
         return any(pid == prompt_id for pid, _ in self._prompt_labels)
-    
 
     def delete_label(
         self,

@@ -6,6 +6,8 @@ from uuid import UUID, uuid4
 from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
 from schemas.projects import ProjectRole
 
+SEED_PROJECT_ID = "project-123"
+
 
 @dataclass
 class ProjectRecord:
@@ -71,7 +73,7 @@ class MockProjectRepository:
         """Seed default project-123 aligned with MockPromptRepository."""
         created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
         project = ProjectRecord(
-            id="project-123",
+            id=SEED_PROJECT_ID,
             name="Pucket Core",
             description="Default seeded project",
             owner_id=SEED_OWNER_ID,
