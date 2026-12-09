@@ -1,9 +1,7 @@
-
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
-
 
 
 class CreatePromptVersionRequest(BaseModel):
@@ -30,10 +28,10 @@ class PromptVersionResponse(BaseModel):
     prompt_name: str
     version_number: int
     template: str
+    created_at: datetime
     config: Dict[str, Any] = Field(default_factory=dict)
     change_summary: Optional[str] = None
     created_by: Optional[str] = None
-    created_at: datetime
 
 
 class PromptVersionSummary(BaseModel):

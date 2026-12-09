@@ -1,4 +1,4 @@
-from core.dependencies import get_prompt_service
+from core.dependencies import get_prompt_service, require_project_role
 from fastapi import APIRouter, Depends, Query, status
 from interfaces.services.prompt_service import PromptServiceProtocol
 from schemas.prompts import (
@@ -7,6 +7,8 @@ from schemas.prompts import (
     PromptListResponse,
     PromptResponse,
 )
+from repositories.mock.project_mock_repository import ProjectMemberRecord
+from schemas.projects import ProjectRole
 
 router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
 
@@ -16,6 +18,9 @@ async def create_prompt(
     project_id: str,
     body: CreatePromptRequest,
     service: PromptServiceProtocol = Depends(get_prompt_service),
+    member: ProjectMemberRecord = Depends(
+        require_project_role(ProjectRole.COLLABORATOR)
+    ),
 ) -> PromptResponse:
     return await service.create_prompt_with_v1(
         project_id=project_id,
@@ -23,10 +28,15 @@ async def create_prompt(
         template=body.template,
         config=body.config,
         labels=body.labels,
+        created_by=str(member.user_id),
     )
 
 
-@router.get("", response_model=PromptListResponse)
+@router.get(
+    "",
+    response_model=PromptListResponse,
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+)
 async def list_prompts(
     project_id: str,
     page: int = Query(1, ge=1),
@@ -42,7 +52,12 @@ async def list_prompts(
     )
 
 
-@router.delete("/{prompt_name}", status_code=status.HTTP_200_OK, response_model=ArchivePromptResponse)
+@router.delete(
+    "/{prompt_name}",
+    status_code=status.HTTP_200_OK,
+    response_model=ArchivePromptResponse,
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+)
 async def archive_prompt(
     project_id: str,
     prompt_name: str,

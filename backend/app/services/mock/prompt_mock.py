@@ -28,6 +28,7 @@ class PromptService(PromptServiceProtocol):
         project_id: str,
         name: str,
         template: str,
+        created_by: str,
         config: Dict[str, Any] | None = None,
         labels: List[str] | None = None,
     ) -> PromptResponse:
@@ -48,7 +49,7 @@ class PromptService(PromptServiceProtocol):
             template=template,
             config=config or {},
             change_summary="Initial prompt version",
-            created_by="user-123",
+            created_by=created_by,
             created_at=now,
         )
 

@@ -45,6 +45,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
         project_id: str,
         prompt_name: str,
         request: CreatePromptVersionRequest,
+        created_by: str,
     ) -> PromptVersionResponse:
         """Create a new immutable prompt version."""
         prompt = self._require_prompt(project_id, prompt_name)
@@ -59,7 +60,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
             template=request.template,
             config=request.config,
             change_summary=request.change_summary,
-            created_by="user-123",
+            created_by=created_by,
         )
         return self._to_version_response(new_version)
 

@@ -1,4 +1,3 @@
-
 from typing import Protocol
 
 from schemas.prompt_version import (
@@ -15,6 +14,7 @@ class PromptVersionServiceProtocol(Protocol):
         project_id: str,
         prompt_name: str,
         request: CreatePromptVersionRequest,
+        created_by: str,
     ) -> PromptVersionResponse:
         """
         Create a new immutable version of an existing prompt.

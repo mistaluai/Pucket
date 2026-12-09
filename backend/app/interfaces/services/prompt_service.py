@@ -13,6 +13,7 @@ class PromptServiceProtocol(Protocol):
         project_id: str,
         name: str,
         template: str,
+        created_by: str,
         config: Dict[str, Any] | None = None,
         labels: List[str] | None = None,
     ) -> PromptResponse: ...

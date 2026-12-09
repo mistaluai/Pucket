@@ -1,4 +1,4 @@
-from core.dependencies import get_prompt_version_service
+from core.dependencies import get_prompt_version_service, require_project_role
 from fastapi import APIRouter, Depends, Path, Query, status
 
 from interfaces.services.prompt_version_service import (
@@ -9,7 +9,8 @@ from schemas.prompt_version import (
     PromptVersionListResponse,
     PromptVersionResponse,
 )
-
+from repositories.mock.project_mock_repository import ProjectMemberRecord
+from schemas.projects import ProjectRole
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/versions",
@@ -28,8 +29,9 @@ async def create_prompt_version(
     project_id: str,
     prompt_name: str,
     request: CreatePromptVersionRequest,
-    service: PromptVersionServiceProtocol = Depends(
-        get_prompt_version_service
+    service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
+    member: ProjectMemberRecord = Depends(
+        require_project_role(ProjectRole.COLLABORATOR)
     ),
 ) -> PromptVersionResponse:
 
@@ -37,6 +39,7 @@ async def create_prompt_version(
         project_id=project_id,
         prompt_name=prompt_name,
         request=request,
+        created_by=str(member.user_id),
     )
 
 
@@ -46,6 +49,7 @@ async def create_prompt_version(
     status_code=status.HTTP_200_OK,
     summary="List prompt versions",
     description="Returns paginated version history for a prompt.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_prompt_versions(
     project_id: str,
@@ -61,9 +65,7 @@ async def list_prompt_versions(
         le=100,
         description="Number of versions per page",
     ),
-    service: PromptVersionServiceProtocol = Depends(
-        get_prompt_version_service
-    ),
+    service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
 ) -> PromptVersionListResponse:
 
     return await service.list_versions(
@@ -80,6 +82,7 @@ async def list_prompt_versions(
     status_code=status.HTTP_200_OK,
     summary="Get a specific prompt version",
     description="Retrieves a specific immutable version of a prompt.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def get_prompt_version(
     project_id: str,
@@ -89,9 +92,7 @@ async def get_prompt_version(
         ge=1,
         description="Prompt version number",
     ),
-    service: PromptVersionServiceProtocol = Depends(
-        get_prompt_version_service
-    ),
+    service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
 ) -> PromptVersionResponse:
 
     return await service.get_version(
