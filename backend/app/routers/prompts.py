@@ -6,6 +6,7 @@ from schemas.prompts import (
     CreatePromptRequest,
     PromptListResponse,
     PromptResponse,
+    SlugPath,
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
@@ -60,7 +61,7 @@ async def list_prompts(
 )
 async def archive_prompt(
     project_id: str,
-    prompt_name: str,
+    prompt_name: SlugPath,
     service: PromptServiceProtocol = Depends(get_prompt_service),
 ) -> ArchivePromptResponse:
     return await service.archive_prompt(project_id=project_id, prompt_name=prompt_name)

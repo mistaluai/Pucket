@@ -11,6 +11,7 @@ from schemas.prompt_version import (
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
+from schemas.prompts import SlugPath
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/versions",
@@ -27,7 +28,7 @@ router = APIRouter(
 )
 async def create_prompt_version(
     project_id: str,
-    prompt_name: str,
+    prompt_name: SlugPath,
     request: CreatePromptVersionRequest,
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
     member: ProjectMemberRecord = Depends(
@@ -53,7 +54,7 @@ async def create_prompt_version(
 )
 async def list_prompt_versions(
     project_id: str,
-    prompt_name: str,
+    prompt_name: SlugPath,
     page: int = Query(
         default=1,
         ge=1,
@@ -86,8 +87,8 @@ async def list_prompt_versions(
 )
 async def get_prompt_version_by_label(
     project_id: str,
-    prompt_name: str,
-    label_value: str,
+    prompt_name: SlugPath,
+    label_value: SlugPath,
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
 ) -> PromptVersionResponse:
 
@@ -108,7 +109,7 @@ async def get_prompt_version_by_label(
 )
 async def get_prompt_version(
     project_id: str,
-    prompt_name: str,
+    prompt_name: SlugPath,
     version_number: int = Path(
         ...,
         ge=1,

@@ -69,6 +69,54 @@ def test_assign_label_invalid_payload_returns_422(
     assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+@pytest.mark.parametrize(
+    "bad_slug",
+    [
+        "a" * 101,
+        "Invalid_Label!",
+        "Production",
+        "-leading-hyphen",
+        "trailing-hyphen-",
+        "double--hyphen",
+        "has space",
+    ],
+)
+def test_assign_and_delete_label_invalid_slug_returns_422(
+    client, bad_slug, owner_headers
+):
+    put_bad_label = client.put(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/labels/{bad_slug}",
+        json={"version_number": 1},
+        headers=owner_headers,
+    )
+    assert put_bad_label.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Verify invalid label was not persisted and GET /prompts still succeeds
+    prompts_resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts", headers=owner_headers
+    )
+    assert prompts_resp.status_code == status.HTTP_200_OK
+
+    put_bad_prompt = client.put(
+        f"/projects/{SEED_PROJECT_ID}/prompts/{bad_slug}/labels/production",
+        json={"version_number": 1},
+        headers=owner_headers,
+    )
+    assert put_bad_prompt.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    del_bad_label = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/labels/{bad_slug}",
+        headers=owner_headers,
+    )
+    assert del_bad_label.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    del_bad_prompt = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/{bad_slug}/labels/production",
+        headers=owner_headers,
+    )
+    assert del_bad_prompt.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 def test_assign_label_missing_prompt_or_version_returns_404(client, owner_headers):
     missing_prompt = client.put(
         f"/projects/{SEED_PROJECT_ID}/prompts/nonexistent/labels/production",

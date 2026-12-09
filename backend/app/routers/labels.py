@@ -7,6 +7,7 @@ from schemas.labels import (
     DeletePromptLabelResponse,
 )
 from schemas.projects import ProjectRole
+from schemas.prompts import SlugPath
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/labels",
@@ -24,8 +25,8 @@ router = APIRouter(
 )
 async def assign_prompt_label(
     project_id: str,
-    prompt_name: str,
-    label_value: str,
+    prompt_name: SlugPath,
+    label_value: SlugPath,
     request: AssignPromptLabelRequest,
     service: PromptLabelServiceProtocol = Depends(get_prompt_label_service),
 ) -> AssignPromptLabelResponse:
@@ -46,8 +47,8 @@ async def assign_prompt_label(
 )
 async def delete_prompt_label(
     project_id: str,
-    prompt_name: str,
-    label_value: str,
+    prompt_name: SlugPath,
+    label_value: SlugPath,
     service: PromptLabelServiceProtocol = Depends(get_prompt_label_service),
 ) -> DeletePromptLabelResponse:
     return await service.delete_label(

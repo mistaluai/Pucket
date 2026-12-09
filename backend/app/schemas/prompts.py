@@ -1,9 +1,15 @@
 from datetime import datetime
 from typing import Annotated, Any, Dict, List
+
+from fastapi import Path
 from pydantic import BaseModel, Field, PositiveInt
 
 SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 LabelName = Annotated[str, Field(min_length=1, max_length=100, pattern=SLUG_PATTERN)]
+SlugPath = Annotated[
+    str,
+    Path(..., min_length=1, max_length=100, pattern=SLUG_PATTERN),
+]
 
 
 class CreatePromptRequest(BaseModel):

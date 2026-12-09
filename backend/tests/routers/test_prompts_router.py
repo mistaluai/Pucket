@@ -248,6 +248,13 @@ def test_archive_prompt_not_found_returns_404(client, owner_headers):
     assert "not found" in response.json()["detail"].lower()
 
 
+def test_archive_prompt_invalid_slug_returns_422(client, owner_headers):
+    response = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/Invalid_Slug!", headers=owner_headers
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 @pytest.mark.parametrize("protected_prompt", ["welcome-email", "staging-bot"])
 def test_archive_prompt_active_labels_conflict_returns_409(
     client, protected_prompt, owner_headers

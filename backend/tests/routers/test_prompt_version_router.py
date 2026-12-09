@@ -215,3 +215,32 @@ def test_get_version_by_label_delegates_and_handles_not_found(client, owner_head
         prompt_name="my-prompt",
         label_value="staging",
     )
+
+
+def test_version_endpoints_invalid_slug_returns_422(client, owner_headers):
+    bad_slug = "Invalid_Slug!"
+
+    bad_label_resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/labels/{bad_slug}",
+        headers=owner_headers,
+    )
+    assert bad_label_resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    bad_prompt_list = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/{bad_slug}/versions",
+        headers=owner_headers,
+    )
+    assert bad_prompt_list.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    bad_prompt_get = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/{bad_slug}/versions/1",
+        headers=owner_headers,
+    )
+    assert bad_prompt_get.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    bad_prompt_create = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts/{bad_slug}/versions",
+        json={"template": "Hello"},
+        headers=owner_headers,
+    )
+    assert bad_prompt_create.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
