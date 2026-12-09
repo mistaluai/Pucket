@@ -149,3 +149,69 @@ def test_create_version_on_archived_prompt_returns_409(client, owner_headers):
         headers=owner_headers,
     )
     assert resp.status_code == status.HTTP_409_CONFLICT
+
+
+def test_get_version_by_label_resolves_assigned_version(client, owner_headers):
+    assign_v1 = client.put(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/labels/production",
+        json={"version_number": 1},
+        headers=owner_headers,
+    )
+    assert assign_v1.status_code == status.HTTP_200_OK
+
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/labels/production",
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    assert resp.json()["version_number"] == 1
+    assert resp.json()["prompt_name"] == "code-reviewer"
+
+    # Reassign label to v2 and verify resolution follows the updated pointer
+    assign_v2 = client.put(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/labels/production",
+        json={"version_number": 2},
+        headers=owner_headers,
+    )
+    assert assign_v2.status_code == status.HTTP_200_OK
+
+    resp_v2 = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/labels/production",
+        headers=owner_headers,
+    )
+    assert resp_v2.status_code == status.HTTP_200_OK
+    assert resp_v2.json()["version_number"] == 2
+
+
+def test_get_version_by_label_returns_404_for_missing_label_or_prompt(
+    client, owner_headers
+):
+    missing_label = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/labels/nonexistent",
+        headers=owner_headers,
+    )
+    assert missing_label.status_code == status.HTTP_404_NOT_FOUND
+
+    missing_prompt = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/nonexistent/versions/labels/production",
+        headers=owner_headers,
+    )
+    assert missing_prompt.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_get_version_by_label_delegates_and_handles_not_found(client, owner_headers):
+    mock_service = AsyncMock()
+    mock_service.get_version_by_label.side_effect = NotFoundError("label missing")
+    app.dependency_overrides[get_prompt_version_service] = lambda: mock_service
+
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/my-prompt/versions/labels/staging",
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+    assert resp.json()["detail"] == "label missing"
+    mock_service.get_version_by_label.assert_awaited_once_with(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="my-prompt",
+        label_value="staging",
+    )
