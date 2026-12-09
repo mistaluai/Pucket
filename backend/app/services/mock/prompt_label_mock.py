@@ -1,4 +1,3 @@
-
 from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
 from repositories.mock.prompt_mock_repository import MockPromptRepository
 from schemas.labels import (

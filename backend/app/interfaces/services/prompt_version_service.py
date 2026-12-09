@@ -42,6 +42,7 @@ class PromptVersionServiceProtocol(Protocol):
         """
         Retrieve a specific immutable version of a prompt.
         """
+
     async def get_version_by_label(
         self,
         project_id: str,
