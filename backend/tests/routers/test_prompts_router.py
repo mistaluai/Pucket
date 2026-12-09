@@ -141,10 +141,12 @@ def test_list_prompts_default_excludes_archived(client, owner_headers):
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    assert data["total"] == 4
-    assert data["page"] == 1
-    assert data["page_size"] == 10
-    assert data["total_pages"] == 1
+    assert data["pagination"] == {
+        "page": 1,
+        "page_size": 10,
+        "total_items": 4,
+        "total_pages": 1,
+    }
     names = [item["name"] for item in data["items"]]
     assert names == [
         "welcome-email",
@@ -170,10 +172,12 @@ def test_list_prompts_include_archived_and_pagination(client, owner_headers):
 
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    assert data["total"] == 5
-    assert data["page"] == 2
-    assert data["page_size"] == 3
-    assert data["total_pages"] == 2
+    assert data["pagination"] == {
+        "page": 2,
+        "page_size": 3,
+        "total_items": 5,
+        "total_pages": 2,
+    }
     assert len(data["items"]) == 2
     archived_items = [
         item for item in data["items"] if item["name"] == "old-archived-prompt"
@@ -192,9 +196,30 @@ def test_list_prompts_page_beyond_total_returns_empty_items(client, owner_header
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert data["items"] == []
-    assert data["total"] == 4
-    assert data["page"] == 99
-    assert data["total_pages"] == 1
+    assert data["pagination"] == {
+        "page": 99,
+        "page_size": 10,
+        "total_items": 4,
+        "total_pages": 1,
+    }
+
+
+def test_list_prompts_empty_project_returns_zero_total_pages(
+    client, owner_headers, fresh_project_id
+):
+    response = client.get(
+        f"/projects/{fresh_project_id}/prompts", headers=owner_headers
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["items"] == []
+    assert data["pagination"] == {
+        "page": 1,
+        "page_size": 10,
+        "total_items": 0,
+        "total_pages": 0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -292,10 +317,12 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(
     }
     mock_service.list_prompts.return_value = {
         "items": [],
-        "total": 0,
-        "page": 1,
-        "page_size": 5,
-        "total_pages": 1,
+        "pagination": {
+            "page": 1,
+            "page_size": 5,
+            "total_items": 0,
+            "total_pages": 0,
+        },
     }
     mock_service.archive_prompt.side_effect = [
         {

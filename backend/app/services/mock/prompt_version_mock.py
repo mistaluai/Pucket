@@ -3,10 +3,9 @@ from repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     PromptVersionRecord,
 )
+from schemas.common import PaginatedResponse, build_pagination
 from schemas.prompt_version import (
     CreatePromptVersionRequest,
-    PaginationResponse,
-    PromptVersionListResponse,
     PromptVersionResponse,
     PromptVersionSummary,
 )
@@ -91,7 +90,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
         prompt_name: str,
         page: int = 1,
         page_size: int = 20,
-    ) -> PromptVersionListResponse:
+    ) -> PaginatedResponse[PromptVersionSummary]:
         """Retrieve paginated prompt version history."""
         self._require_prompt(project_id, prompt_name)
 
@@ -113,18 +112,9 @@ class PromptVersionService(PromptVersionServiceProtocol):
             for version in versions
         ]
 
-        total_pages = (
-            (total_items + page_size - 1) // page_size if total_items > 0 else 0
-        )
-
-        return PromptVersionListResponse(
+        return PaginatedResponse(
             items=items,
-            pagination=PaginationResponse(
-                page=page,
-                page_size=page_size,
-                total_items=total_items,
-                total_pages=total_pages,
-            ),
+            pagination=build_pagination(page, page_size, total_items),
         )
 
     async def get_version_by_label(

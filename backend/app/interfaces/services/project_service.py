@@ -1,10 +1,10 @@
-from typing import List, Protocol
+from typing import Protocol
 from uuid import UUID
 
+from schemas.common import ListResponse
 from schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
-    ProjectMemberListResponse,
     ProjectMemberResponse,
     ProjectResponse,
     UpdateProjectRequest,
@@ -16,7 +16,9 @@ class ProjectServiceProtocol(Protocol):
         self, owner_id: UUID, request: CreateProjectRequest
     ) -> ProjectResponse: ...
 
-    async def list_user_projects(self, user_id: UUID) -> List[ProjectResponse]: ...
+    async def list_user_projects(
+        self, user_id: UUID
+    ) -> ListResponse[ProjectResponse]: ...
 
     async def get_project(self, project_id: str, user_id: UUID) -> ProjectResponse: ...
 
@@ -26,7 +28,9 @@ class ProjectServiceProtocol(Protocol):
 
     async def delete_project(self, project_id: str) -> dict[str, str]: ...
 
-    async def list_members(self, project_id: str) -> ProjectMemberListResponse: ...
+    async def list_members(
+        self, project_id: str
+    ) -> ListResponse[ProjectMemberResponse]: ...
 
     async def add_member(
         self, project_id: str, request: AddProjectMemberRequest

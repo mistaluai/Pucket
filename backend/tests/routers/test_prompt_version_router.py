@@ -58,7 +58,7 @@ def test_cross_endpoint_prompt_and_version_lifecycle(
     )
     assert prompts_resp.status_code == status.HTTP_200_OK
     prompts_data = prompts_resp.json()
-    assert prompts_data["total"] == 1
+    assert prompts_data["pagination"]["total_items"] == 1
     assert prompts_data["items"][0]["name"] == "release-notes"
     assert prompts_data["items"][0]["latest_version"] == 3
 

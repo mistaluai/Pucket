@@ -3,9 +3,9 @@ from typing import Any, Dict, List
 
 from interfaces.services.prompt_service import PromptServiceProtocol
 from repositories.mock.prompt_mock_repository import MockPromptRepository
+from schemas.common import PaginatedResponse, build_pagination
 from schemas.prompts import (
     ArchivePromptResponse,
-    PromptListResponse,
     PromptResponse,
     PromptSummaryResponse,
     PromptVersionResponse,
@@ -79,8 +79,8 @@ class PromptService(PromptServiceProtocol):
         page: int = 1,
         page_size: int = 10,
         include_archived: bool = False,
-    ) -> PromptListResponse:
-        prompts, total = self._repository.list_prompts(
+    ) -> PaginatedResponse[PromptSummaryResponse]:
+        prompts, total_items = self._repository.list_prompts(
             project_id=project_id,
             page=page,
             page_size=page_size,
@@ -101,14 +101,10 @@ class PromptService(PromptServiceProtocol):
             )
             for prompt in prompts
         ]
-        total_pages = (total + page_size - 1) // page_size if total > 0 else 1
 
-        return PromptListResponse(
+        return PaginatedResponse(
             items=items,
-            total=total,
-            page=page,
-            page_size=page_size,
-            total_pages=total_pages,
+            pagination=build_pagination(page, page_size, total_items),
         )
 
     async def archive_prompt(

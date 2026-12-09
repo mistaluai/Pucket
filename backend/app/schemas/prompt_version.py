@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field
 
@@ -40,15 +40,3 @@ class PromptVersionSummary(BaseModel):
     change_summary: Optional[str] = None
     created_by: Optional[str] = None
     created_at: datetime
-
-
-class PaginationResponse(BaseModel):
-    page: int
-    page_size: int
-    total_items: int
-    total_pages: int
-
-
-class PromptVersionListResponse(BaseModel):
-    items: List[PromptVersionSummary]
-    pagination: PaginationResponse

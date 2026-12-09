@@ -129,7 +129,7 @@ async def test_version_created_via_version_service_updates_prompt_latest_version
     assert v2.version_number == 2
 
     listed = await prompt_svc.list_prompts("proj-alpha")
-    assert listed.total == 1
+    assert listed.pagination.total_items == 1
     assert listed.items[0].name == "translator"
     assert listed.items[0].latest_version == 2
 
@@ -296,10 +296,11 @@ async def test_archive_prompt_preserves_version_history_and_respects_active_labe
 
     # Excluded by default, included when include_archived=True
     active_list = await prompt_svc.list_prompts("proj-a", include_archived=False)
-    assert active_list.total == 0
+    assert active_list.pagination.total_items == 0
+    assert active_list.pagination.total_pages == 0
 
     all_list = await prompt_svc.list_prompts("proj-a", include_archived=True)
-    assert all_list.total == 1
+    assert all_list.pagination.total_items == 1
     assert all_list.items[0].archived is True
     assert all_list.items[0].latest_version == 2
 

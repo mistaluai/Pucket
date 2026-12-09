@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from interfaces.services.prompt_version_service import (
     PromptVersionServiceProtocol,
 )
+from schemas.common import PaginatedResponse
 from schemas.prompt_version import (
     CreatePromptVersionRequest,
-    PromptVersionListResponse,
     PromptVersionResponse,
+    PromptVersionSummary,
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
@@ -46,7 +47,7 @@ async def create_prompt_version(
 
 @router.get(
     "",
-    response_model=PromptVersionListResponse,
+    response_model=PaginatedResponse[PromptVersionSummary],
     status_code=status.HTTP_200_OK,
     summary="List prompt versions",
     description="Returns paginated version history for a prompt.",
@@ -67,7 +68,7 @@ async def list_prompt_versions(
         description="Number of versions per page",
     ),
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
-) -> PromptVersionListResponse:
+) -> PaginatedResponse[PromptVersionSummary]:
 
     return await service.list_versions(
         project_id=project_id,

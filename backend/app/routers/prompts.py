@@ -1,11 +1,12 @@
 from core.dependencies import get_prompt_service, require_project_role
 from fastapi import APIRouter, Depends, Query, status
 from interfaces.services.prompt_service import PromptServiceProtocol
+from schemas.common import PaginatedResponse
 from schemas.prompts import (
     ArchivePromptResponse,
     CreatePromptRequest,
-    PromptListResponse,
     PromptResponse,
+    PromptSummaryResponse,
     SlugPath,
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
@@ -35,7 +36,7 @@ async def create_prompt(
 
 @router.get(
     "",
-    response_model=PromptListResponse,
+    response_model=PaginatedResponse[PromptSummaryResponse],
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_prompts(
@@ -44,7 +45,7 @@ async def list_prompts(
     page_size: int = Query(10, ge=1, le=100),
     include_archived: bool = Query(False),
     service: PromptServiceProtocol = Depends(get_prompt_service),
-) -> PromptListResponse:
+) -> PaginatedResponse[PromptSummaryResponse]:
     return await service.list_prompts(
         project_id=project_id,
         page=page,

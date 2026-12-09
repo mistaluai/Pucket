@@ -1,9 +1,10 @@
 from typing import Protocol
 
+from schemas.common import PaginatedResponse
 from schemas.prompt_version import (
     CreatePromptVersionRequest,
-    PromptVersionListResponse,
     PromptVersionResponse,
+    PromptVersionSummary,
 )
 
 
@@ -28,7 +29,7 @@ class PromptVersionServiceProtocol(Protocol):
         prompt_name: str,
         page: int = 1,
         page_size: int = 20,
-    ) -> PromptVersionListResponse:
+    ) -> PaginatedResponse[PromptVersionSummary]:
         """
         Retrieve paginated version history for a prompt.
         """

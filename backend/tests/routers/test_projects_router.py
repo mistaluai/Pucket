@@ -55,7 +55,7 @@ def test_create_and_list_my_projects(client):
     # New user starts with no projects
     empty_resp = client.get("/projects", headers=headers)
     assert empty_resp.status_code == status.HTTP_200_OK
-    assert empty_resp.json() == []
+    assert empty_resp.json() == {"items": []}
 
     # Create project -> creator becomes owner
     create_resp = client.post(
@@ -72,8 +72,8 @@ def test_create_and_list_my_projects(client):
 
     list_resp = client.get("/projects", headers=headers)
     assert list_resp.status_code == status.HTTP_200_OK
-    assert len(list_resp.json()) == 1
-    assert list_resp.json()[0]["id"] == project["id"]
+    assert len(list_resp.json()["items"]) == 1
+    assert list_resp.json()["items"][0]["id"] == project["id"]
 
 
 def test_create_project_blank_name_returns_422(client):

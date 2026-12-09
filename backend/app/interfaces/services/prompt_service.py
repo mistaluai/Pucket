@@ -1,9 +1,10 @@
 from typing import Any, Dict, List, Protocol
 
+from schemas.common import PaginatedResponse
 from schemas.prompts import (
     ArchivePromptResponse,
-    PromptListResponse,
     PromptResponse,
+    PromptSummaryResponse,
 )
 
 
@@ -24,7 +25,7 @@ class PromptServiceProtocol(Protocol):
         page: int = 1,
         page_size: int = 10,
         include_archived: bool = False,
-    ) -> PromptListResponse: ...
+    ) -> PaginatedResponse[PromptSummaryResponse]: ...
 
     async def archive_prompt(
         self,

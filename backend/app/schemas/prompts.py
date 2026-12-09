@@ -52,14 +52,6 @@ class PromptSummaryResponse(BaseModel):
     updated_at: datetime
 
 
-class PromptListResponse(BaseModel):
-    items: List[PromptSummaryResponse]
-    total: int
-    page: int
-    page_size: int
-    total_pages: int
-
-
 class ArchivePromptResponse(BaseModel):
     status: str
     project_id: str

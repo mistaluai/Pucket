@@ -1,4 +1,3 @@
-from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
@@ -11,10 +10,10 @@ from core.dependencies import (
 from interfaces.services.project_service import ProjectServiceProtocol
 from repositories.mock.auth_mock_repository import UserRecord
 from repositories.mock.project_mock_repository import ProjectMemberRecord
+from schemas.common import ListResponse
 from schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
-    ProjectMemberListResponse,
     ProjectMemberResponse,
     ProjectResponse,
     ProjectRole,
@@ -33,11 +32,11 @@ async def create_project(
     return await service.create_project(owner_id=current_user.id, request=body)
 
 
-@router.get("", response_model=List[ProjectResponse])
+@router.get("", response_model=ListResponse[ProjectResponse])
 async def list_my_projects(
     current_user: UserRecord = Depends(get_current_user),
     service: ProjectServiceProtocol = Depends(get_project_service),
-) -> List[ProjectResponse]:
+) -> ListResponse[ProjectResponse]:
     return await service.list_user_projects(user_id=current_user.id)
 
 
@@ -81,13 +80,13 @@ async def delete_project(
 
 @router.get(
     "/{project_id}/members",
-    response_model=ProjectMemberListResponse,
+    response_model=ListResponse[ProjectMemberResponse],
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_project_members(
     project_id: str,
     service: ProjectServiceProtocol = Depends(get_project_service),
-) -> ProjectMemberListResponse:
+) -> ListResponse[ProjectMemberResponse]:
     return await service.list_members(project_id=project_id)
 
 

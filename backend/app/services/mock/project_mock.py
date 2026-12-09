@@ -7,10 +7,10 @@ from repositories.mock.project_mock_repository import (
     MockProjectRepository,
     ProjectRecord,
 )
+from schemas.common import ListResponse
 from schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
-    ProjectMemberListResponse,
     ProjectMemberResponse,
     ProjectResponse,
     ProjectRole,
@@ -54,9 +54,11 @@ class ProjectService(ProjectServiceProtocol):
         )
         return self._to_project_response(project, ProjectRole.OWNER)
 
-    async def list_user_projects(self, user_id: UUID) -> List[ProjectResponse]:
+    async def list_user_projects(self, user_id: UUID) -> ListResponse[ProjectResponse]:
         pairs = self._project_repo.list_projects_for_user(user_id)
-        return [self._to_project_response(proj, role) for proj, role in pairs]
+        return ListResponse(
+            items=[self._to_project_response(proj, role) for proj, role in pairs]
+        )
 
     async def get_project(self, project_id: str, user_id: UUID) -> ProjectResponse:
         project = self._project_repo.get_project(project_id)
@@ -89,7 +91,9 @@ class ProjectService(ProjectServiceProtocol):
             raise NotFoundError(f"Project '{project_id}' not found.")
         return {"status": "deleted", "project_id": project_id}
 
-    async def list_members(self, project_id: str) -> ProjectMemberListResponse:
+    async def list_members(
+        self, project_id: str
+    ) -> ListResponse[ProjectMemberResponse]:
         if self._project_repo.get_project(project_id) is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
 
@@ -106,7 +110,7 @@ class ProjectService(ProjectServiceProtocol):
                         joined_at=member.joined_at,
                     )
                 )
-        return ProjectMemberListResponse(items=items)
+        return ListResponse(items=items)
 
     async def add_member(
         self, project_id: str, request: AddProjectMemberRequest
