@@ -2,6 +2,7 @@ from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
+from core.config import Settings
 from main import app, create_app
 
 
@@ -67,3 +68,27 @@ def test_cors_explicit_origins_from_env(monkeypatch):
         )
         assert disallowed.status_code == status.HTTP_200_OK
         assert "access-control-allow-origin" not in disallowed.headers
+
+
+def test_create_app_uses_injected_settings():
+    custom_settings = Settings(
+        app_name="Custom Prompt Service",
+        debug=True,
+        cors_origins=["https://custom.example.com"],
+    )
+    configured_app = create_app(custom_settings)
+
+    assert configured_app.title == "Custom Prompt Service"
+    assert configured_app.debug is True
+    assert configured_app.state.settings is custom_settings
+
+    with TestClient(configured_app) as test_client:
+        response = test_client.get(
+            "/health", headers={"Origin": "https://custom.example.com"}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert (
+            response.headers["access-control-allow-origin"]
+            == "https://custom.example.com"
+        )
+        assert response.headers["access-control-allow-credentials"] == "true"

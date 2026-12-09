@@ -1,8 +1,8 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import logging
-import os
 
+from core.config import Settings
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -21,13 +21,6 @@ from services.errors import (
 logger = logging.getLogger(__name__)
 
 
-def _get_cors_origins() -> list[str]:
-    """Parse allowed CORS origins from CORS_ORIGINS, defaulting to wildcard."""
-    raw_origins = os.getenv("CORS_ORIGINS", "*")
-    origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
-    return origins or ["*"]
-
-
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown lifecycle."""
@@ -40,9 +33,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         logger.info("Shutting down %s", application.title)
 
 
-def configure_cors(application: FastAPI) -> None:
+def configure_cors(application: FastAPI, settings: Settings | None = None) -> None:
     """Register CORS middleware using configured allowed origins."""
-    cors_origins = _get_cors_origins()
+    cors_origins = (settings or Settings()).cors_origins
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
@@ -86,10 +79,16 @@ def register_routes(application: FastAPI) -> None:
     application.include_router(auth_router)
 
 
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the FastAPI application instance."""
-    application = FastAPI(title="Prompt Service", lifespan=lifespan)
-    configure_cors(application)
+    resolved_settings = settings or Settings()
+    application = FastAPI(
+        title=resolved_settings.app_name,
+        debug=resolved_settings.debug,
+        lifespan=lifespan,
+    )
+    application.state.settings = resolved_settings
+    configure_cors(application, resolved_settings)
     register_exception_handlers(application)
     register_routes(application)
     return application
