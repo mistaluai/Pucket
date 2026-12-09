@@ -1,0 +1,21 @@
+info:
+  name: Update Project
+  type: http
+  seq: 4
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/projects/{{project_id}}"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Pucket Updated"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

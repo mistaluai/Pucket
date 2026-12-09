@@ -1,0 +1,29 @@
+info:
+  name: Add Collaborator
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/projects/{{project_id}}/members"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "ziad@example.com"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body?.user_id) {
+          bru.setVar("user_id", res.body.user_id);
+        }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

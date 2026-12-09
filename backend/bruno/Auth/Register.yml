@@ -16,6 +16,14 @@ http:
       }
   auth: inherit
 
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body?.id) {
+          bru.setVar("user_id", res.body.id);
+        }
+
 settings:
   encodeUrl: true
   timeout: 0

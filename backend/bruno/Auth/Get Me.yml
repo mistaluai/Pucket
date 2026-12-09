@@ -6,9 +6,6 @@ info:
 http:
   method: GET
   url: "{{baseUrl}}/auth/me"
-  headers:
-    - name: Authorization
-      value: Bearer {{access_token}}
   auth: inherit
 
 settings:

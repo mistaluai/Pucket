@@ -6,13 +6,12 @@ info:
 http:
   method: POST
   url: "{{baseUrl}}/auth/login"
-
   body:
     type: json
     data: |-
       {
-        "email": "ziad@example.com",
-        "password": "securepassword123"
+        "email": "{{login_email}}",
+        "password": "{{login_password}}"
       }
   auth: inherit
 

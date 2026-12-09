@@ -17,3 +17,12 @@ variables:
   - name: label_value
     value: staging
     description: ""
+  - name: login_email
+    value: owner@pucket.dev
+    description: ""
+  - name: login_password
+    value: password123
+    description: ""
+  - name: user_id
+    value: 22222222-2222-2222-2222-222222222222
+    description: ""
