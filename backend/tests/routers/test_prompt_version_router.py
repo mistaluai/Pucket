@@ -8,6 +8,9 @@ from services.errors import NotFoundError
 from repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
+import pytest
+from core.dependencies import get_prompt_comparison_service
+
 
 def test_cross_endpoint_prompt_and_version_lifecycle(
     client, owner_headers, fresh_project_id
@@ -244,3 +247,157 @@ def test_version_endpoints_invalid_slug_returns_422(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_prompt_create.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+# --- GET /projects/{project_id}/prompts/{prompt_name}/versions/compare ---
+
+
+def test_compare_versions_by_number_label_and_latest(client, owner_headers):
+    # Assign production label to v1 of seeded code-reviewer (which has v1 and v2)
+    assign_resp = client.put(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/labels/production",
+        json={"version_number": 1},
+        headers=owner_headers,
+    )
+    assert assign_resp.status_code == status.HTTP_200_OK
+
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params={"base": "production", "target": "latest"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    data = resp.json()
+    assert data["project_id"] == SEED_PROJECT_ID
+    assert data["prompt_name"] == "code-reviewer"
+    assert data["has_changes"] is True
+    assert data["base"]["ref"] == "production"
+    assert data["base"]["resolved_by"] == "label"
+    assert data["base"]["version_number"] == 1
+    assert data["target"]["ref"] == "latest"
+    assert data["target"]["resolved_by"] == "latest"
+    assert data["target"]["version_number"] == 2
+    assert data["template_diff"]["has_changes"] is True
+    assert data["config_diff"]["has_changes"] is True
+    assert data["config_diff"]["changed"] == {
+        "max_tokens": {"base": 1000, "target": 2000},
+        "temperature": {"base": 0.5, "target": 0.3},
+    }
+
+
+def test_compare_identical_versions_returns_no_changes(client, owner_headers):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/welcome-email/versions/compare",
+        params={"base": "1", "target": "production"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    data = resp.json()
+    assert data["has_changes"] is False
+    assert data["template_diff"]["has_changes"] is False
+    assert data["template_diff"]["unified_diff"] == ""
+    assert data["config_diff"]["has_changes"] is False
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"base": "1", "target": "99"},
+        {"base": "0", "target": "1"},
+        {"base": "missing-label", "target": "1"},
+    ],
+)
+def test_compare_missing_refs_or_prompt_returns_404(client, owner_headers, params):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params=params,
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+    missing_prompt = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/nonexistent/versions/compare",
+        params={"base": "1", "target": "latest"},
+        headers=owner_headers,
+    )
+    assert missing_prompt.status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"base": "1"},
+        {"target": "2"},
+        {"base": "", "target": "2"},
+        {"base": "1", "target": ""},
+    ],
+)
+def test_compare_missing_or_empty_query_params_return_422(
+    client, owner_headers, params
+):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params=params,
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_compare_delegates_and_maps_not_found(client, owner_headers):
+    mock_service = AsyncMock()
+    mock_service.compare_versions.side_effect = NotFoundError("ref missing")
+    app.dependency_overrides[get_prompt_comparison_service] = lambda: mock_service
+
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params={"base": "1", "target": "2"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+    assert resp.json()["detail"] == "ref missing"
+    mock_service.compare_versions.assert_awaited_once_with(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="code-reviewer",
+        base_ref="1",
+        target_ref="2",
+    )
+
+
+def test_compare_enforces_auth_and_rbac(client, collab_headers):
+    url = f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare"
+    params = {"base": "1", "target": "2"}
+
+    # Missing token -> 401
+    assert client.get(url, params=params).status_code == status.HTTP_401_UNAUTHORIZED
+
+    # Project collaborator -> 200
+    assert (
+        client.get(url, params=params, headers=collab_headers).status_code
+        == status.HTTP_200_OK
+    )
+
+    # Missing project -> 404
+    assert (
+        client.get(
+            "/projects/does-not-exist/prompts/code-reviewer/versions/compare",
+            params=params,
+            headers=collab_headers,
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+
+    # Authenticated non-member -> 403
+    client.post(
+        "/auth/register",
+        json={"email": "outsider-cmp@example.com", "password": "securepassword123"},
+    )
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "outsider-cmp@example.com", "password": "securepassword123"},
+    )
+    outsider_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+    assert (
+        client.get(url, params=params, headers=outsider_headers).status_code
+        == status.HTTP_403_FORBIDDEN
+    )
