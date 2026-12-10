@@ -1,8 +1,0 @@
-info:
-  name: Projects
-  type: folder
-
-request:
-  auth:
-    type: bearer
-    token: "{{token}}"

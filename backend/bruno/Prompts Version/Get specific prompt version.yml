@@ -8,15 +8,6 @@ http:
   url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/versions/{{version_number}}"
   auth: inherit
 
-runtime:
-  variables:
-    - name: project_id
-      value: c322aa1b-ecad-4fef-bedc-731d44f19e83
-    - name: prompt_name
-      value: code-reviewer
-    - name: version_number
-      value: "4"
-
 settings:
   encodeUrl: true
   timeout: 0

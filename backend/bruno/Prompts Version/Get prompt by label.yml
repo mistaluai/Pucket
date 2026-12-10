@@ -5,17 +5,8 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/projects/{{projectId}}/prompts/{{promptName}}/versions/labels/{{labelValue}}"
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/versions/labels/{{label_value}}"
   auth: inherit
-
-runtime:
-  variables:
-    - name: projectId
-      value: c322aa1b-ecad-4fef-bedc-731d44f19e83
-    - name: promptName
-      value: code-reviewer
-    - name: labelValue
-      value: prod
 
 settings:
   encodeUrl: true
