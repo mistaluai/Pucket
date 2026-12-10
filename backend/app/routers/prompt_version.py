@@ -1,9 +1,17 @@
-from core.dependencies import get_prompt_version_service, require_project_role
+from core.dependencies import (
+    get_prompt_comparison_service,
+    get_prompt_version_service,
+    require_project_role,
+)
 from fastapi import APIRouter, Depends, Path, Query, status
 
 from interfaces.services.prompt_version_service import (
     PromptVersionServiceProtocol,
 )
+from interfaces.services.prompt_comparison_service import (
+    PromptComparisonServiceProtocol,
+)
+
 from schemas.common import PaginatedResponse
 from schemas.prompt_version import (
     CreatePromptVersionRequest,
@@ -13,6 +21,8 @@ from schemas.prompt_version import (
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
 from schemas.prompts import SlugPath
+
+from schemas.prompt_comparison import PromptComparisonResponse
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/versions",
@@ -97,6 +107,40 @@ async def get_prompt_version_by_label(
         project_id=project_id,
         prompt_name=prompt_name,
         label_value=label_value,
+    )
+
+
+@router.get(
+    "/compare",
+    response_model=PromptComparisonResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Compare two prompt versions",
+    description=(
+        "Compares template text and configuration between two prompt versions "
+        "resolved by version number, label, or 'latest'."
+    ),
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+)
+async def compare_prompt_versions(
+    project_id: str,
+    prompt_name: SlugPath,
+    base: str = Query(
+        ...,
+        min_length=1,
+        description="Base reference: version number, label, or 'latest'",
+    ),
+    target: str = Query(
+        ...,
+        min_length=1,
+        description="Target reference: version number, label, or 'latest'",
+    ),
+    service: PromptComparisonServiceProtocol = Depends(get_prompt_comparison_service),
+) -> PromptComparisonResponse:
+    return await service.compare_versions(
+        project_id=project_id,
+        prompt_name=prompt_name,
+        base_ref=base,
+        target_ref=target,
     )
 
 

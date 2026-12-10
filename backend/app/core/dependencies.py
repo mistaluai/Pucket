@@ -8,6 +8,9 @@ from interfaces.services.project_service import ProjectServiceProtocol
 from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
 from interfaces.services.prompt_service import PromptServiceProtocol
 from interfaces.services.prompt_version_service import PromptVersionServiceProtocol
+from interfaces.services.prompt_comparison_service import (
+    PromptComparisonServiceProtocol,
+)
 from repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
 from repositories.mock.project_mock_repository import (
     MockProjectRepository,
@@ -21,6 +24,7 @@ from services.mock.project_mock import ProjectService
 from services.mock.prompt_label_mock import PromptLabelService
 from services.mock.prompt_mock import PromptService
 from services.mock.prompt_version_mock import PromptVersionService
+from services.mock.prompt_comparison_mock import PromptComparisonService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -34,6 +38,7 @@ _mock_prompt_repository = MockPromptRepository()
 _prompt_service = PromptService(_mock_prompt_repository)
 _prompt_version_service = PromptVersionService(_mock_prompt_repository)
 _prompt_label_service = PromptLabelService(_mock_prompt_repository)
+_prompt_comparison_service = PromptComparisonService(_mock_prompt_repository)
 
 
 def get_auth_repository() -> MockAuthRepository:
@@ -74,6 +79,11 @@ def get_prompt_version_service() -> PromptVersionServiceProtocol:
 def get_prompt_label_service() -> PromptLabelServiceProtocol:
     """Return the shared PromptLabelService instance."""
     return _prompt_label_service
+
+
+def get_prompt_comparison_service() -> PromptComparisonServiceProtocol:
+    """Return the shared PromptComparisonService instance."""
+    return _prompt_comparison_service
 
 
 async def get_current_user(
