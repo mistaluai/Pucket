@@ -17,6 +17,7 @@ from repositories.mock.project_mock_repository import (
     ProjectMemberRecord,
 )
 from repositories.mock.prompt_mock_repository import MockPromptRepository
+from repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from schemas.projects import ProjectRole, ROLE_RANK
 from services.errors import ForbiddenError, NotFoundError, UnauthorizedError
 from services.mock.auth_mock import AuthService
@@ -35,6 +36,9 @@ _mock_project_repository = MockProjectRepository()
 _project_service = ProjectService(_mock_project_repository, _mock_auth_repository)
 
 _mock_prompt_repository = MockPromptRepository()
+_mock_evaluation_repository = MockEvaluationRepository(
+    prompt_repository=_mock_prompt_repository
+)
 _prompt_service = PromptService(_mock_prompt_repository)
 _prompt_version_service = PromptVersionService(_mock_prompt_repository)
 _prompt_label_service = PromptLabelService(_mock_prompt_repository)
@@ -64,6 +68,11 @@ def get_project_service() -> ProjectServiceProtocol:
 def get_prompt_repository() -> MockPromptRepository:
     """Return the shared in-memory prompt repository instance."""
     return _mock_prompt_repository
+
+
+def get_evaluation_repository() -> MockEvaluationRepository:
+    """Return the shared in-memory evaluation repository instance."""
+    return _mock_evaluation_repository
 
 
 def get_prompt_service() -> PromptServiceProtocol:

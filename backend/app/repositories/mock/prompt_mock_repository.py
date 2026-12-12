@@ -325,6 +325,16 @@ class MockPromptRepository:
                 return self._copy_version(version)
         return None
 
+    def get_prompt_version_by_id(
+        self, version_id: str
+    ) -> Optional[PromptVersionRecord]:
+        """Retrieve a prompt version by its stable version ID."""
+        for versions in self._versions.values():
+            for version in versions:
+                if version.id == version_id:
+                    return self._copy_version(version)
+        return None
+
     def list_prompt_versions(
         self,
         project_id: str,
