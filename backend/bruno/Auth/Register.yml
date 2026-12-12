@@ -1,0 +1,33 @@
+info:
+  name: Register
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/auth/register"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "new_user@example.com",
+        "password": "{{login_password}}",
+        "full_name": "New User"
+      }
+  auth: inherit
+
+runtime:
+
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body?.id) {
+          bru.setVar("user_id", res.body.id);
+        }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,17 @@
+[tool.black]
+line-length = 88
+target-version = ["py311"]
+extend-exclude = '''
+/(
+  \.git
+  | \.venv
+  | \.pytest_cache
+  | __pycache__
+)/
+'''
+
+[tool.pyrefly]
+search-path = ["backend/app"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"

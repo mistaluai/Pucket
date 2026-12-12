@@ -1,0 +1,33 @@
+info:
+  name: Create Prompt
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "code-reviewer",
+        "template": "You are an expert software engineer. Review the following code and identify bugs, security vulnerabilities, performance issues, and maintainability problems:\n\n{{code}}",
+        "config": {
+          "model": "gpt-4o",
+          "temperature": 0.2,
+          "max_tokens": 2000
+        },
+        "labels": [
+          "code-review",
+          "development",
+          "production"
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,16 @@
+info:
+  name: Delete label
+  type: http
+  seq: 2
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/labels/{{label_value}}"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

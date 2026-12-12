@@ -227,3 +227,8 @@ __marimo__/
 context.txt
 *.md
 !README.md
+context.txt
+
+
+Ziad-Scratch.yml
+backend/bruno/environments/luai.yml

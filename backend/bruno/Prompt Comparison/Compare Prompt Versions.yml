@@ -1,0 +1,23 @@
+info:
+  name: Compare Prompt Versions
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/versions/compare?base=1&target=latest"
+  params:
+    - name: base
+      value: "1"
+      type: query
+    - name: target
+      value: latest
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

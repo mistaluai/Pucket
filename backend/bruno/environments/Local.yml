@@ -1,0 +1,28 @@
+name: Local
+variables:
+  - name: baseUrl
+    value: http://localhost:8000
+    description: ""
+  - name: project_id
+    value: project-123
+    description: ""
+  - name: prompt_name
+    value: code-reviewer
+    description: ""
+  - name: version_number
+    value:
+      type: number
+      data: "2"
+    description: ""
+  - name: label_value
+    value: staging
+    description: ""
+  - name: login_email
+    value: owner@pucket.dev
+    description: ""
+  - name: login_password
+    value: password123
+    description: ""
+  - name: user_id
+    value: 22222222-2222-2222-2222-222222222222
+    description: ""
