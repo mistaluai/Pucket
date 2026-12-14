@@ -1,0 +1,16 @@
+info:
+  name: Restore Evaluation Schema
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{baseUrl}}/projects/{{project_id}}/evaluation-schemas/{{evaluation_schema_id}}/restore"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
