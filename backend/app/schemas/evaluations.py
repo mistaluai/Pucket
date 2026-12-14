@@ -103,12 +103,14 @@ class CreateRunRequest(BaseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def validate_schema_version_dependency(self) -> "CreateRunRequest":
-        if (
-            self.evaluation_schema_version is not None
-            and self.evaluation_schema_id is None
-        ):
-            raise ValueError("evaluation_schema_version requires evaluation_schema_id")
+    def validate_evaluation_schema_dependencies(self) -> "CreateRunRequest":
+        if self.evaluation_schema_id is None:
+            if self.evaluation_schema_version is not None:
+                raise ValueError(
+                    "evaluation_schema_version requires evaluation_schema_id"
+                )
+            if self.eval_scores is not None:
+                raise ValueError("eval_scores requires evaluation_schema_id")
         return self
 
 

@@ -8,7 +8,7 @@ from schemas.prompts import (
     ArchivePromptResponse,
     PromptResponse,
     PromptSummaryResponse,
-    PromptVersionResponse,
+    PromptVersionSnapshot,
 )
 from services.errors import ConflictError, NotFoundError
 
@@ -64,7 +64,7 @@ class PromptService(PromptServiceProtocol):
             updated_at=v1.created_at,
             labels=self._repository.get_labels_for_prompt(project_id, name),
             versions=[
-                PromptVersionResponse(
+                PromptVersionSnapshot(
                     version=v1.version_number,
                     template=v1.template,
                     config=v1.config,

@@ -231,6 +231,15 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
             "model": "gpt-4.1",
             "latency_ms": -5,
         },
+        # eval_scores without evaluation_schema_id
+        {
+            "prompt_version_id": "version-welcome-001",
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "eval_scores": {"accuracy": 0.9},
+        },
     ],
 )
 def test_create_run_validation_errors_return_422(client, owner_headers, bad_body):
@@ -249,6 +258,7 @@ def test_bad_cursor_returns_400(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_schema_cursor.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_schema_cursor.json() == {"detail": "Invalid pagination cursor."}
 
     bad_run_cursor = client.get(
         f"/projects/{SEED_PROJECT_ID}/runs",
@@ -256,6 +266,7 @@ def test_bad_cursor_returns_400(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_run_cursor.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_run_cursor.json() == {"detail": "Invalid pagination cursor."}
 
 
 def test_router_maps_gone_bad_request_and_not_found_errors(client, owner_headers):

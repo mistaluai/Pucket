@@ -25,7 +25,7 @@ class CreatePromptRequest(BaseModel):
     labels: List[LabelName] = Field(default_factory=list)
 
 
-class PromptVersionResponse(BaseModel):
+class PromptVersionSnapshot(BaseModel):
     version: PositiveInt
     template: str
     config: Dict[str, Any] = Field(default_factory=dict)
@@ -39,7 +39,7 @@ class PromptResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     labels: Dict[LabelName, PositiveInt] = Field(default_factory=dict)
-    versions: List[PromptVersionResponse]
+    versions: List[PromptVersionSnapshot]
 
 
 class PromptSummaryResponse(BaseModel):
