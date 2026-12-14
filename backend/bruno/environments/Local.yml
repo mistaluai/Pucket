@@ -26,3 +26,10 @@ variables:
   - name: user_id
     value: 22222222-2222-2222-2222-222222222222
     description: ""
+
+  - name: evaluation_schema_id
+    value: 33333333-3333-3333-3333-333333333333
+    description: ""
+  - name: run_id
+    value: 44444444-4444-4444-4444-444444444441
+    description: ""

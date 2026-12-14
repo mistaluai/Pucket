@@ -1,0 +1,16 @@
+info:
+  name: Get Run Payload
+  type: http
+  seq: 9
+
+http:
+  method: GET
+  url: "{{baseUrl}}/projects/{{project_id}}/runs/{{run_id}}/payload"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,48 @@
+info:
+  name: Create Run
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/projects/{{project_id}}/runs"
+  body:
+    type: json
+    data: |-
+      {
+        "prompt_version_id": "version-welcome-001",
+        "source": "playground",
+        "status": "success",
+        "model": "gpt-4.1",
+        "latency_ms": 420,
+        "input_tokens": 45,
+        "output_tokens": 90,
+        "cost_micros": 950,
+        "evaluation_schema_id": "{{evaluation_schema_id}}",
+        "eval_scores": {
+          "accuracy": 0.96
+        },
+        "input_variables": {
+          "user_name": "Ziad",
+          "company": "Pucket"
+        },
+        "raw_output": {
+          "text": "Welcome Ziad! Thanks for joining Pucket."
+        }
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body?.id) {
+          bru.setVar("run_id", res.body.id);
+        }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
