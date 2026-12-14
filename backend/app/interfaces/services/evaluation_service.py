@@ -51,6 +51,12 @@ class EvaluationServiceProtocol(Protocol):
         schema_id: UUID,
     ) -> ArchiveEvaluationSchemaResponse: ...
 
+    async def restore_schema(
+        self,
+        project_id: str,
+        schema_id: UUID,
+    ) -> EvaluationSchemaResponse: ...
+
     async def create_run(
         self,
         project_id: str,

@@ -300,6 +300,15 @@ class MockEvaluationRepository:
         record.updated_at = self._now()
         return self._copy_schema(record)
 
+    def restore_schema(self, schema_id: UUID) -> Optional[EvaluationSchemaRecord]:
+        record = self._schemas.get(schema_id)
+        if record is None:
+            return None
+        if record.archived_at is not None:
+            record.archived_at = None
+            record.updated_at = self._now()
+        return self._copy_schema(record)
+
     def create_schema_version(
         self,
         schema_id: UUID,

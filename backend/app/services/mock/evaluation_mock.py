@@ -182,6 +182,16 @@ class EvaluationService(EvaluationServiceProtocol):
             archived_at=archived.archived_at,
         )
 
+    async def restore_schema(
+        self,
+        project_id: str,
+        schema_id: UUID,
+    ) -> EvaluationSchemaResponse:
+        self._require_schema(project_id, schema_id)
+        restored = self._repository.restore_schema(schema_id)
+        assert restored is not None
+        return self._to_schema_response(restored)
+
     # --- Runs & Payloads ---
 
     async def create_run(

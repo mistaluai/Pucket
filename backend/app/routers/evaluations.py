@@ -119,6 +119,24 @@ async def archive_evaluation_schema(
     return await service.archive_schema(project_id=project_id, schema_id=schema_id)
 
 
+@router.post(
+    "/evaluation-schemas/{schema_id}/restore",
+    response_model=EvaluationSchemaResponse,
+    status_code=http_status.HTTP_200_OK,
+    summary="Restore an archived evaluation schema",
+    description=(
+        "Clears archived_at so an archived evaluation schema can be updated "
+        "and used for new runs again."
+    ),
+)
+async def restore_evaluation_schema(
+    project_id: str,
+    schema_id: UUID,
+    service: EvaluationServiceProtocol = Depends(get_evaluation_service),
+) -> EvaluationSchemaResponse:
+    return await service.restore_schema(project_id=project_id, schema_id=schema_id)
+
+
 # --- Runs & Payloads ---
 
 
