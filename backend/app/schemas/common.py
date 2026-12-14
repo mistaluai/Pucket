@@ -1,5 +1,5 @@
 from math import ceil
-from typing import Generic, List, TypeVar
+from typing import Generic, List, TypeVar, Optional
 
 from pydantic import BaseModel
 
@@ -20,6 +20,11 @@ class PaginatedResponse(BaseModel, Generic[T]):
 
 class ListResponse(BaseModel, Generic[T]):
     items: List[T]
+
+
+class CursorPaginatedResponse(BaseModel, Generic[T]):
+    items: List[T]
+    next_cursor: Optional[str] = None
 
 
 def build_pagination(page: int, page_size: int, total_items: int) -> PaginationMeta:
