@@ -27,6 +27,9 @@ from services.mock.prompt_mock import PromptService
 from services.mock.prompt_version_mock import PromptVersionService
 from services.mock.prompt_comparison_mock import PromptComparisonService
 
+from interfaces.services.evaluation_service import EvaluationServiceProtocol
+from services.mock.evaluation_mock import EvaluationService
+
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 _mock_auth_repository = MockAuthRepository()
@@ -43,6 +46,8 @@ _prompt_service = PromptService(_mock_prompt_repository)
 _prompt_version_service = PromptVersionService(_mock_prompt_repository)
 _prompt_label_service = PromptLabelService(_mock_prompt_repository)
 _prompt_comparison_service = PromptComparisonService(_mock_prompt_repository)
+
+_evaluation_service = EvaluationService(_mock_evaluation_repository)
 
 
 def get_auth_repository() -> MockAuthRepository:
@@ -93,6 +98,11 @@ def get_prompt_label_service() -> PromptLabelServiceProtocol:
 def get_prompt_comparison_service() -> PromptComparisonServiceProtocol:
     """Return the shared PromptComparisonService instance."""
     return _prompt_comparison_service
+
+
+def get_evaluation_service() -> EvaluationServiceProtocol:
+    """Return the shared EvaluationService instance."""
+    return _evaluation_service
 
 
 async def get_current_user(

@@ -12,11 +12,14 @@ from routers.projects import router as projects_router
 from routers.prompt_version import router as prompt_version_router
 from routers.prompts import router as prompts_router
 from services.errors import (
+    BadRequestError,
     ConflictError,
     ForbiddenError,
+    GoneError,
     NotFoundError,
     UnauthorizedError,
 )
+from routers.evaluations import router as evaluations_router
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +51,10 @@ def configure_cors(application: FastAPI, settings: Settings | None = None) -> No
 def register_exception_handlers(application: FastAPI) -> None:
     """Register global handlers mapping domain errors to HTTP status codes."""
     error_status_map = (
+        (BadRequestError, status.HTTP_400_BAD_REQUEST),
         (NotFoundError, status.HTTP_404_NOT_FOUND),
         (ConflictError, status.HTTP_409_CONFLICT),
+        (GoneError, status.HTTP_410_GONE),
         (UnauthorizedError, status.HTTP_401_UNAUTHORIZED),
         (ForbiddenError, status.HTTP_403_FORBIDDEN),
     )
@@ -76,6 +81,7 @@ def register_routes(application: FastAPI) -> None:
     application.include_router(prompts_router)
     application.include_router(prompt_version_router)
     application.include_router(labels_router)
+    application.include_router(evaluations_router)
     application.include_router(auth_router)
 
 
