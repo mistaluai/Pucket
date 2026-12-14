@@ -165,3 +165,20 @@ def test_restore_schema_clears_archived_at_and_is_idempotent():
     assert (
         repository.restore_schema(UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")) is None
     )
+
+
+def test_archive_schema_is_idempotent_and_preserves_updated_at():
+    repository = MockEvaluationRepository()
+    schema = repository.create_schema("project-a", "quality", {"fields": ["score"]})
+    first_archive_time = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+
+    archived_once = repository.update_schema(schema.id, archived_at=first_archive_time)
+    assert archived_once is not None
+    assert archived_once.archived_at == first_archive_time
+
+    archived_twice = repository.update_schema(
+        schema.id, archived_at=first_archive_time + timedelta(hours=1)
+    )
+    assert archived_twice is not None
+    assert archived_twice.archived_at == first_archive_time
+    assert archived_twice.updated_at == archived_once.updated_at

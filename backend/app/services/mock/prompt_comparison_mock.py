@@ -46,7 +46,7 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         cleaned = ref.strip()
 
         # 1. Explicit version number (e.g. "1", "2")
-        if cleaned.isdigit():
+        if cleaned.isascii() and cleaned.isdigit():
             version_number = int(cleaned)
             if version_number < 1:
                 raise NotFoundError(

@@ -207,3 +207,9 @@ async def test_compare_missing_prompt_version_label_or_empty_latest_raises_404(
         await comparison_service.compare_versions(
             SEED_PROJECT_ID, "empty-prompt", "latest", "latest"
         )
+
+    # Unicode superscript digits must return 404 (not crash with ValueError)
+    with pytest.raises(NotFoundError):
+        await comparison_service.compare_versions(
+            SEED_PROJECT_ID, "code-reviewer", "²", "1"
+        )

@@ -283,6 +283,7 @@ class MockEvaluationRepository:
         record = self._schemas.get(schema_id)
         if record is None:
             return None
+        changed = False
         if name is not None:
             normalized_name = name.strip()
             if not normalized_name:
@@ -292,12 +293,16 @@ class MockEvaluationRepository:
                 raise ValueError(
                     f"Evaluation schema '{normalized_name}' already exists in project '{record.project_id}'."
                 )
-            self._schema_names.pop((record.project_id, record.name), None)
-            self._schema_names[(record.project_id, normalized_name)] = schema_id
-            record.name = normalized_name
-        if archived_at is not None:
-            record.archived_at = record.archived_at or archived_at
-        record.updated_at = self._now()
+            if normalized_name != record.name:
+                self._schema_names.pop((record.project_id, record.name), None)
+                self._schema_names[(record.project_id, normalized_name)] = schema_id
+                record.name = normalized_name
+                changed = True
+        if archived_at is not None and record.archived_at is None:
+            record.archived_at = archived_at
+            changed = True
+        if changed:
+            record.updated_at = self._now()
         return self._copy_schema(record)
 
     def restore_schema(self, schema_id: UUID) -> Optional[EvaluationSchemaRecord]:
@@ -457,7 +462,7 @@ class MockEvaluationRepository:
             created_at, run_id = json.loads(base64.urlsafe_b64decode(padded).decode())
             return datetime.fromisoformat(created_at), UUID(run_id)
         except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise ValueError("Invalid run cursor.") from exc
+            raise ValueError("Invalid pagination cursor.") from exc
 
     def list_runs(
         self,

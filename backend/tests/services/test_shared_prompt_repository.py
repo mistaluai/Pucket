@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import pytest
 
 from core.dependencies import (
@@ -311,3 +312,24 @@ async def test_archive_prompt_preserves_version_history_and_respects_active_labe
     # Prompt with active label cannot be archived
     with pytest.raises(ConflictError):
         await prompt_svc.archive_prompt(SEED_PROJECT_ID, "welcome-email")
+
+
+def test_archive_prompt_is_idempotent_and_preserves_timestamps(
+    repo: MockPromptRepository,
+):
+    first_ts = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    second_ts = datetime(2026, 12, 10, 13, 0, tzinfo=timezone.utc)
+
+    first = repo.archive_prompt(
+        SEED_PROJECT_ID, "draft-classifier", archived_at=first_ts
+    )
+    assert first is not None
+    assert first.archived_at == first_ts
+    assert first.updated_at == first_ts
+
+    second = repo.archive_prompt(
+        SEED_PROJECT_ID, "draft-classifier", archived_at=second_ts
+    )
+    assert second is not None
+    assert second.archived_at == first_ts
+    assert second.updated_at == first_ts

@@ -263,10 +263,11 @@ class MockPromptRepository:
             return None
 
         record = self._prompts[prompt_id]
-        timestamp = archived_at or self._now()
-        record.archived = True
-        record.archived_at = record.archived_at or timestamp
-        record.updated_at = timestamp
+        if not record.archived:
+            timestamp = archived_at or self._now()
+            record.archived = True
+            record.archived_at = record.archived_at or timestamp
+            record.updated_at = timestamp
         return self._copy_prompt(record)
 
     def create_prompt_version(
