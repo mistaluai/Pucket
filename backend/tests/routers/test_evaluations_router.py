@@ -331,3 +331,80 @@ def test_evaluation_routes_enforce_auth_and_rbac(client, collab_headers):
         client.get(runs_url, headers=outsider_headers).status_code
         == status.HTTP_403_FORBIDDEN
     )
+
+
+def test_restore_evaluation_schema_lifecycle_and_rbac(
+    client, owner_headers, collab_headers, fresh_project_id
+):
+    schema_url = (
+        f"/projects/{SEED_PROJECT_ID}/evaluation-schemas/{SEED_EVALUATION_SCHEMA_ID}"
+    )
+    restore_url = f"{schema_url}/restore"
+    runs_url = f"/projects/{SEED_PROJECT_ID}/runs"
+    run_payload = {
+        "prompt_version_id": "version-welcome-001",
+        "source": "sdk",
+        "status": "success",
+        "model": "gpt-4.1",
+        "latency_ms": 100,
+        "evaluation_schema_id": str(SEED_EVALUATION_SCHEMA_ID),
+    }
+
+    # 1. Archive schema -> PATCH and POST /runs both return 409
+    assert client.delete(schema_url, headers=owner_headers).status_code == (
+        status.HTTP_200_OK
+    )
+    assert (
+        client.patch(
+            schema_url, json={"name": "blocked"}, headers=owner_headers
+        ).status_code
+        == status.HTTP_409_CONFLICT
+    )
+    assert (
+        client.post(runs_url, json=run_payload, headers=owner_headers).status_code
+        == status.HTTP_409_CONFLICT
+    )
+
+    # 2. Missing auth -> 401; wrong project -> 404; unknown schema -> 404
+    assert client.post(restore_url).status_code == status.HTTP_401_UNAUTHORIZED
+    assert (
+        client.post(
+            f"/projects/{fresh_project_id}/evaluation-schemas/{SEED_EVALUATION_SCHEMA_ID}/restore",
+            headers=owner_headers,
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert (
+        client.post(
+            f"/projects/{SEED_PROJECT_ID}/evaluation-schemas/{uuid4()}/restore",
+            headers=owner_headers,
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+
+    # 3. Collaborator restores schema -> 200 and visible in default list again
+    restore_resp = client.post(restore_url, headers=collab_headers)
+    assert restore_resp.status_code == status.HTTP_200_OK
+    restored = restore_resp.json()
+    assert restored["id"] == str(SEED_EVALUATION_SCHEMA_ID)
+    assert restored["archived_at"] is None
+
+    active_ids = [
+        item["id"]
+        for item in client.get(
+            f"/projects/{SEED_PROJECT_ID}/evaluation-schemas", headers=owner_headers
+        ).json()["items"]
+    ]
+    assert str(SEED_EVALUATION_SCHEMA_ID) in active_ids
+
+    # 4. PATCH and POST /runs succeed again after restore
+    assert (
+        client.patch(
+            schema_url, json={"name": "quality-review-restored"}, headers=owner_headers
+        ).status_code
+        == status.HTTP_200_OK
+    )
+    assert (
+        client.post(runs_url, json=run_payload, headers=owner_headers).status_code
+        == status.HTTP_201_CREATED
+    )

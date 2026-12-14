@@ -139,3 +139,29 @@ def test_invalid_run_enums_are_rejected(field, value):
     kwargs[field] = value
     with pytest.raises(ValueError):
         repository.create_run(**kwargs)
+
+
+def test_restore_schema_clears_archived_at_and_is_idempotent():
+    repository = MockEvaluationRepository()
+    schema = repository.create_schema("project-a", "quality", {"fields": ["score"]})
+    repository.update_schema(schema.id, archived_at=datetime.now(timezone.utc))
+
+    restored = repository.restore_schema(schema.id)
+    assert restored is not None
+    assert restored.archived_at is None
+
+    # Restored schema allows creating new versions again
+    v2 = repository.create_schema_version(schema.id, {"fields": ["score", "tone"]})
+    assert v2.version == 2
+
+    # Restoring an already-active schema does not mutate updated_at
+    before_updated_at = repository.get_schema(schema.id).updated_at
+    restored_again = repository.restore_schema(schema.id)
+    assert restored_again is not None
+    assert restored_again.archived_at is None
+    assert restored_again.updated_at == before_updated_at
+
+    # Unknown schema returns None
+    assert (
+        repository.restore_schema(UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")) is None
+    )

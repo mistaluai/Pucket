@@ -280,3 +280,80 @@ async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
         )
     with pytest.raises(NotFoundError):
         await service.get_run("other-project", SEED_RUN_IDS[0])
+
+
+@pytest.mark.asyncio
+async def test_restore_schema_re_enables_updates_and_runs_and_enforces_isolation(
+    evaluation_service: EvaluationService,
+):
+    created = await evaluation_service.create_schema(
+        project_id=SEED_PROJECT_ID,
+        request=CreateEvaluationSchemaRequest(
+            name="restorable-schema",
+            fields={"type": "object"},
+        ),
+    )
+
+    # Archive blocks updates and new runs
+    await evaluation_service.archive_schema(SEED_PROJECT_ID, created.id)
+    with pytest.raises(ConflictError):
+        await evaluation_service.update_schema(
+            project_id=SEED_PROJECT_ID,
+            schema_id=created.id,
+            request=UpdateEvaluationSchemaRequest(name="blocked-name"),
+        )
+    with pytest.raises(ConflictError):
+        await evaluation_service.create_run(
+            project_id=SEED_PROJECT_ID,
+            request=CreateRunRequest(
+                prompt_version_id="version-welcome-001",
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=25,
+                evaluation_schema_id=created.id,
+            ),
+        )
+
+    # Cross-project restore is rejected with NotFoundError
+    with pytest.raises(NotFoundError):
+        await evaluation_service.restore_schema("other-project", created.id)
+
+    # Restore clears archived_at and preserves fields
+    restored = await evaluation_service.restore_schema(SEED_PROJECT_ID, created.id)
+    assert restored.id == created.id
+    assert restored.archived_at is None
+    assert restored.fields == {"type": "object"}
+
+    # Re-calling restore on an active schema is idempotent
+    restored_again = await evaluation_service.restore_schema(
+        SEED_PROJECT_ID, created.id
+    )
+    assert restored_again.archived_at is None
+
+    # Updates and new runs succeed again
+    updated = await evaluation_service.update_schema(
+        project_id=SEED_PROJECT_ID,
+        schema_id=created.id,
+        request=UpdateEvaluationSchemaRequest(name="restored-schema-renamed"),
+    )
+    assert updated.name == "restored-schema-renamed"
+
+    run = await evaluation_service.create_run(
+        project_id=SEED_PROJECT_ID,
+        request=CreateRunRequest(
+            prompt_version_id="version-welcome-001",
+            source="sdk",
+            status="success",
+            model="gpt-4.1",
+            latency_ms=25,
+            evaluation_schema_id=created.id,
+        ),
+    )
+    assert run.evaluation_schema_id == created.id
+
+    # Unknown schema raises NotFoundError
+    with pytest.raises(NotFoundError):
+        await evaluation_service.restore_schema(
+            SEED_PROJECT_ID, UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        )
