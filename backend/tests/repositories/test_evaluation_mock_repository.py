@@ -23,8 +23,10 @@ def test_seed_data_and_schema_version_are_available():
 
 def test_schema_listing_supports_cursor_pagination():
     repository = MockEvaluationRepository()
-    repository.create_schema("project-a", "first", {})
-    repository.create_schema("project-a", "second", {})
+    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 12, 1, 10, 1, tzinfo=timezone.utc)
+    repository.create_schema("project-a", "first", {}, created_at=t1)
+    repository.create_schema("project-a", "second", {}, created_at=t2)
 
     first, cursor = repository.list_schemas("project-a", limit=1)
     second, next_cursor = repository.list_schemas("project-a", limit=1, cursor=cursor)
