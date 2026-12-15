@@ -4,6 +4,7 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from interfaces.services.auth_service import AuthServiceProtocol
+from interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
 from interfaces.services.project_service import ProjectServiceProtocol
 from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
 from interfaces.services.prompt_service import PromptServiceProtocol
@@ -20,7 +21,10 @@ from repositories.mock.prompt_mock_repository import MockPromptRepository
 from repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from schemas.projects import ProjectRole, ROLE_RANK
 from services.errors import ForbiddenError, NotFoundError, UnauthorizedError
-from services.mock.auth_mock import AuthService
+from security.clock import SystemClock
+from security.password_hasher import PasswordHasher
+from security.token_generator import TokenGenerator
+from services.auth_service import AuthService
 from services.mock.project_mock import ProjectService
 from services.mock.prompt_label_mock import PromptLabelService
 from services.mock.prompt_mock import PromptService
@@ -33,7 +37,13 @@ from services.mock.evaluation_mock import EvaluationService
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 _mock_auth_repository = MockAuthRepository()
-_auth_service = AuthService(_mock_auth_repository)
+_auth_service = AuthService(
+    users=_mock_auth_repository,
+    sessions=_mock_auth_repository,
+    password_hasher=PasswordHasher(),
+    token_generator=TokenGenerator(),
+    clock=SystemClock(),
+)
 
 _mock_project_repository = MockProjectRepository()
 _project_service = ProjectService(_mock_project_repository, _mock_auth_repository)
@@ -57,6 +67,10 @@ def get_auth_repository() -> MockAuthRepository:
 
 def get_auth_service() -> AuthServiceProtocol:
     """Return the shared AuthService instance."""
+    return _auth_service
+
+
+def get_auth_token_resolver() -> AuthTokenResolverProtocol:
     return _auth_service
 
 
@@ -107,16 +121,13 @@ def get_evaluation_service() -> EvaluationServiceProtocol:
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-    auth_repo: MockAuthRepository = Depends(get_auth_repository),
+    auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
 ) -> UserRecord:
     """Resolve the currently authenticated user from the Bearer token."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise UnauthorizedError("Missing or invalid authorization header")
 
-    user = auth_repo.get_user_by_token(credentials.credentials)
-    if user is None:
-        raise UnauthorizedError("Invalid or expired token")
-    return user
+    return await auth_service.resolve_token(credentials.credentials)
 
 
 def require_project_role(min_role: ProjectRole) -> Callable:

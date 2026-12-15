@@ -50,6 +50,28 @@ class UserResponse(BaseModel):
     created_at: datetime
 
 
+class UserRecord(BaseModel):
+    """Internal user data shared by authentication and authorization code."""
+
+    id: UUID
+    email: str
+    password_hash: str
+    full_name: str | None
+    created_at: datetime
+    is_active: bool = True
+
+
+class SessionRecord(BaseModel):
+    """Internal representation of an issued access-token session."""
+
+    id: UUID
+    user_id: UUID
+    token_hash: str
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None = None
+
+
 class TokenResponse(BaseModel):
     token_type: str = "bearer"
     access_token: str
