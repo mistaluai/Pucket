@@ -27,7 +27,8 @@ from security.token_generator import TokenGenerator
 from services.auth_service import AuthService
 from services.mock.project_mock import ProjectService
 from services.mock.prompt_label_mock import PromptLabelService
-from services.mock.prompt_mock import PromptService
+from services.mock.prompt_mock import PromptService as MockPromptService
+from services.prompt_service import PromptService
 from services.mock.prompt_version_mock import PromptVersionService
 from services.mock.prompt_comparison_mock import PromptComparisonService
 
@@ -52,6 +53,7 @@ _mock_prompt_repository = MockPromptRepository()
 _mock_evaluation_repository = MockEvaluationRepository(
     prompt_repository=_mock_prompt_repository
 )
+_mock_prompt_service = MockPromptService(_mock_prompt_repository)
 _prompt_service = PromptService(_mock_prompt_repository)
 _prompt_version_service = PromptVersionService(_mock_prompt_repository)
 _prompt_label_service = PromptLabelService(_mock_prompt_repository)
@@ -95,7 +97,12 @@ def get_evaluation_repository() -> MockEvaluationRepository:
 
 
 def get_prompt_service() -> PromptServiceProtocol:
-    """Return the shared PromptService instance."""
+    """Return the legacy mock service for mock-only callers."""
+    return _mock_prompt_service
+
+
+def get_production_prompt_service() -> PromptServiceProtocol:
+    """Return the shared production PromptService instance."""
     return _prompt_service
 
 

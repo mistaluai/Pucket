@@ -1,4 +1,7 @@
-from core.dependencies import get_prompt_service, require_project_role
+from core.dependencies import (
+    get_production_prompt_service as get_prompt_service,
+    require_project_role,
+)
 from fastapi import APIRouter, Depends, Query, status
 from interfaces.services.prompt_service import PromptServiceProtocol
 from schemas.common import PaginatedResponse
