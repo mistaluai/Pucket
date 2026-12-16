@@ -11,6 +11,7 @@ SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
 
 _password_hasher = PasswordHash.recommended()
+_DEFAULT_SEED_PASSWORD_HASH = _password_hasher.hash("password123")
 
 
 class DuplicateUserError(ValueError):
@@ -35,7 +36,7 @@ class MockAuthRepository:
         self._seed_data()
 
     def _seed_data(self) -> None:
-        default_hash = _password_hasher.hash("password123")
+        default_hash = _DEFAULT_SEED_PASSWORD_HASH
         seeded_users = (
             UserRecord(
                 id=SEED_OWNER_ID,
