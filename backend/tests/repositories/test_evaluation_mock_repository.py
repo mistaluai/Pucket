@@ -182,3 +182,15 @@ def test_archive_schema_is_idempotent_and_preserves_updated_at():
     assert archived_twice is not None
     assert archived_twice.archived_at == first_archive_time
     assert archived_twice.updated_at == archived_once.updated_at
+
+
+def test_list_runs_and_schemas_reject_naive_datetime_cursor():
+    repository = MockEvaluationRepository()
+    naive_cursor = repository._encode_cursor(
+        datetime(2026, 1, 1, 0, 0), SEED_RUN_IDS[0]
+    )
+
+    with pytest.raises(ValueError, match="Invalid pagination cursor."):
+        repository.list_runs("project-123", cursor=naive_cursor)
+    with pytest.raises(ValueError, match="Invalid pagination cursor."):
+        repository.list_schemas("project-123", cursor=naive_cursor)

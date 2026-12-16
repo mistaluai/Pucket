@@ -460,7 +460,10 @@ class MockEvaluationRepository:
         try:
             padded = cursor + "=" * (-len(cursor) % 4)
             created_at, run_id = json.loads(base64.urlsafe_b64decode(padded).decode())
-            return datetime.fromisoformat(created_at), UUID(run_id)
+            parsed_at = datetime.fromisoformat(created_at)
+            if parsed_at.tzinfo is None or parsed_at.utcoffset() is None:
+                raise ValueError("Cursor timestamp must be timezone-aware.")
+            return parsed_at, UUID(run_id)
         except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ValueError("Invalid pagination cursor.") from exc
 
