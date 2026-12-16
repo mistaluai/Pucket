@@ -70,8 +70,10 @@ def get_auth_service() -> AuthServiceProtocol:
     return _auth_service
 
 
-def get_auth_token_resolver() -> AuthTokenResolverProtocol:
-    return _auth_service
+def get_auth_token_resolver(
+    auth_service: AuthTokenResolverProtocol = Depends(get_auth_service),
+) -> AuthTokenResolverProtocol:
+    return auth_service
 
 
 def get_project_repository() -> MockProjectRepository:

@@ -361,3 +361,30 @@ def test_get_me_propagates_unauthorized_error_from_service(client):
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
     assert response.json() == {"detail": "Token revoked"}
+
+
+def test_protected_route_uses_overridden_auth_service(client):
+    repository = MockAuthRepository()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=PasswordHasher(),
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    client.post(
+        "/auth/register",
+        json={"email": "override@example.com", "password": "securepassword123"},
+    )
+    login_response = client.post(
+        "/auth/login",
+        json={"email": "override@example.com", "password": "securepassword123"},
+    )
+    token = login_response.json()["access_token"]
+
+    response = client.get("/projects", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"items": []}
