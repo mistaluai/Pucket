@@ -1,5 +1,5 @@
 from core.dependencies import (
-    get_production_prompt_service as get_prompt_service,
+    get_prompt_service,
     require_project_role,
 )
 from fastapi import APIRouter, Depends, Query, status

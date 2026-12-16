@@ -10,7 +10,7 @@ from repositories.mock.prompt_mock_repository import MockPromptRepository
 from repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from schemas.prompt_version import CreatePromptVersionRequest
 from services.errors import ConflictError, NotFoundError
-from services.mock.prompt_mock import PromptService
+from services.prompt_service import PromptService
 from services.prompt_version_service import PromptVersionService
 from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
