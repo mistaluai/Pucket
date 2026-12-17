@@ -6,6 +6,7 @@ from interfaces.repositories.auth_repository import (
     SessionRepositoryProtocol,
     UserRepositoryProtocol,
 )
+from interfaces.repositories.errors import DuplicateEntityError
 from interfaces.security.auth_security import (
     ClockProtocol,
     PasswordHasherProtocol,
@@ -108,7 +109,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
                 password_hash=password_hash,
                 full_name=normalized_full_name,
             )
-        except ValueError as exc:
+        except DuplicateEntityError as exc:
             raise ConflictError("Email already registered") from exc
         return self._public_user(user)
 

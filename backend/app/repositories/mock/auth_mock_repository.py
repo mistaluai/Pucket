@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from pwdlib import PasswordHash
 
 from schemas.auth import SessionRecord, UserRecord
+from interfaces.repositories.errors import DuplicateEntityError
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -14,7 +15,7 @@ _password_hasher = PasswordHash.recommended()
 _DEFAULT_SEED_PASSWORD_HASH = _password_hasher.hash("password123")
 
 
-class DuplicateUserError(ValueError):
+class DuplicateUserError(DuplicateEntityError):
     """Raised when a repository cannot create a duplicate email."""
 
 

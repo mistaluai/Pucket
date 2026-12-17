@@ -2,11 +2,14 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
-
-from repositories.mock.auth_mock_repository import MockAuthRepository
+from repositories.mock.auth_mock_repository import (
+    DuplicateUserError,
+    MockAuthRepository,
+)
 from security.token_generator import TokenGenerator
 from services.auth_service import AuthService
-from services.errors import BadRequestError, UnauthorizedError
+from services.errors import BadRequestError, ConflictError, UnauthorizedError
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 class FakeClock:
@@ -101,3 +104,40 @@ async def test_resolve_token_and_get_me_reject_blank_tokens_without_repo_lookup(
         await service.get_me(blank_token)
 
     sessions.get_by_token_hash.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "repo_error",
+    [
+        DuplicateEntityError("race@example.com"),
+        DuplicateUserError("race@example.com"),
+    ],
+)
+async def test_register_maps_duplicate_repository_error_to_conflict(
+    repo_error: Exception,
+):
+    service, _, users, _, _ = _build_service()
+    users.get_by_email.return_value = None
+    users.create_user.side_effect = repo_error
+
+    with pytest.raises(ConflictError, match="Email already registered"):
+        await service.register(
+            email="race@example.com",
+            password="securepassword123",
+            full_name=None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_register_does_not_mask_generic_value_error_as_conflict():
+    service, _, users, _, _ = _build_service()
+    users.get_by_email.return_value = None
+    users.create_user.side_effect = ValueError("unexpected repo bug")
+
+    with pytest.raises(ValueError, match="unexpected repo bug"):
+        await service.register(
+            email="bug@example.com",
+            password="securepassword123",
+            full_name=None,
+        )
