@@ -11,8 +11,9 @@ from core.dependencies import get_auth_service
 from repositories.mock.auth_mock_repository import MockAuthRepository
 from security.password_hasher import PasswordHasher
 from security.token_generator import TokenGenerator
+from schemas.projects import AddProjectMemberRequest
 from services.auth_service import AuthService
-from schemas.auth import MAX_PASSWORD_LENGTH
+from schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
 
 
 class FakeClock:
@@ -509,3 +510,17 @@ def test_register_and_login_enforce_max_password_length(client):
     assert login_ok.status_code == status.HTTP_200_OK
     assert reg_too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert login_too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_auth_and_project_email_schemas_use_casefold():
+    raw_email = "  Straße@Example.COM  "
+
+    assert (
+        RegisterRequest(email=raw_email, password="securepassword123").email
+        == "strasse@example.com"
+    )
+    assert (
+        LoginRequest(email=raw_email, password="securepassword123").email
+        == "strasse@example.com"
+    )
+    assert AddProjectMemberRequest(email=raw_email).email == "strasse@example.com"

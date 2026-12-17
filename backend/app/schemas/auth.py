@@ -10,7 +10,7 @@ MAX_PASSWORD_LENGTH = 128
 
 
 def _validate_email(value: str) -> str:
-    cleaned = value.strip().lower()
+    cleaned = value.strip().casefold()
     if not _EMAIL_RE.match(cleaned):
         raise ValueError("Invalid email address")
     return cleaned
