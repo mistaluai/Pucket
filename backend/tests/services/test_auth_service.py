@@ -10,6 +10,7 @@ from security.token_generator import TokenGenerator
 from services.auth_service import AuthService
 from services.errors import BadRequestError, ConflictError, UnauthorizedError
 from interfaces.repositories.errors import DuplicateEntityError
+from schemas.auth import MAX_PASSWORD_LENGTH
 
 
 class FakeClock:
@@ -20,12 +21,14 @@ class FakeClock:
 class FakeHasher:
     def __init__(self) -> None:
         self.hash_calls = 0
+        self.verify_calls = 0
 
     def hash(self, password: str) -> str:
         self.hash_calls += 1
         return f"hashed:{password}"
 
     def verify(self, password: str, password_hash: str) -> bool:
+        self.verify_calls += 1
         return password_hash == f"hashed:{password}"
 
 
@@ -141,3 +144,41 @@ async def test_register_does_not_mask_generic_value_error_as_conflict():
             password="securepassword123",
             full_name=None,
         )
+
+
+@pytest.mark.asyncio
+async def test_register_and_login_accept_password_at_max_length():
+    service, _, _, _, _ = _build_service()
+    exact_max = "a" * MAX_PASSWORD_LENGTH
+
+    created = await service.register(
+        email="max@example.com",
+        password=exact_max,
+        full_name=None,
+    )
+    token = await service.login(email="max@example.com", password=exact_max)
+
+    assert created.email == "max@example.com"
+    assert token.token_type == "bearer"
+    assert token.access_token
+
+
+@pytest.mark.asyncio
+async def test_register_and_login_reject_oversized_password_before_hashing():
+    service, _, users, sessions, hasher = _build_service()
+    oversized = "a" * (MAX_PASSWORD_LENGTH + 1)
+
+    with pytest.raises(BadRequestError, match=str(MAX_PASSWORD_LENGTH)):
+        await service.register(
+            email="new@example.com",
+            password=oversized,
+            full_name=None,
+        )
+    with pytest.raises(BadRequestError, match=str(MAX_PASSWORD_LENGTH)):
+        await service.login(email="owner@pucket.dev", password=oversized)
+
+    users.get_by_email.assert_not_called()
+    users.create_user.assert_not_called()
+    sessions.create_session.assert_not_called()
+    assert hasher.hash_calls == 0
+    assert hasher.verify_calls == 0

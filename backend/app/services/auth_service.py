@@ -14,14 +14,19 @@ from interfaces.security.auth_security import (
 )
 from interfaces.services.auth_service import AuthServiceProtocol
 from interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
-from schemas.auth import TokenResponse, UserRecord, UserResponse, _EMAIL_RE
+from schemas.auth import (
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    TokenResponse,
+    UserRecord,
+    UserResponse,
+    _EMAIL_RE,
+)
 from services.errors import BadRequestError, ConflictError, UnauthorizedError
 
 
 class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
     """Authentication service independent of the persistence implementation."""
-
-    _MIN_PASSWORD_LENGTH = 8
 
     def __init__(
         self,
@@ -54,11 +59,25 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             raise BadRequestError("Invalid email address")
         return normalized
 
-    @classmethod
-    def _validate_password(cls, password: str) -> str:
-        if not isinstance(password, str) or len(password) < cls._MIN_PASSWORD_LENGTH:
+    @staticmethod
+    def _validate_password(password: str) -> str:
+        if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
             raise BadRequestError(
-                f"Password must be at least {cls._MIN_PASSWORD_LENGTH} characters long"
+                f"Password must be at least {MIN_PASSWORD_LENGTH} characters long"
+            )
+        if len(password) > MAX_PASSWORD_LENGTH:
+            raise BadRequestError(
+                f"Password must be at most {MAX_PASSWORD_LENGTH} characters long"
+            )
+        return password
+
+    @staticmethod
+    def _validate_login_password(password: str) -> str:
+        if not isinstance(password, str):
+            raise BadRequestError("Password must be a string")
+        if len(password) > MAX_PASSWORD_LENGTH:
+            raise BadRequestError(
+                f"Password must be at most {MAX_PASSWORD_LENGTH} characters long"
             )
         return password
 
@@ -114,6 +133,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         return self._public_user(user)
 
     async def login(self, email: str, password: str) -> TokenResponse:
+        validated_password = self._validate_login_password(password)
         user = self._users.get_by_email(self._normalize_email(email))
         password_hash = (
             user.password_hash
@@ -122,7 +142,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         )
         valid_password = await asyncio.to_thread(
             self._password_hasher.verify,
-            password,
+            validated_password,
             password_hash,
         )
         if user is None or not valid_password or not user.is_active:

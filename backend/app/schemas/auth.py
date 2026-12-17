@@ -5,6 +5,8 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
 
 
 def _validate_email(value: str) -> str:
@@ -16,7 +18,9 @@ def _validate_email(value: str) -> str:
 
 class RegisterRequest(BaseModel):
     email: str
-    password: str = Field(..., min_length=8)
+    password: str = Field(
+        ..., min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH
+    )
     full_name: str | None = None
 
     @field_validator("email")
@@ -35,7 +39,7 @@ class RegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     email: str
-    password: str
+    password: str = Field(..., max_length=MAX_PASSWORD_LENGTH)
 
     @field_validator("email")
     @classmethod

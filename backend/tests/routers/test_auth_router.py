@@ -12,6 +12,7 @@ from repositories.mock.auth_mock_repository import MockAuthRepository
 from security.password_hasher import PasswordHasher
 from security.token_generator import TokenGenerator
 from services.auth_service import AuthService
+from schemas.auth import MAX_PASSWORD_LENGTH
 
 
 class FakeClock:
@@ -481,3 +482,30 @@ def test_password_hashing_and_verification_run_off_event_loop(client):
         ("hash", False),
         ("verify", False),
     ]
+
+
+def test_register_and_login_enforce_max_password_length(client):
+    exact_max = "a" * MAX_PASSWORD_LENGTH
+    oversized = "a" * (MAX_PASSWORD_LENGTH + 1)
+
+    reg_ok = client.post(
+        "/auth/register",
+        json={"email": "max-len@example.com", "password": exact_max},
+    )
+    login_ok = client.post(
+        "/auth/login",
+        json={"email": "max-len@example.com", "password": exact_max},
+    )
+    reg_too_long = client.post(
+        "/auth/register",
+        json={"email": "too-long@example.com", "password": oversized},
+    )
+    login_too_long = client.post(
+        "/auth/login",
+        json={"email": "max-len@example.com", "password": oversized},
+    )
+
+    assert reg_ok.status_code == status.HTTP_201_CREATED
+    assert login_ok.status_code == status.HTTP_200_OK
+    assert reg_too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert login_too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
