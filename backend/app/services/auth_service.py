@@ -1,5 +1,6 @@
 from datetime import timedelta
 import hashlib
+import secrets
 
 from interfaces.repositories.auth_repository import (
     SessionRepositoryProtocol,
@@ -27,6 +28,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         token_generator: TokenGeneratorProtocol,
         clock: ClockProtocol,
         access_token_ttl: timedelta = timedelta(minutes=30),
+        dummy_password_hash: str | None = None,
     ) -> None:
         self._users = users
         self._sessions = sessions
@@ -34,6 +36,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         self._token_generator = token_generator
         self._clock = clock
         self._access_token_ttl = access_token_ttl
+        self._dummy_password_hash = dummy_password_hash
 
     @staticmethod
     def _normalize_email(email: str) -> str:
@@ -51,6 +54,13 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             full_name=user.full_name,
             created_at=user.created_at,
         )
+
+    def _get_dummy_password_hash(self) -> str:
+        if self._dummy_password_hash is None:
+            self._dummy_password_hash = self._password_hasher.hash(
+                secrets.token_urlsafe(32)
+            )
+        return self._dummy_password_hash
 
     async def register(
         self, email: str, password: str, full_name: str | None
@@ -70,10 +80,11 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
 
     async def login(self, email: str, password: str) -> TokenResponse:
         user = self._users.get_by_email(self._normalize_email(email))
-        valid_password = user is not None and self._password_hasher.verify(
-            password, user.password_hash
+        password_hash = (
+            user.password_hash if user is not None else self._get_dummy_password_hash()
         )
-        if not valid_password or not user.is_active:
+        valid_password = self._password_hasher.verify(password, password_hash)
+        if user is None or not valid_password or not user.is_active:
             raise UnauthorizedError("Invalid email or password")
 
         token = self._token_generator.generate()

@@ -388,3 +388,43 @@ def test_protected_route_uses_overridden_auth_service(client):
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == {"items": []}
+
+
+def test_login_unknown_email_still_verifies_dummy_hash(client):
+    class SpyHasher:
+        def __init__(self) -> None:
+            self.hash_calls = 0
+            self.verify_calls = 0
+
+        def hash(self, password: str) -> str:
+            self.hash_calls += 1
+            return "dummy-hash"
+
+        def verify(self, password: str, password_hash: str) -> bool:
+            self.verify_calls += 1
+            return False
+
+    repository = MockAuthRepository()
+    hasher = SpyHasher()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=hasher,
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    first = client.post(
+        "/auth/login",
+        json={"email": "missing1@example.com", "password": "wrongpassword"},
+    )
+    second = client.post(
+        "/auth/login",
+        json={"email": "missing2@example.com", "password": "wrongpassword"},
+    )
+
+    assert first.status_code == status.HTTP_401_UNAUTHORIZED
+    assert second.status_code == status.HTTP_401_UNAUTHORIZED
+    assert hasher.hash_calls == 1
+    assert hasher.verify_calls == 2
