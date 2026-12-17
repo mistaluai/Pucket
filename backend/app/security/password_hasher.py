@@ -1,4 +1,5 @@
 from pwdlib import PasswordHash
+from pwdlib.exceptions import UnknownHashError
 
 
 class PasswordHasher:
@@ -13,5 +14,5 @@ class PasswordHasher:
     def verify(self, password: str, password_hash: str) -> bool:
         try:
             return self._hasher.verify(password, password_hash)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, UnknownHashError):
             return False
