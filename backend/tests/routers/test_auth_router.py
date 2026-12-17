@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 from datetime import datetime, timedelta, timezone
 import hashlib
-
+import asyncio
 import pytest
 from fastapi import status
 
@@ -428,3 +428,56 @@ def test_login_unknown_email_still_verifies_dummy_hash(client):
     assert second.status_code == status.HTTP_401_UNAUTHORIZED
     assert hasher.hash_calls == 1
     assert hasher.verify_calls == 2
+
+
+def test_password_hashing_and_verification_run_off_event_loop(client):
+    events: list[tuple[str, bool]] = []
+
+    def _has_running_loop() -> bool:
+        try:
+            asyncio.get_running_loop()
+            return True
+        except RuntimeError:
+            return False
+
+    class LoopCheckingHasher:
+        def hash(self, password: str) -> str:
+            events.append(("hash", _has_running_loop()))
+            return f"hashed:{password}"
+
+        def verify(self, password: str, password_hash: str) -> bool:
+            events.append(("verify", _has_running_loop()))
+            return password_hash == f"hashed:{password}"
+
+    repository = MockAuthRepository()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=LoopCheckingHasher(),
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    reg = client.post(
+        "/auth/register",
+        json={"email": "thread@example.com", "password": "securepassword123"},
+    )
+    ok_login = client.post(
+        "/auth/login",
+        json={"email": "thread@example.com", "password": "securepassword123"},
+    )
+    missing_login = client.post(
+        "/auth/login",
+        json={"email": "nobody@example.com", "password": "securepassword123"},
+    )
+
+    assert reg.status_code == status.HTTP_201_CREATED
+    assert ok_login.status_code == status.HTTP_200_OK
+    assert missing_login.status_code == status.HTTP_401_UNAUTHORIZED
+    assert events == [
+        ("hash", False),
+        ("verify", False),
+        ("hash", False),
+        ("verify", False),
+    ]

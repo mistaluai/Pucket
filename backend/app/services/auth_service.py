@@ -1,7 +1,7 @@
 from datetime import timedelta
 import hashlib
 import secrets
-
+import asyncio
 from interfaces.repositories.auth_repository import (
     SessionRepositoryProtocol,
     UserRepositoryProtocol,
@@ -55,10 +55,11 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             created_at=user.created_at,
         )
 
-    def _get_dummy_password_hash(self) -> str:
+    async def _get_dummy_password_hash(self) -> str:
         if self._dummy_password_hash is None:
-            self._dummy_password_hash = self._password_hasher.hash(
-                secrets.token_urlsafe(32)
+            self._dummy_password_hash = await asyncio.to_thread(
+                self._password_hasher.hash,
+                secrets.token_urlsafe(32),
             )
         return self._dummy_password_hash
 
@@ -68,10 +69,11 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         normalized_email = self._normalize_email(email)
         if self._users.get_by_email(normalized_email) is not None:
             raise ConflictError("Email already registered")
+        password_hash = await asyncio.to_thread(self._password_hasher.hash, password)
         try:
             user = self._users.create_user(
                 email=normalized_email,
-                password_hash=self._password_hasher.hash(password),
+                password_hash=password_hash,
                 full_name=full_name,
             )
         except ValueError as exc:
@@ -81,9 +83,15 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
     async def login(self, email: str, password: str) -> TokenResponse:
         user = self._users.get_by_email(self._normalize_email(email))
         password_hash = (
-            user.password_hash if user is not None else self._get_dummy_password_hash()
+            user.password_hash
+            if user is not None
+            else await self._get_dummy_password_hash()
         )
-        valid_password = self._password_hasher.verify(password, password_hash)
+        valid_password = await asyncio.to_thread(
+            self._password_hasher.verify,
+            password,
+            password_hash,
+        )
         if user is None or not valid_password or not user.is_active:
             raise UnauthorizedError("Invalid email or password")
 
