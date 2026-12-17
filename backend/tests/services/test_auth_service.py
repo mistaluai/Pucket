@@ -1,0 +1,103 @@
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+import pytest
+
+from repositories.mock.auth_mock_repository import MockAuthRepository
+from security.token_generator import TokenGenerator
+from services.auth_service import AuthService
+from services.errors import BadRequestError, UnauthorizedError
+
+
+class FakeClock:
+    def now(self) -> datetime:
+        return datetime(2026, 12, 17, tzinfo=timezone.utc)
+
+
+class FakeHasher:
+    def __init__(self) -> None:
+        self.hash_calls = 0
+
+    def hash(self, password: str) -> str:
+        self.hash_calls += 1
+        return f"hashed:{password}"
+
+    def verify(self, password: str, password_hash: str) -> bool:
+        return password_hash == f"hashed:{password}"
+
+
+def _build_service():
+    repository = MockAuthRepository()
+    users = MagicMock(wraps=repository)
+    sessions = MagicMock(wraps=repository)
+    hasher = FakeHasher()
+    service = AuthService(
+        users=users,
+        sessions=sessions,
+        password_hasher=hasher,
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    return service, repository, users, sessions, hasher
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("email", "password"),
+    [
+        ("not-an-email", "securepassword123"),
+        ("   ", "securepassword123"),
+        ("missing-dot@example", "securepassword123"),
+        ("user@example.com", "short"),
+        ("owner@pucket.dev", "123"),
+    ],
+)
+async def test_register_rejects_invalid_input_before_repo_or_hashing(
+    email: str, password: str
+):
+    service, _, users, _, hasher = _build_service()
+
+    with pytest.raises(BadRequestError):
+        await service.register(email=email, password=password, full_name=None)
+
+    users.get_by_email.assert_not_called()
+    users.create_user.assert_not_called()
+    assert hasher.hash_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_register_normalizes_full_name_and_keeps_password_untrimmed():
+    service, repository, _, _, _ = _build_service()
+
+    created = await service.register(
+        email="  Direct@Example.COM ",
+        password="  12345678  ",
+        full_name="  Ziad Nasser  ",
+    )
+    blank_name = await service.register(
+        email="blank@example.com",
+        password="12345678",
+        full_name="   ",
+    )
+
+    assert created.email == "direct@example.com"
+    assert created.full_name == "Ziad Nasser"
+    stored = repository.get_by_id(created.id)
+    assert stored is not None
+    assert stored.password_hash == "hashed:  12345678  "
+    assert blank_name.full_name is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank_token", ["", "   ", "\t\n"])
+async def test_resolve_token_and_get_me_reject_blank_tokens_without_repo_lookup(
+    blank_token: str,
+):
+    service, _, _, sessions, _ = _build_service()
+
+    with pytest.raises(UnauthorizedError, match="Invalid or expired token"):
+        await service.resolve_token(blank_token)
+    with pytest.raises(UnauthorizedError, match="Invalid or expired token"):
+        await service.get_me(blank_token)
+
+    sessions.get_by_token_hash.assert_not_called()

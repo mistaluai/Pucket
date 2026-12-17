@@ -13,12 +13,14 @@ from interfaces.security.auth_security import (
 )
 from interfaces.services.auth_service import AuthServiceProtocol
 from interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
-from schemas.auth import TokenResponse, UserRecord, UserResponse
-from services.errors import ConflictError, UnauthorizedError
+from schemas.auth import TokenResponse, UserRecord, UserResponse, _EMAIL_RE
+from services.errors import BadRequestError, ConflictError, UnauthorizedError
 
 
 class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
     """Authentication service independent of the persistence implementation."""
+
+    _MIN_PASSWORD_LENGTH = 8
 
     def __init__(
         self,
@@ -41,6 +43,32 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
     @staticmethod
     def _normalize_email(email: str) -> str:
         return email.strip().casefold()
+
+    @classmethod
+    def _validate_email(cls, email: str) -> str:
+        if not isinstance(email, str):
+            raise BadRequestError("Invalid email address")
+        normalized = cls._normalize_email(email)
+        if not _EMAIL_RE.fullmatch(normalized):
+            raise BadRequestError("Invalid email address")
+        return normalized
+
+    @classmethod
+    def _validate_password(cls, password: str) -> str:
+        if not isinstance(password, str) or len(password) < cls._MIN_PASSWORD_LENGTH:
+            raise BadRequestError(
+                f"Password must be at least {cls._MIN_PASSWORD_LENGTH} characters long"
+            )
+        return password
+
+    @staticmethod
+    def _normalize_full_name(full_name: str | None) -> str | None:
+        if full_name is None:
+            return None
+        if not isinstance(full_name, str):
+            raise BadRequestError("Full name must be a string")
+        stripped = full_name.strip()
+        return stripped or None
 
     @staticmethod
     def _token_hash(token: str) -> str:
@@ -66,15 +94,19 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
     async def register(
         self, email: str, password: str, full_name: str | None
     ) -> UserResponse:
-        normalized_email = self._normalize_email(email)
+        normalized_email = self._validate_email(email)
+        validated_password = self._validate_password(password)
+        normalized_full_name = self._normalize_full_name(full_name)
         if self._users.get_by_email(normalized_email) is not None:
             raise ConflictError("Email already registered")
-        password_hash = await asyncio.to_thread(self._password_hasher.hash, password)
+        password_hash = await asyncio.to_thread(
+            self._password_hasher.hash, validated_password
+        )
         try:
             user = self._users.create_user(
                 email=normalized_email,
                 password_hash=password_hash,
-                full_name=full_name,
+                full_name=normalized_full_name,
             )
         except ValueError as exc:
             raise ConflictError("Email already registered") from exc
@@ -104,6 +136,8 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         return TokenResponse(access_token=token, token_type="bearer")
 
     async def resolve_token(self, token: str) -> UserRecord:
+        if not isinstance(token, str) or not token.strip():
+            raise UnauthorizedError("Invalid or expired token")
         session = self._sessions.get_by_token_hash(self._token_hash(token))
         if (
             session is None
