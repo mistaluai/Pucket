@@ -25,7 +25,7 @@ from security.clock import SystemClock
 from security.password_hasher import PasswordHasher
 from security.token_generator import TokenGenerator
 from services.auth_service import AuthService
-from services.mock.project_mock import ProjectService
+from services.project_service import ProjectService
 from services.prompt_label_service import PromptLabelService
 from services.prompt_service import PromptService
 from services.prompt_version_service import PromptVersionService
