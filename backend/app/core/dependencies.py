@@ -26,7 +26,7 @@ from security.password_hasher import PasswordHasher
 from security.token_generator import TokenGenerator
 from services.auth_service import AuthService
 from services.project_service import ProjectService
-from services.mock.prompt_label_mock import PromptLabelService
+from services.prompt_label_service import PromptLabelService
 from services.prompt_service import PromptService
 from services.prompt_version_service import PromptVersionService
 from services.mock.prompt_comparison_mock import PromptComparisonService
