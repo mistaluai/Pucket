@@ -8,6 +8,7 @@ from services.prompt_version_service import PromptVersionService
 from typing import Any
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 @pytest.fixture()
@@ -255,3 +256,35 @@ async def test_create_version_uses_injected_clock():
     prompt = repo.get_prompt(SEED_PROJECT_ID, "welcome-email")
     assert prompt is not None
     assert prompt.updated_at == created_time
+
+
+@pytest.mark.asyncio
+async def test_create_version_maps_duplicate_repository_error_to_conflict():
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.create_prompt_version.side_effect = DuplicateEntityError(
+        "duplicate version number"
+    )
+    svc = PromptVersionService(repo)
+
+    with pytest.raises(ConflictError, match="Version conflict"):
+        await svc.create_version(
+            project_id=SEED_PROJECT_ID,
+            prompt_name="welcome-email",
+            request=CreatePromptVersionRequest(template="Concurrent v2"),
+            created_by="user-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_version_does_not_mask_generic_value_error_as_conflict():
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.create_prompt_version.side_effect = ValueError("unexpected repo bug")
+    svc = PromptVersionService(repo)
+
+    with pytest.raises(ValueError, match="unexpected repo bug"):
+        await svc.create_version(
+            project_id=SEED_PROJECT_ID,
+            prompt_name="welcome-email",
+            request=CreatePromptVersionRequest(template="Buggy v2"),
+            created_by="user-1",
+        )

@@ -24,6 +24,7 @@ from services.validators import (
 
 from interfaces.security.auth_security import ClockProtocol
 from security.clock import SystemClock
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 class PromptVersionService(PromptVersionServiceProtocol):
@@ -139,7 +140,11 @@ class PromptVersionService(PromptVersionServiceProtocol):
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
             ) from exc
-
+        except DuplicateEntityError as exc:
+            raise ConflictError(
+                f"Version conflict while creating a new version for prompt "
+                f"'{prompt_name}' in project '{project_id}'. Please retry."
+            ) from exc
         return self._to_version_response(new_version)
 
     async def get_version(
