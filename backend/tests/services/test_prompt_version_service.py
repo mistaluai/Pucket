@@ -5,6 +5,7 @@ from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from schemas.prompt_version import CreatePromptVersionRequest
 from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_version_service import PromptVersionService
+from typing import Any
 
 
 @pytest.fixture()
@@ -101,3 +102,102 @@ async def test_list_versions_preserves_newest_first_pagination(
     assert [item.version_number for item in response.items] == [3, 2]
     assert response.pagination.total_items == 3
     assert response.pagination.total_pages == 2
+
+
+@pytest.mark.asyncio
+async def test_slug_over_max_length_is_rejected(service: PromptVersionService):
+    too_long = "a" * 101
+
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            SEED_PROJECT_ID,
+            too_long,
+            CreatePromptVersionRequest(template="Hello"),
+            created_by="user-1",
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.get_version(SEED_PROJECT_ID, too_long, 1)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(SEED_PROJECT_ID, too_long)
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(SEED_PROJECT_ID, too_long, "production")
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(SEED_PROJECT_ID, "welcome-email", too_long)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+async def test_blank_project_id_and_created_by_are_rejected(
+    service: PromptVersionService, blank: str
+):
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            blank,
+            "welcome-email",
+            CreatePromptVersionRequest(template="Hello"),
+            created_by="user-1",
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            CreatePromptVersionRequest(template="Hello"),
+            created_by=blank,
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.get_version(blank, "welcome-email", 1)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(blank, "welcome-email")
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(blank, "welcome-email", "production")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_value", [True, False, "1"])
+async def test_version_number_and_pagination_reject_bool_and_non_int(
+    service: PromptVersionService, bad_value: Any
+):
+    with pytest.raises(BadRequestError):
+        await service.get_version(SEED_PROJECT_ID, "welcome-email", bad_value)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(SEED_PROJECT_ID, "welcome-email", page=bad_value)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(
+            SEED_PROJECT_ID, "welcome-email", page_size=bad_value
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_version_rejects_blank_template_and_preserves_whitespace(
+    service: PromptVersionService,
+):
+    blank_request = CreatePromptVersionRequest.model_construct(
+        template="   \n\t  ",
+        config={},
+        change_summary=None,
+    )
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            blank_request,
+            created_by="user-1",
+        )
+
+    created = await service.create_version(
+        SEED_PROJECT_ID,
+        "welcome-email",
+        CreatePromptVersionRequest(template="  Hello {{user_name}}  "),
+        created_by="user-1",
+    )
+    assert created.template == "  Hello {{user_name}}  "
