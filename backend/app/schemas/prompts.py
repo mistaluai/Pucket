@@ -25,6 +25,11 @@ SlugPath = Annotated[
     str,
     Path(..., min_length=1, max_length=100, pattern=SLUG_PATTERN),
 ]
+LabelPath = Annotated[
+    str,
+    Path(..., min_length=1, max_length=100, pattern=SLUG_PATTERN),
+    AfterValidator(_reject_reserved_label_name),
+]
 
 
 class CreatePromptRequest(BaseModel):

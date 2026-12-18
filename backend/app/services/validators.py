@@ -68,3 +68,9 @@ def validate_non_blank_str(
     if not isinstance(value, str) or not value.strip():
         raise BadRequestError(f"{field_name} cannot be blank.")
     return value.strip() if strip else value
+
+
+def validate_positive_int(value: int, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise BadRequestError(f"{field_name} must be a positive integer.")
+    return value

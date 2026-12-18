@@ -1,9 +1,8 @@
-import re
 from typing import Any
-
 from interfaces.services.prompt_version_service import PromptVersionServiceProtocol
 from repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
+    PromptRecord,
     PromptVersionRecord,
 )
 from schemas.common import PaginatedResponse, build_pagination
@@ -12,53 +11,41 @@ from schemas.prompt_version import (
     PromptVersionResponse,
     PromptVersionSummary,
 )
-from schemas.prompts import SLUG_PATTERN
+
 from services.errors import BadRequestError, ConflictError, NotFoundError
 
-_SLUG_RE = re.compile(SLUG_PATTERN)
+
+from services.validators import (
+    validate_non_blank_str,
+    validate_pagination,
+    validate_positive_int,
+    validate_slug,
+    validate_label,
+)
+
+from interfaces.security.auth_security import ClockProtocol
+from security.clock import SystemClock
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 class PromptVersionService(PromptVersionServiceProtocol):
     """Production prompt-version service using the current repository."""
 
-    def __init__(self, repository: MockPromptRepository) -> None:
+    def __init__(
+        self,
+        repository: MockPromptRepository,
+        clock: ClockProtocol | None = None,
+    ) -> None:
         self._repository = repository
-
-    @staticmethod
-    def _validate_slug(value: str, field_name: str) -> str:
-        if not isinstance(value, str) or not value or not _SLUG_RE.fullmatch(value):
-            raise BadRequestError(
-                f"{field_name} must be a lowercase slug using letters, numbers, and hyphens."
-            )
-        return value
-
-    @staticmethod
-    def _validate_version_number(version_number: int) -> int:
-        if isinstance(version_number, bool) or not isinstance(version_number, int):
-            raise BadRequestError("Version number must be a positive integer.")
-        if version_number < 1:
-            raise BadRequestError("Version number must be a positive integer.")
-        return version_number
-
-    @staticmethod
-    def _validate_pagination(page: int, page_size: int) -> None:
-        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
-            raise BadRequestError("Page must be greater than or equal to 1.")
-        if (
-            isinstance(page_size, bool)
-            or not isinstance(page_size, int)
-            or page_size < 1
-            or page_size > 100
-        ):
-            raise BadRequestError("Page size must be between 1 and 100.")
+        self._clock: ClockProtocol = clock or SystemClock()
 
     @staticmethod
     def _validate_create_request(
         request: CreatePromptVersionRequest,
     ) -> tuple[str, dict[str, Any], str | None]:
-        template = request.template
-        if not isinstance(template, str) or not template.strip():
-            raise BadRequestError("Prompt template cannot be blank.")
+        template = validate_non_blank_str(
+            request.template, "Prompt template", strip=False
+        )
 
         config = request.config
         if not isinstance(config, dict):
@@ -73,14 +60,31 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
         return template, config, change_summary
 
-    def _require_prompt(self, project_id: str, prompt_name: str) -> Any:
-        prompt_name = self._validate_slug(prompt_name, "Prompt name")
+    def _require_prompt(self, project_id: str, prompt_name: str) -> PromptRecord:
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
             )
         return prompt
+
+    def _get_version_record(
+        self,
+        project_id: str,
+        prompt_name: str,
+        version_number: int,
+    ) -> PromptVersionRecord:
+        version = self._repository.get_prompt_version(
+            project_id=project_id,
+            prompt_name=prompt_name,
+            version_number=version_number,
+        )
+        if version is None:
+            raise NotFoundError(
+                f"Prompt version {version_number} not found for prompt '{prompt_name}' "
+                f"in project '{project_id}'."
+            )
+        return version
 
     @staticmethod
     def _to_version_response(version: PromptVersionRecord) -> PromptVersionResponse:
@@ -113,10 +117,11 @@ class PromptVersionService(PromptVersionServiceProtocol):
         created_by: str,
     ) -> PromptVersionResponse:
         """Create a new immutable prompt version."""
-        prompt_name = self._validate_slug(prompt_name, "Prompt name")
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
+        created_by = validate_non_blank_str(created_by, "Created by")
         template, config, change_summary = self._validate_create_request(request)
         prompt = self._require_prompt(project_id, prompt_name)
-
         if prompt.archived:
             raise ConflictError(
                 f"Cannot add versions to archived prompt '{prompt_name}'."
@@ -130,12 +135,17 @@ class PromptVersionService(PromptVersionServiceProtocol):
                 config=config,
                 change_summary=change_summary,
                 created_by=created_by,
+                created_at=self._clock.now(),
             )
         except KeyError as exc:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
             ) from exc
-
+        except DuplicateEntityError as exc:
+            raise ConflictError(
+                f"Version conflict while creating a new version for prompt "
+                f"'{prompt_name}' in project '{project_id}'. Please retry."
+            ) from exc
         return self._to_version_response(new_version)
 
     async def get_version(
@@ -145,21 +155,12 @@ class PromptVersionService(PromptVersionServiceProtocol):
         version_number: int,
     ) -> PromptVersionResponse:
         """Retrieve a specific prompt version."""
-        prompt_name = self._validate_slug(prompt_name, "Prompt name")
-        version_number = self._validate_version_number(version_number)
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
+        version_number = validate_positive_int(version_number, "Version number")
         self._require_prompt(project_id, prompt_name)
 
-        version = self._repository.get_prompt_version(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            version_number=version_number,
-        )
-        if version is None:
-            raise NotFoundError(
-                f"Prompt version {version_number} not found for prompt '{prompt_name}' "
-                f"in project '{project_id}'."
-            )
-
+        version = self._get_version_record(project_id, prompt_name, version_number)
         return self._to_version_response(version)
 
     async def list_versions(
@@ -170,8 +171,9 @@ class PromptVersionService(PromptVersionServiceProtocol):
         page_size: int = 20,
     ) -> PaginatedResponse[PromptVersionSummary]:
         """Retrieve paginated prompt version history."""
-        prompt_name = self._validate_slug(prompt_name, "Prompt name")
-        self._validate_pagination(page, page_size)
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
+        validate_pagination(page, page_size)
         self._require_prompt(project_id, prompt_name)
 
         versions, total_items = self._repository.list_prompt_versions(
@@ -193,8 +195,9 @@ class PromptVersionService(PromptVersionServiceProtocol):
         label_value: str,
     ) -> PromptVersionResponse:
         """Retrieve a prompt version through its associated label."""
-        prompt_name = self._validate_slug(prompt_name, "Prompt name")
-        label_value = self._validate_slug(label_value, "Label")
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
+        label_value = validate_label(label_value)
         self._require_prompt(project_id, prompt_name)
 
         labels = self._repository.get_labels_for_prompt(
@@ -208,8 +211,5 @@ class PromptVersionService(PromptVersionServiceProtocol):
                 f"in project '{project_id}'."
             )
 
-        return await self.get_version(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            version_number=version_number,
-        )
+        version = self._get_version_record(project_id, prompt_name, version_number)
+        return self._to_version_response(version)

@@ -20,8 +20,7 @@ from schemas.prompt_version import (
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
-from schemas.prompts import SlugPath
-
+from schemas.prompts import LabelPath, SlugPath
 from schemas.prompt_comparison import PromptComparisonResponse
 
 router = APIRouter(
@@ -99,7 +98,7 @@ async def list_prompt_versions(
 async def get_prompt_version_by_label(
     project_id: str,
     prompt_name: SlugPath,
-    label_value: SlugPath,
+    label_value: LabelPath,
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
 ) -> PromptVersionResponse:
 
