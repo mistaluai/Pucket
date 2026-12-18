@@ -1,0 +1,134 @@
+from unittest.mock import MagicMock
+from uuid import uuid4
+
+import pytest
+
+from core.dependencies import (
+    get_auth_repository,
+    get_project_repository,
+    get_project_service,
+)
+from repositories.mock.auth_mock_repository import (
+    MockAuthRepository,
+    SEED_COLLAB_ID,
+    SEED_OWNER_ID,
+)
+from repositories.mock.project_mock_repository import (
+    MockProjectRepository,
+    SEED_PROJECT_ID,
+)
+from schemas.projects import (
+    AddProjectMemberRequest,
+    CreateProjectRequest,
+    ProjectRole,
+)
+from services.errors import ConflictError, ForbiddenError, NotFoundError
+from services.project_service import ProjectService
+
+
+@pytest.fixture()
+def project_repo() -> MockProjectRepository:
+    return MockProjectRepository()
+
+
+@pytest.fixture()
+def auth_repo() -> MockAuthRepository:
+    return MockAuthRepository()
+
+
+@pytest.fixture()
+def service(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+) -> ProjectService:
+    return ProjectService(project_repo, auth_repo)
+
+
+def test_dependency_injection_uses_production_project_service():
+    service = get_project_service()
+
+    assert isinstance(service, ProjectService)
+    assert service._project_repo is get_project_repository()
+    assert service._users is get_auth_repository()
+
+
+@pytest.mark.asyncio
+async def test_create_list_get_and_delete_project(service: ProjectService):
+    created = await service.create_project(
+        owner_id=SEED_OWNER_ID,
+        request=CreateProjectRequest(name="Support Bot", description="Initial"),
+    )
+
+    assert created.name == "Support Bot"
+    assert created.description == "Initial"
+    assert created.owner_id == SEED_OWNER_ID
+    assert created.role == ProjectRole.OWNER
+
+    listed = await service.list_user_projects(SEED_OWNER_ID)
+    assert created.id in [item.id for item in listed.items]
+
+    fetched = await service.get_project(created.id, SEED_OWNER_ID)
+    assert fetched.id == created.id
+    assert fetched.role == ProjectRole.OWNER
+
+    deleted = await service.delete_project(created.id)
+    assert deleted == {"status": "deleted", "project_id": created.id}
+
+    with pytest.raises(NotFoundError):
+        await service.get_project(created.id, SEED_OWNER_ID)
+
+
+@pytest.mark.asyncio
+async def test_get_project_rejects_non_member_and_missing_project(
+    service: ProjectService,
+):
+    with pytest.raises(NotFoundError):
+        await service.get_project("missing-project", SEED_OWNER_ID)
+
+    with pytest.raises(ForbiddenError):
+        await service.get_project(SEED_PROJECT_ID, uuid4())
+
+
+@pytest.mark.asyncio
+async def test_members_lifecycle_uses_user_repository_protocol_methods(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+):
+    new_user = auth_repo.create_user(
+        email="member@example.com",
+        password_hash="hashed-password",
+        full_name="New Member",
+    )
+    users_spy = MagicMock(wraps=auth_repo)
+    svc = ProjectService(project_repo, users_spy)
+
+    added = await svc.add_member(
+        SEED_PROJECT_ID,
+        AddProjectMemberRequest(email="member@example.com"),
+    )
+    assert added.user_id == new_user.id
+    assert added.role == ProjectRole.COLLABORATOR
+    users_spy.get_by_email.assert_called_once_with("member@example.com")
+    users_spy.get_user_by_email.assert_not_called()
+
+    members = await svc.list_members(SEED_PROJECT_ID)
+    assert new_user.id in [member.user_id for member in members.items]
+    assert users_spy.get_by_id.call_count == 3
+    users_spy.get_user_by_id.assert_not_called()
+
+    with pytest.raises(ConflictError):
+        await svc.add_member(
+            SEED_PROJECT_ID,
+            AddProjectMemberRequest(email="member@example.com"),
+        )
+
+    with pytest.raises(ForbiddenError):
+        await svc.remove_member(SEED_PROJECT_ID, SEED_OWNER_ID)
+
+    removed = await svc.remove_member(SEED_PROJECT_ID, new_user.id)
+    assert removed == {"status": "removed", "user_id": str(new_user.id)}
+
+    with pytest.raises(NotFoundError):
+        await svc.remove_member(SEED_PROJECT_ID, new_user.id)
+
+    assert project_repo.get_member(SEED_PROJECT_ID, SEED_COLLAB_ID) is not None
