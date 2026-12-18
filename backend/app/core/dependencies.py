@@ -29,7 +29,7 @@ from services.mock.project_mock import ProjectService
 from services.prompt_label_service import PromptLabelService
 from services.prompt_service import PromptService
 from services.prompt_version_service import PromptVersionService
-from services.mock.prompt_comparison_mock import PromptComparisonService
+from services.prompt_comparison import PromptComparisonService
 
 from interfaces.services.evaluation_service import EvaluationServiceProtocol
 from services.mock.evaluation_mock import EvaluationService

@@ -8,7 +8,10 @@ from repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from repositories.mock.prompt_mock_repository import MockPromptRepository
 from services.errors import NotFoundError
-from services.mock.prompt_comparison_mock import PromptComparisonService
+from services.errors import BadRequestError, ConflictError
+from services.prompt_comparison import PromptComparisonService
+from interfaces.repositories.errors import RepositoryError
+from unittest.mock import MagicMock
 
 
 @pytest.fixture()
@@ -213,3 +216,82 @@ async def test_compare_missing_prompt_version_label_or_empty_latest_raises_404(
         await comparison_service.compare_versions(
             SEED_PROJECT_ID, "code-reviewer", "²", "1"
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("project_id", "prompt_name", "base_ref", "target_ref"),
+    [
+        ("", "code-reviewer", "1", "2"),
+        (SEED_PROJECT_ID, "Bad_Name", "1", "2"),
+        (SEED_PROJECT_ID, "code-reviewer", "", "2"),
+        (SEED_PROJECT_ID, "code-reviewer", "1", "   "),
+        (SEED_PROJECT_ID, "code-reviewer", "not a label", "2"),
+    ],
+)
+async def test_compare_rejects_invalid_direct_service_inputs(
+    comparison_service: PromptComparisonService,
+    project_id: str,
+    prompt_name: str,
+    base_ref: str,
+    target_ref: str,
+):
+    with pytest.raises(BadRequestError):
+        await comparison_service.compare_versions(
+            project_id, prompt_name, base_ref, target_ref
+        )
+
+
+@pytest.mark.asyncio
+async def test_compare_maps_repository_failures_to_domain_errors():
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.get_prompt.side_effect = RepositoryError("storage unavailable")
+    service = PromptComparisonService(repo)
+
+    with pytest.raises(ConflictError):
+        await service.compare_versions(SEED_PROJECT_ID, "code-reviewer", "1", "2")
+
+
+@pytest.mark.asyncio
+async def test_compare_rejects_version_from_wrong_prompt_scope():
+    repo = MockPromptRepository()
+    original = repo.get_prompt_version
+
+    def wrong_scope_version(*args, **kwargs):
+        version = original(*args, **kwargs)
+        if version is None:
+            return None
+        return version.__class__(
+            id=version.id,
+            prompt_id="different-prompt",
+            project_id=version.project_id,
+            prompt_name=version.prompt_name,
+            version_number=version.version_number,
+            template=version.template,
+            config=version.config,
+            change_summary=version.change_summary,
+            created_by=version.created_by,
+            created_at=version.created_at,
+        )
+
+    repo.get_prompt_version = wrong_scope_version
+    service = PromptComparisonService(repo)
+
+    with pytest.raises(BadRequestError):
+        await service.compare_versions(SEED_PROJECT_ID, "code-reviewer", "1", "2")
+
+
+@pytest.mark.asyncio
+async def test_identical_comparison_is_repeatable_and_does_not_mutate_repository():
+    repo = MockPromptRepository()
+    service = PromptComparisonService(repo)
+
+    first = await service.compare_versions(
+        SEED_PROJECT_ID, "welcome-email", "production", "1"
+    )
+    second = await service.compare_versions(
+        SEED_PROJECT_ID, "welcome-email", "production", "1"
+    )
+
+    assert first.model_dump() == second.model_dump()
+    assert repo.get_latest_version_number(SEED_PROJECT_ID, "welcome-email") == 1
