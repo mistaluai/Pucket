@@ -22,12 +22,20 @@ from services.validators import (
     validate_slug,
 )
 
+from interfaces.security.auth_security import ClockProtocol
+from security.clock import SystemClock
+
 
 class PromptVersionService(PromptVersionServiceProtocol):
     """Production prompt-version service using the current repository."""
 
-    def __init__(self, repository: MockPromptRepository) -> None:
+    def __init__(
+        self,
+        repository: MockPromptRepository,
+        clock: ClockProtocol | None = None,
+    ) -> None:
         self._repository = repository
+        self._clock: ClockProtocol = clock or SystemClock()
 
     @staticmethod
     def _validate_create_request(
@@ -125,6 +133,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
                 config=config,
                 change_summary=change_summary,
                 created_by=created_by,
+                created_at=self._clock.now(),
             )
         except KeyError as exc:
             raise NotFoundError(

@@ -7,6 +7,7 @@ from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_version_service import PromptVersionService
 from typing import Any
 from unittest.mock import MagicMock
+from datetime import datetime, timezone
 
 
 @pytest.fixture()
@@ -227,3 +228,30 @@ async def test_get_version_by_label_checks_prompt_only_once():
         prompt_name="welcome-email",
         version_number=1,
     )
+
+
+class FakeClock:
+    def __init__(self, current: datetime) -> None:
+        self.current = current
+
+    def now(self) -> datetime:
+        return self.current
+
+
+@pytest.mark.asyncio
+async def test_create_version_uses_injected_clock():
+    created_time = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+    repo = MockPromptRepository()
+    svc = PromptVersionService(repo, clock=FakeClock(created_time))
+
+    response = await svc.create_version(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        request=CreatePromptVersionRequest(template="Clocked v2"),
+        created_by="user-1",
+    )
+
+    assert response.created_at == created_time
+    prompt = repo.get_prompt(SEED_PROJECT_ID, "welcome-email")
+    assert prompt is not None
+    assert prompt.updated_at == created_time
