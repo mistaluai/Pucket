@@ -1,13 +1,21 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 from uuid import UUID, uuid4
 
 from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
 from schemas.projects import ProjectRole
 from interfaces.repositories.errors import DuplicateEntityError
+from enum import Enum
 
 SEED_PROJECT_ID = "project-123"
+
+
+class _Unset(Enum):
+    TOKEN = "UNSET"
+
+
+UNSET: Literal[_Unset.TOKEN] = _Unset.TOKEN
 
 
 @dataclass
@@ -145,18 +153,22 @@ class MockProjectRepository:
         self,
         project_id: str,
         name: Optional[str] = None,
-        description: Optional[str] = None,
+        description: Optional[str] | Literal[_Unset.TOKEN] = UNSET,
     ) -> Optional[ProjectRecord]:
         """Update mutable fields of an existing project."""
         record = self._projects.get(project_id)
         if record is None:
             return None
 
-        if name is not None:
+        changed = False
+        if name is not None and name != record.name:
             record.name = name
-        if description is not None:
+            changed = True
+        if not isinstance(description, _Unset) and description != record.description:
             record.description = description
-        record.updated_at = self._now()
+            changed = True
+        if changed:
+            record.updated_at = self._now()
         return self._copy_project(record)
 
     def delete_project(self, project_id: str) -> bool:

@@ -366,3 +366,72 @@ async def test_add_member_does_not_mask_generic_value_error_as_conflict(
             SEED_PROJECT_ID,
             AddProjectMemberRequest(email="bug-member@example.com"),
         )
+
+
+@pytest.mark.asyncio
+async def test_update_project_can_clear_description_and_preserve_omitted_fields(
+    service: ProjectService,
+):
+    # Updating only name keeps the existing description intact
+    renamed = await service.update_project(
+        project_id=SEED_PROJECT_ID,
+        user_id=SEED_OWNER_ID,
+        request=UpdateProjectRequest(name="Pucket Only Name"),
+    )
+    assert renamed.name == "Pucket Only Name"
+    assert renamed.description == "Default seeded project"
+
+    # Explicitly setting description=None clears it while preserving name
+    cleared = await service.update_project(
+        project_id=SEED_PROJECT_ID,
+        user_id=SEED_OWNER_ID,
+        request=UpdateProjectRequest(description=None),
+    )
+    assert cleared.name == "Pucket Only Name"
+    assert cleared.description is None
+
+
+@pytest.mark.asyncio
+async def test_update_project_noop_does_not_bump_updated_at(
+    project_repo: MockProjectRepository,
+    service: ProjectService,
+):
+    before = project_repo.get_project(SEED_PROJECT_ID)
+    assert before is not None
+
+    unchanged = await service.update_project(
+        project_id=SEED_PROJECT_ID,
+        user_id=SEED_OWNER_ID,
+        request=UpdateProjectRequest(
+            name=before.name,
+            description=before.description,
+        ),
+    )
+
+    assert unchanged.updated_at == before.updated_at
+
+
+@pytest.mark.asyncio
+async def test_update_project_rejects_empty_or_null_name_direct_calls(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+):
+    repo_spy = MagicMock(wraps=project_repo)
+    svc = ProjectService(repo_spy, auth_repo)
+
+    with pytest.raises(BadRequestError):
+        await svc.update_project(
+            project_id=SEED_PROJECT_ID,
+            user_id=SEED_OWNER_ID,
+            request=UpdateProjectRequest.model_construct(),
+        )
+
+    with pytest.raises(BadRequestError):
+        await svc.update_project(
+            project_id=SEED_PROJECT_ID,
+            user_id=SEED_OWNER_ID,
+            request=UpdateProjectRequest.model_construct(name=None),
+        )
+
+    repo_spy.get_project.assert_not_called()
+    repo_spy.update_project.assert_not_called()

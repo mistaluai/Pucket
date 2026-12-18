@@ -6,6 +6,7 @@ from interfaces.services.project_service import ProjectServiceProtocol
 from repositories.mock.project_mock_repository import (
     MockProjectRepository,
     ProjectRecord,
+    UNSET,
 )
 from schemas.common import ListResponse
 from schemas.projects import (
@@ -110,8 +111,24 @@ class ProjectService(ProjectServiceProtocol):
         self, project_id: str, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse:
         project_id = validate_non_blank_str(project_id, "Project ID")
-        name = self._validate_name(request.name) if request.name is not None else None
-        description = self._validate_description(request.description)
+        fields_set = request.model_fields_set
+        if not fields_set:
+            raise BadRequestError(
+                "At least one of 'name' or 'description' must be provided."
+            )
+
+        if "name" in fields_set:
+            if request.name is None:
+                raise BadRequestError("Project name cannot be null.")
+            name: str | None = self._validate_name(request.name)
+        else:
+            name = None
+
+        description = (
+            self._validate_description(request.description)
+            if "description" in fields_set
+            else UNSET
+        )
 
         project = self._project_repo.get_project(project_id)
         if project is None:

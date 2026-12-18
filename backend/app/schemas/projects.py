@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from schemas.auth import validate_email_address
 
 
@@ -46,6 +46,14 @@ class UpdateProjectRequest(BaseModel):
         if not cleaned:
             raise ValueError("Project name cannot be blank")
         return cleaned
+
+    @model_validator(mode="after")
+    def validate_update_fields(self) -> "UpdateProjectRequest":
+        if not self.model_fields_set:
+            raise ValueError("At least one of 'name' or 'description' must be provided")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("Project name cannot be null")
+        return self
 
 
 class ProjectResponse(BaseModel):
