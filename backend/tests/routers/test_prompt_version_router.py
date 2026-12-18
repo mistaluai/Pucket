@@ -249,6 +249,30 @@ def test_version_endpoints_invalid_slug_returns_422(client, owner_headers):
     assert bad_prompt_create.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+@pytest.mark.parametrize("blank_template", ["", "   ", "\n\t  "])
+def test_create_version_blank_template_returns_422(
+    client, owner_headers, blank_template
+):
+    resp = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions",
+        json={"template": blank_template},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_create_version_preserves_template_surrounding_whitespace(
+    client, owner_headers
+):
+    resp = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions",
+        json={"template": "  Review this diff: {{diff}}\n"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert resp.json()["template"] == "  Review this diff: {{diff}}\n"
+
+
 # --- GET /projects/{project_id}/prompts/{prompt_name}/versions/compare ---
 
 

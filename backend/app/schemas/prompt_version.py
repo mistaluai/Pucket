@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class CreatePromptVersionRequest(BaseModel):
@@ -21,6 +21,13 @@ class CreatePromptVersionRequest(BaseModel):
         max_length=500,
         description="Description of changes in this version",
     )
+
+    @field_validator("template")
+    @classmethod
+    def reject_blank_template(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Prompt template cannot be blank")
+        return value
 
 
 class PromptVersionResponse(BaseModel):
