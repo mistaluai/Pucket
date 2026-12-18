@@ -100,6 +100,8 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug, owner_headers)
         {"name": "valid-slug", "template": "hi", "labels": [""]},
         {"name": "valid-slug", "template": "hi", "labels": ["Invalid_Label!"]},
         {"name": "valid-slug", "template": "hi", "labels": ["-leading-hyphen"]},
+        {"name": "valid-slug", "template": "   "},  # whitespace-only template
+        {"name": "valid-slug", "template": "\n\t  "},  # newlines/tabs-only template
     ],
 )
 def test_create_prompt_schema_validation_returns_422(
@@ -112,6 +114,22 @@ def test_create_prompt_schema_validation_returns_422(
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_create_prompt_preserves_template_surrounding_whitespace(
+    client, owner_headers, fresh_project_id
+):
+    payload = {
+        "name": "spaced-prompt",
+        "template": "  Hello {{name}}\n",
+    }
+
+    response = client.post(
+        f"/projects/{fresh_project_id}/prompts", json=payload, headers=owner_headers
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["versions"][0]["template"] == "  Hello {{name}}\n"
 
 
 def test_create_prompt_conflict_returns_409(client, fresh_project_id, owner_headers):
