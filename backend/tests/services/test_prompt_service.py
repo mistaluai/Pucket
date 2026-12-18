@@ -4,6 +4,8 @@ from repositories.mock.prompt_mock_repository import MockPromptRepository
 from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_service import PromptService
 
+from typing import Any
+
 
 @pytest.fixture()
 def service() -> PromptService:
@@ -69,3 +71,104 @@ async def test_duplicate_prompt_is_a_conflict(service: PromptService):
             template="Hello again",
             created_by="user-1",
         )
+
+
+@pytest.mark.asyncio
+async def test_slug_over_max_length_is_rejected_without_mutating_repo(
+    service: PromptService,
+):
+    too_long = "a" * 101
+
+    with pytest.raises(BadRequestError):
+        await service.create_prompt_with_v1(
+            project_id="project-a",
+            name=too_long,
+            template="Hello",
+            created_by="user-1",
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.create_prompt_with_v1(
+            project_id="project-a",
+            name="valid-name",
+            template="Hello",
+            created_by="user-1",
+            labels=[too_long],
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.archive_prompt("project-a", too_long)
+
+    listed = await service.list_prompts("project-a")
+    assert listed.pagination.total_items == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("page", "page_size"),
+    [
+        (True, 10),
+        (False, 10),
+        (1, True),
+        (1, False),
+        ("1", 10),
+        (1, "10"),
+    ],
+)
+async def test_list_prompts_rejects_bool_and_non_int_pagination(
+    service: PromptService, page: Any, page_size: Any
+):
+    with pytest.raises(BadRequestError):
+        await service.list_prompts("project-a", page=page, page_size=page_size)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+async def test_blank_project_id_and_created_by_are_rejected(
+    service: PromptService, blank: str
+):
+    with pytest.raises(BadRequestError):
+        await service.create_prompt_with_v1(
+            project_id=blank,
+            name="valid-name",
+            template="Hello",
+            created_by="user-1",
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.create_prompt_with_v1(
+            project_id="project-a",
+            name="valid-name",
+            template="Hello",
+            created_by=blank,
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.list_prompts(blank)
+
+    with pytest.raises(BadRequestError):
+        await service.archive_prompt(blank, "valid-name")
+
+    listed = await service.list_prompts("project-a")
+    assert listed.pagination.total_items == 0
+
+
+@pytest.mark.asyncio
+async def test_template_rejects_whitespace_only_and_preserves_surrounding_spaces(
+    service: PromptService,
+):
+    with pytest.raises(BadRequestError):
+        await service.create_prompt_with_v1(
+            project_id="project-a",
+            name="blank-template",
+            template="   \n\t  ",
+            created_by="user-1",
+        )
+
+    created = await service.create_prompt_with_v1(
+        project_id="project-a",
+        name="spaced-template",
+        template="  Hello {{name}}  ",
+        created_by="user-1",
+    )
+    assert created.versions[0].template == "  Hello {{name}}  "

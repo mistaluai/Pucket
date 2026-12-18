@@ -1,4 +1,3 @@
-import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -12,8 +11,11 @@ from schemas.prompts import (
     PromptVersionSnapshot,
 )
 from services.errors import BadRequestError, ConflictError, NotFoundError
-
-_SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+from services.validators import (
+    validate_non_blank_str,
+    validate_pagination,
+    validate_slug,
+)
 
 
 class PromptService(PromptServiceProtocol):
@@ -32,23 +34,7 @@ class PromptService(PromptServiceProtocol):
         return datetime.now(timezone.utc)
 
     @staticmethod
-    def _validate_slug(value: str, field_name: str) -> str:
-        if (
-            not isinstance(value, str)
-            or not value
-            or not _SLUG_PATTERN.fullmatch(value)
-        ):
-            raise BadRequestError(
-                f"{field_name} must be a lowercase slug using letters, numbers, and hyphens."
-            )
-        return value
-
-    @classmethod
-    def _validate_prompt_name(cls, name: str) -> str:
-        return cls._validate_slug(name, "Prompt name")
-
-    @classmethod
-    def _validate_label_values(cls, labels: List[str] | None) -> List[str]:
+    def _validate_label_values(labels: List[str] | None) -> List[str]:
         if labels is None:
             return []
 
@@ -57,21 +43,8 @@ class PromptService(PromptServiceProtocol):
 
         normalized: set[str] = set()
         for label in labels:
-            normalized.add(cls._validate_slug(label, "Label"))
+            normalized.add(validate_slug(label, "Label"))
         return sorted(normalized)
-
-    @staticmethod
-    def _validate_page(page: int, page_size: int) -> None:
-        if page < 1:
-            raise BadRequestError("Page must be greater than or equal to 1.")
-        if page_size < 1 or page_size > 100:
-            raise BadRequestError("Page size must be between 1 and 100.")
-
-    @staticmethod
-    def _validate_template(template: str) -> str:
-        if not isinstance(template, str) or not template.strip():
-            raise BadRequestError("Prompt template cannot be blank.")
-        return template
 
     @staticmethod
     def _validate_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
@@ -127,8 +100,10 @@ class PromptService(PromptServiceProtocol):
         config: Dict[str, Any] | None = None,
         labels: List[str] | None = None,
     ) -> PromptResponse:
-        name = self._validate_prompt_name(name)
-        template = self._validate_template(template)
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        name = validate_slug(name, "Prompt name")
+        template = validate_non_blank_str(template, "Prompt template", strip=False)
+        created_by = validate_non_blank_str(created_by, "Created by")
         config = self._validate_config(config)
         label_values = self._validate_label_values(labels)
 
@@ -177,7 +152,8 @@ class PromptService(PromptServiceProtocol):
         page_size: int = 10,
         include_archived: bool = False,
     ) -> PaginatedResponse[PromptSummaryResponse]:
-        self._validate_page(page, page_size)
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        validate_pagination(page, page_size)
 
         prompts, total_items = self._repository.list_prompts(
             project_id=project_id,
@@ -207,7 +183,8 @@ class PromptService(PromptServiceProtocol):
         project_id: str,
         prompt_name: str,
     ) -> ArchivePromptResponse:
-        prompt_name = self._validate_prompt_name(prompt_name)
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(

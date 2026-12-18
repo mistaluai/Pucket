@@ -1,0 +1,56 @@
+import re
+
+from schemas.prompts import SLUG_PATTERN
+from services.errors import BadRequestError
+
+SLUG_MAX_LENGTH = 100
+_SLUG_RE = re.compile(SLUG_PATTERN)
+
+
+def validate_slug(
+    value: str,
+    field_name: str,
+    *,
+    max_length: int = SLUG_MAX_LENGTH,
+) -> str:
+    if not isinstance(value, str) or not value:
+        raise BadRequestError(
+            f"{field_name} must be a lowercase slug using letters, numbers, and hyphens."
+        )
+    if len(value) > max_length:
+        raise BadRequestError(
+            f"{field_name} must be at most {max_length} characters long."
+        )
+    if not _SLUG_RE.fullmatch(value):
+        raise BadRequestError(
+            f"{field_name} must be a lowercase slug using letters, numbers, and hyphens."
+        )
+    return value
+
+
+def validate_pagination(
+    page: int,
+    page_size: int,
+    *,
+    max_page_size: int = 100,
+) -> None:
+    if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+        raise BadRequestError("Page must be greater than or equal to 1.")
+    if (
+        isinstance(page_size, bool)
+        or not isinstance(page_size, int)
+        or page_size < 1
+        or page_size > max_page_size
+    ):
+        raise BadRequestError(f"Page size must be between 1 and {max_page_size}.")
+
+
+def validate_non_blank_str(
+    value: str,
+    field_name: str,
+    *,
+    strip: bool = True,
+) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise BadRequestError(f"{field_name} cannot be blank.")
+    return value.strip() if strip else value
