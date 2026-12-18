@@ -3,7 +3,11 @@ from security.clock import SystemClock
 from typing import Any, Dict, List
 
 from interfaces.services.prompt_service import PromptServiceProtocol
-from repositories.mock.prompt_mock_repository import MockPromptRepository
+from repositories.mock.prompt_mock_repository import (
+    MockPromptRepository,
+    PromptRecord,
+    PromptVersionRecord,
+)
 from schemas.common import PaginatedResponse, build_pagination
 from schemas.prompts import (
     ArchivePromptResponse,
@@ -58,8 +62,8 @@ class PromptService(PromptServiceProtocol):
 
     @staticmethod
     def _to_prompt_response(
-        prompt: Any,
-        version: Any,
+        prompt: PromptRecord,
+        version: PromptVersionRecord,
         labels: Dict[str, int],
     ) -> PromptResponse:
         return PromptResponse(
@@ -81,7 +85,7 @@ class PromptService(PromptServiceProtocol):
 
     @staticmethod
     def _to_prompt_summary(
-        prompt: Any, labels: Dict[str, int]
+        prompt: PromptRecord, labels: Dict[str, int]
     ) -> PromptSummaryResponse:
         return PromptSummaryResponse(
             project_id=prompt.project_id,
