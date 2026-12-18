@@ -20,6 +20,7 @@ from services.validators import (
     validate_pagination,
     validate_positive_int,
     validate_slug,
+    validate_label,
 )
 
 from interfaces.security.auth_security import ClockProtocol
@@ -196,7 +197,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
         """Retrieve a prompt version through its associated label."""
         project_id = validate_non_blank_str(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
-        label_value = validate_slug(label_value, "Label")
+        label_value = validate_label(label_value)
         self._require_prompt(project_id, prompt_name)
 
         labels = self._repository.get_labels_for_prompt(

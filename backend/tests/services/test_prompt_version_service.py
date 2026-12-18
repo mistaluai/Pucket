@@ -288,3 +288,22 @@ async def test_create_version_does_not_mask_generic_value_error_as_conflict():
             request=CreatePromptVersionRequest(template="Buggy v2"),
             created_by="user-1",
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reserved_label", ["latest", "0", "1", "01", "42"])
+async def test_get_version_by_label_rejects_reserved_or_numeric_labels(
+    reserved_label: str,
+):
+    repo = MagicMock(wraps=MockPromptRepository())
+    svc = PromptVersionService(repo)
+
+    with pytest.raises(BadRequestError):
+        await svc.get_version_by_label(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            reserved_label,
+        )
+
+    repo.get_prompt.assert_not_called()
+    repo.get_labels_for_prompt.assert_not_called()
