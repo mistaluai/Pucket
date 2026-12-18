@@ -1,6 +1,6 @@
 import re
 
-from schemas.prompts import SLUG_PATTERN
+from schemas.prompts import RESERVED_LABEL_NAMES, SLUG_PATTERN
 from services.errors import BadRequestError
 
 SLUG_MAX_LENGTH = 100
@@ -24,6 +24,20 @@ def validate_slug(
     if not _SLUG_RE.fullmatch(value):
         raise BadRequestError(
             f"{field_name} must be a lowercase slug using letters, numbers, and hyphens."
+        )
+    return value
+
+
+def validate_label(
+    value: str,
+    field_name: str = "Label",
+    *,
+    max_length: int = SLUG_MAX_LENGTH,
+) -> str:
+    value = validate_slug(value, field_name, max_length=max_length)
+    if value in RESERVED_LABEL_NAMES or (value.isascii() and value.isdigit()):
+        raise BadRequestError(
+            f"{field_name} cannot be a reserved name ('latest') or numeric-only."
         )
     return value
 

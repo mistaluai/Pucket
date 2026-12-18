@@ -102,6 +102,9 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug, owner_headers)
         {"name": "valid-slug", "template": "hi", "labels": ["-leading-hyphen"]},
         {"name": "valid-slug", "template": "   "},  # whitespace-only template
         {"name": "valid-slug", "template": "\n\t  "},  # newlines/tabs-only template
+        {"name": "valid-slug", "template": "hi", "labels": ["latest"]},
+        {"name": "valid-slug", "template": "hi", "labels": ["1"]},
+        {"name": "valid-slug", "template": "hi", "labels": ["01"]},
     ],
 )
 def test_create_prompt_schema_validation_returns_422(

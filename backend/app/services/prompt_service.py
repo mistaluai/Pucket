@@ -17,6 +17,7 @@ from schemas.prompts import (
 )
 from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.validators import (
+    validate_label,
     validate_non_blank_str,
     validate_pagination,
     validate_slug,
@@ -50,7 +51,7 @@ class PromptService(PromptServiceProtocol):
 
         normalized: set[str] = set()
         for label in labels:
-            normalized.add(validate_slug(label, "Label"))
+            normalized.add(validate_label(label))
         return sorted(normalized)
 
     @staticmethod

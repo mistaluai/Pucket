@@ -321,3 +321,36 @@ async def test_create_prompt_does_not_mask_generic_value_error_as_conflict():
             template="Hello",
             created_by="user-1",
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reserved_label", ["latest", "0", "1", "01", "42"])
+async def test_create_prompt_rejects_reserved_or_numeric_labels(
+    service: PromptService, reserved_label: str
+):
+    with pytest.raises(BadRequestError):
+        await service.create_prompt_with_v1(
+            project_id="project-a",
+            name="reserved-label-test",
+            template="Hello",
+            created_by="user-1",
+            labels=[reserved_label],
+        )
+
+    listed = await service.list_prompts("project-a")
+    assert listed.pagination.total_items == 0
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_allows_non_reserved_alphanumeric_labels(
+    service: PromptService,
+):
+    response = await service.create_prompt_with_v1(
+        project_id="project-a",
+        name="alnum-labels",
+        template="Hello",
+        created_by="user-1",
+        labels=["v1", "2026-release", "latest-beta"],
+    )
+
+    assert response.labels == {"2026-release": 1, "latest-beta": 1, "v1": 1}
