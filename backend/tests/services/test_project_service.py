@@ -23,7 +23,12 @@ from schemas.projects import (
     ProjectRole,
     UpdateProjectRequest,
 )
-from services.errors import ConflictError, ForbiddenError, NotFoundError
+from services.errors import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 from services.project_service import ProjectService
 
 
@@ -183,3 +188,105 @@ async def test_update_project_missing_project_raises_not_found(
             user_id=SEED_OWNER_ID,
             request=UpdateProjectRequest(name="Nope"),
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+async def test_blank_project_id_is_rejected_before_repo_calls(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+    blank: str,
+):
+    repo_spy = MagicMock(wraps=project_repo)
+    svc = ProjectService(repo_spy, auth_repo)
+
+    with pytest.raises(BadRequestError):
+        await svc.get_project(blank, SEED_OWNER_ID)
+
+    with pytest.raises(BadRequestError):
+        await svc.update_project(
+            blank, SEED_OWNER_ID, UpdateProjectRequest(name="Valid")
+        )
+
+    with pytest.raises(BadRequestError):
+        await svc.delete_project(blank)
+
+    with pytest.raises(BadRequestError):
+        await svc.list_members(blank)
+
+    with pytest.raises(BadRequestError):
+        await svc.add_member(blank, AddProjectMemberRequest(email="collab@pucket.dev"))
+
+    with pytest.raises(BadRequestError):
+        await svc.remove_member(blank, SEED_COLLAB_ID)
+
+    repo_spy.get_project.assert_not_called()
+    repo_spy.delete_project.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "description"),
+    [
+        ("", None),
+        ("   ", None),
+        ("a" * 101, None),
+        ("Valid Name", "x" * 501),
+    ],
+)
+async def test_create_and_update_project_validate_name_and_description(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+    name: str,
+    description: str | None,
+):
+    repo_spy = MagicMock(wraps=project_repo)
+    svc = ProjectService(repo_spy, auth_repo)
+
+    with pytest.raises(BadRequestError):
+        await svc.create_project(
+            owner_id=SEED_OWNER_ID,
+            request=CreateProjectRequest.model_construct(
+                name=name, description=description
+            ),
+        )
+
+    with pytest.raises(BadRequestError):
+        await svc.update_project(
+            project_id=SEED_PROJECT_ID,
+            user_id=SEED_OWNER_ID,
+            request=UpdateProjectRequest.model_construct(
+                name=name, description=description
+            ),
+        )
+
+    repo_spy.create_project.assert_not_called()
+    repo_spy.update_project.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_member_validates_and_normalizes_email_directly(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+):
+    new_user = auth_repo.create_user(
+        email="straße@example.com",
+        password_hash="hashed-password",
+        full_name="Direct User",
+    )
+    users_spy = MagicMock(wraps=auth_repo)
+    svc = ProjectService(project_repo, users_spy)
+
+    with pytest.raises(BadRequestError):
+        await svc.add_member(
+            SEED_PROJECT_ID,
+            AddProjectMemberRequest.model_construct(email="not-an-email"),
+        )
+    users_spy.get_by_email.assert_not_called()
+
+    added = await svc.add_member(
+        SEED_PROJECT_ID,
+        AddProjectMemberRequest.model_construct(email="  Straße@Example.COM  "),
+    )
+    assert added.user_id == new_user.id
+    users_spy.get_by_email.assert_called_once_with("strasse@example.com")

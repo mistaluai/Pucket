@@ -16,7 +16,19 @@ from schemas.projects import (
     ProjectRole,
     UpdateProjectRequest,
 )
-from services.errors import ConflictError, ForbiddenError, NotFoundError
+from services.errors import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
+
+from schemas.auth import _EMAIL_RE
+
+from services.validators import validate_non_blank_str
+
+_MAX_PROJECT_NAME_LENGTH = 100
+_MAX_PROJECT_DESCRIPTION_LENGTH = 500
 
 
 class ProjectService(ProjectServiceProtocol):
@@ -29,6 +41,37 @@ class ProjectService(ProjectServiceProtocol):
     ) -> None:
         self._project_repo = project_repo
         self._users = users
+
+    @staticmethod
+    def _validate_name(name: str) -> str:
+        cleaned = validate_non_blank_str(name, "Project name")
+        if len(cleaned) > _MAX_PROJECT_NAME_LENGTH:
+            raise BadRequestError(
+                f"Project name must be at most {_MAX_PROJECT_NAME_LENGTH} characters."
+            )
+        return cleaned
+
+    @staticmethod
+    def _validate_description(description: str | None) -> str | None:
+        if description is None:
+            return None
+        if not isinstance(description, str):
+            raise BadRequestError("Project description must be a string.")
+        if len(description) > _MAX_PROJECT_DESCRIPTION_LENGTH:
+            raise BadRequestError(
+                "Project description must be at most "
+                f"{_MAX_PROJECT_DESCRIPTION_LENGTH} characters."
+            )
+        return description
+
+    @staticmethod
+    def _validate_email(email: str) -> str:
+        if not isinstance(email, str):
+            raise BadRequestError("Invalid email address.")
+        normalized = email.strip().casefold()
+        if not _EMAIL_RE.fullmatch(normalized):
+            raise BadRequestError("Invalid email address.")
+        return normalized
 
     @staticmethod
     def _to_project_response(
@@ -47,10 +90,12 @@ class ProjectService(ProjectServiceProtocol):
     async def create_project(
         self, owner_id: UUID, request: CreateProjectRequest
     ) -> ProjectResponse:
+        name = self._validate_name(request.name)
+        description = self._validate_description(request.description)
         project = self._project_repo.create_project(
-            name=request.name,
+            name=name,
             owner_id=owner_id,
-            description=request.description,
+            description=description,
         )
         return self._to_project_response(project, ProjectRole.OWNER)
 
@@ -61,6 +106,7 @@ class ProjectService(ProjectServiceProtocol):
         )
 
     async def get_project(self, project_id: str, user_id: UUID) -> ProjectResponse:
+        project_id = validate_non_blank_str(project_id, "Project ID")
         project = self._project_repo.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
@@ -74,6 +120,10 @@ class ProjectService(ProjectServiceProtocol):
     async def update_project(
         self, project_id: str, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse:
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        name = self._validate_name(request.name) if request.name is not None else None
+        description = self._validate_description(request.description)
+
         project = self._project_repo.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
@@ -86,8 +136,8 @@ class ProjectService(ProjectServiceProtocol):
 
         updated = self._project_repo.update_project(
             project_id=project_id,
-            name=request.name,
-            description=request.description,
+            name=name,
+            description=description,
         )
         if updated is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
@@ -95,6 +145,7 @@ class ProjectService(ProjectServiceProtocol):
         return self._to_project_response(updated, member.role)
 
     async def delete_project(self, project_id: str) -> dict[str, str]:
+        project_id = validate_non_blank_str(project_id, "Project ID")
         if not self._project_repo.delete_project(project_id):
             raise NotFoundError(f"Project '{project_id}' not found.")
         return {"status": "deleted", "project_id": project_id}
@@ -102,6 +153,7 @@ class ProjectService(ProjectServiceProtocol):
     async def list_members(
         self, project_id: str
     ) -> ListResponse[ProjectMemberResponse]:
+        project_id = validate_non_blank_str(project_id, "Project ID")
         if self._project_repo.get_project(project_id) is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
 
@@ -123,12 +175,15 @@ class ProjectService(ProjectServiceProtocol):
     async def add_member(
         self, project_id: str, request: AddProjectMemberRequest
     ) -> ProjectMemberResponse:
+        project_id = validate_non_blank_str(project_id, "Project ID")
+        email = self._validate_email(request.email)
+
         if self._project_repo.get_project(project_id) is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
 
-        user = self._users.get_by_email(request.email)
+        user = self._users.get_by_email(email)
         if user is None:
-            raise NotFoundError(f"User with email '{request.email}' not found.")
+            raise NotFoundError(f"User with email '{email}' not found.")
 
         if self._project_repo.get_member(project_id, user.id) is not None:
             raise ConflictError("User is already a member of this project.")
@@ -147,6 +202,7 @@ class ProjectService(ProjectServiceProtocol):
     async def remove_member(
         self, project_id: str, target_user_id: UUID
     ) -> dict[str, str]:
+        project_id = validate_non_blank_str(project_id, "Project ID")
         project = self._project_repo.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
