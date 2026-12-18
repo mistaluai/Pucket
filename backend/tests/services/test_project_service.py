@@ -21,6 +21,7 @@ from schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
     ProjectRole,
+    UpdateProjectRequest,
 )
 from services.errors import ConflictError, ForbiddenError, NotFoundError
 from services.project_service import ProjectService
@@ -132,3 +133,53 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
         await svc.remove_member(SEED_PROJECT_ID, new_user.id)
 
     assert project_repo.get_member(SEED_PROJECT_ID, SEED_COLLAB_ID) is not None
+
+
+@pytest.mark.asyncio
+async def test_update_project_allows_owner(service: ProjectService):
+    updated = await service.update_project(
+        project_id=SEED_PROJECT_ID,
+        user_id=SEED_OWNER_ID,
+        request=UpdateProjectRequest(name="Pucket Renamed", description="New desc"),
+    )
+
+    assert updated.id == SEED_PROJECT_ID
+    assert updated.name == "Pucket Renamed"
+    assert updated.description == "New desc"
+    assert updated.role == ProjectRole.OWNER
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("actor_id", [uuid4(), SEED_COLLAB_ID])
+async def test_update_project_rejects_non_owner_without_mutating(
+    project_repo: MockProjectRepository,
+    service: ProjectService,
+    actor_id,
+):
+    before = project_repo.get_project(SEED_PROJECT_ID)
+    assert before is not None
+
+    with pytest.raises(ForbiddenError):
+        await service.update_project(
+            project_id=SEED_PROJECT_ID,
+            user_id=actor_id,
+            request=UpdateProjectRequest(name="Hijacked", description="Bad"),
+        )
+
+    after = project_repo.get_project(SEED_PROJECT_ID)
+    assert after is not None
+    assert after.name == before.name
+    assert after.description == before.description
+    assert after.updated_at == before.updated_at
+
+
+@pytest.mark.asyncio
+async def test_update_project_missing_project_raises_not_found(
+    service: ProjectService,
+):
+    with pytest.raises(NotFoundError):
+        await service.update_project(
+            project_id="missing-project",
+            user_id=SEED_OWNER_ID,
+            request=UpdateProjectRequest(name="Nope"),
+        )

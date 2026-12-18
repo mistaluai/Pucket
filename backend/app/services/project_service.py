@@ -74,6 +74,16 @@ class ProjectService(ProjectServiceProtocol):
     async def update_project(
         self, project_id: str, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse:
+        project = self._project_repo.get_project(project_id)
+        if project is None:
+            raise NotFoundError(f"Project '{project_id}' not found.")
+
+        member = self._project_repo.get_member(project_id, user_id)
+        if member is None:
+            raise ForbiddenError("You do not have access to this project.")
+        if member.role != ProjectRole.OWNER:
+            raise ForbiddenError("Only project owners can update this project.")
+
         updated = self._project_repo.update_project(
             project_id=project_id,
             name=request.name,
@@ -82,9 +92,7 @@ class ProjectService(ProjectServiceProtocol):
         if updated is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
 
-        member = self._project_repo.get_member(project_id, user_id)
-        role = member.role if member else ProjectRole.OWNER
-        return self._to_project_response(updated, role)
+        return self._to_project_response(updated, member.role)
 
     async def delete_project(self, project_id: str) -> dict[str, str]:
         if not self._project_repo.delete_project(project_id):
