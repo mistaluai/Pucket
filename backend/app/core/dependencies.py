@@ -32,7 +32,7 @@ from services.prompt_version_service import PromptVersionService
 from services.prompt_comparison import PromptComparisonService
 
 from interfaces.services.evaluation_service import EvaluationServiceProtocol
-from services.mock.evaluation_mock import EvaluationService
+from services.evaluation_service import EvaluationService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 

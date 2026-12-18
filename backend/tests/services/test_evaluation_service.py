@@ -20,7 +20,7 @@ from schemas.evaluations import (
     UpdateEvaluationSchemaRequest,
 )
 from services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
-from services.mock.evaluation_mock import EvaluationService
+from services.evaluation_service import EvaluationService
 
 
 @pytest.fixture()
@@ -278,8 +278,108 @@ async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
         await service.get_run(
             SEED_PROJECT_ID, UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         )
+
     with pytest.raises(NotFoundError):
         await service.get_run("other-project", SEED_RUN_IDS[0])
+
+
+@pytest.mark.asyncio
+async def test_direct_service_calls_validate_identifiers_and_pagination(
+    evaluation_service: EvaluationService,
+):
+    with pytest.raises(BadRequestError):
+        await evaluation_service.get_schema(SEED_PROJECT_ID, "not-a-uuid")
+
+    with pytest.raises(BadRequestError):
+        await evaluation_service.get_run(SEED_PROJECT_ID, "not-a-uuid")
+
+    with pytest.raises(BadRequestError):
+        await evaluation_service.list_schemas(SEED_PROJECT_ID, limit=0)
+
+    with pytest.raises(BadRequestError):
+        await evaluation_service.list_runs(SEED_PROJECT_ID, limit=101)
+
+    with pytest.raises(BadRequestError):
+        await evaluation_service.list_runs(SEED_PROJECT_ID, status="pending")
+
+
+@pytest.mark.asyncio
+async def test_run_schema_version_and_score_validation(
+    evaluation_service: EvaluationService,
+):
+    with pytest.raises(BadRequestError):
+        EvaluationService._validate_schema_version(0)
+
+    with pytest.raises(BadRequestError):
+        EvaluationService._validate_schema_version(True)
+
+    with pytest.raises(NotFoundError):
+        await evaluation_service.create_run(
+            SEED_PROJECT_ID,
+            CreateRunRequest(
+                prompt_version_id="version-welcome-001",
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=10,
+                evaluation_schema_id=SEED_EVALUATION_SCHEMA_ID,
+                evaluation_schema_version=99,
+            ),
+        )
+
+    with pytest.raises(BadRequestError):
+        await evaluation_service.create_run(
+            SEED_PROJECT_ID,
+            CreateRunRequest(
+                prompt_version_id="version-welcome-001",
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=10,
+                evaluation_schema_id=SEED_EVALUATION_SCHEMA_ID,
+                eval_scores={"": 0.5},
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_run_schema_filter_requires_schema_ownership(
+    evaluation_service: EvaluationService,
+):
+    foreign_schema = await evaluation_service.create_schema(
+        project_id="other-project",
+        request=CreateEvaluationSchemaRequest(name="foreign-filter", fields={}),
+    )
+
+    with pytest.raises(NotFoundError):
+        await evaluation_service.list_runs(
+            SEED_PROJECT_ID,
+            evaluation_schema_id=foreign_schema.id,
+        )
+
+
+@pytest.mark.asyncio
+async def test_schema_repository_failures_are_translated(
+    evaluation_service: EvaluationService,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def fail_archive(*args, **kwargs):
+        raise ValueError("archive state conflict")
+
+    def fail_restore(*args, **kwargs):
+        raise KeyError("schema disappeared")
+
+    monkeypatch.setattr(evaluation_service._repository, "update_schema", fail_archive)
+    with pytest.raises(ConflictError, match="archive state conflict"):
+        await evaluation_service.archive_schema(
+            SEED_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID
+        )
+
+    monkeypatch.setattr(evaluation_service._repository, "restore_schema", fail_restore)
+    with pytest.raises(NotFoundError, match="not found"):
+        await evaluation_service.restore_schema(
+            SEED_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID
+        )
 
 
 @pytest.mark.asyncio
