@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from uuid import uuid4
 from repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 @dataclass
@@ -36,6 +37,10 @@ class PromptVersionRecord:
     change_summary: Optional[str] = None
     created_by: Optional[str] = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class DuplicatePromptError(DuplicateEntityError):
+    """Raised when a prompt with the same name already exists in a project."""
 
 
 class MockPromptRepository:
@@ -204,7 +209,7 @@ class MockPromptRepository:
         """Create and store a new prompt record scoped to a project."""
         key = (project_id, name)
         if key in self._prompt_index:
-            raise ValueError(
+            raise DuplicatePromptError(
                 f"Prompt '{name}' already exists in project '{project_id}'."
             )
 

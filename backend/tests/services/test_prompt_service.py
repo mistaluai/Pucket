@@ -1,12 +1,16 @@
 import pytest
 
-from repositories.mock.prompt_mock_repository import MockPromptRepository
+from repositories.mock.prompt_mock_repository import (
+    DuplicatePromptError,
+    MockPromptRepository,
+)
 from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_service import PromptService
 
 from typing import Any
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 @pytest.fixture()
@@ -276,3 +280,44 @@ async def test_create_prompt_with_v1_uses_single_clock_snapshot():
     assert created.created_at == start
     assert created.updated_at == start
     assert created.versions[0].created_at == start
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "repo_error",
+    [
+        DuplicateEntityError("race-prompt"),
+        DuplicatePromptError("race-prompt"),
+    ],
+)
+async def test_create_prompt_maps_duplicate_repository_error_to_conflict(
+    repo_error: Exception,
+):
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.get_prompt.return_value = None
+    repo.create_prompt.side_effect = repo_error
+    svc = PromptService(repo)
+
+    with pytest.raises(ConflictError, match="already exists"):
+        await svc.create_prompt_with_v1(
+            project_id="project-a",
+            name="race-prompt",
+            template="Hello",
+            created_by="user-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_does_not_mask_generic_value_error_as_conflict():
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.get_prompt.return_value = None
+    repo.create_prompt.side_effect = ValueError("unexpected repo bug")
+    svc = PromptService(repo)
+
+    with pytest.raises(ValueError, match="unexpected repo bug"):
+        await svc.create_prompt_with_v1(
+            project_id="project-a",
+            name="bug-prompt",
+            template="Hello",
+            created_by="user-1",
+        )

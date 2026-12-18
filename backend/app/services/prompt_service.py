@@ -21,6 +21,7 @@ from services.validators import (
     validate_pagination,
     validate_slug,
 )
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 class PromptService(PromptServiceProtocol):
@@ -125,7 +126,7 @@ class PromptService(PromptServiceProtocol):
                 name=name,
                 created_at=now,
             )
-        except ValueError as exc:
+        except DuplicateEntityError as exc:
             raise ConflictError(
                 f"Prompt '{name}' already exists in project '{project_id}'."
             ) from exc
