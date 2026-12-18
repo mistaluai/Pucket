@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Optional, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -81,3 +81,13 @@ class ProjectMemberResponse(BaseModel):
     full_name: Optional[str] = None
     role: ProjectRole
     joined_at: datetime
+
+
+class DeleteProjectResponse(BaseModel):
+    status: Literal["deleted"] = "deleted"
+    project_id: str
+
+
+class RemoveProjectMemberResponse(BaseModel):
+    status: Literal["removed"] = "removed"
+    user_id: UUID

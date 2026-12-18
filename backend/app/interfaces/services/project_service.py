@@ -8,6 +8,8 @@ from schemas.projects import (
     ProjectMemberResponse,
     ProjectResponse,
     UpdateProjectRequest,
+    DeleteProjectResponse,
+    RemoveProjectMemberResponse,
 )
 
 
@@ -26,7 +28,7 @@ class ProjectServiceProtocol(Protocol):
         self, project_id: str, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse: ...
 
-    async def delete_project(self, project_id: str) -> dict[str, str]: ...
+    async def delete_project(self, project_id: str) -> DeleteProjectResponse: ...
 
     async def list_members(
         self, project_id: str
@@ -38,4 +40,4 @@ class ProjectServiceProtocol(Protocol):
 
     async def remove_member(
         self, project_id: str, target_user_id: UUID
-    ) -> dict[str, str]: ...
+    ) -> RemoveProjectMemberResponse: ...

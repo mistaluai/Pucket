@@ -21,7 +21,9 @@ from repositories.mock.project_mock_repository import (
 from schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
+    DeleteProjectResponse,
     ProjectRole,
+    RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
 from services.errors import (
@@ -80,8 +82,7 @@ async def test_create_list_get_and_delete_project(service: ProjectService):
     assert fetched.role == ProjectRole.OWNER
 
     deleted = await service.delete_project(created.id)
-    assert deleted == {"status": "deleted", "project_id": created.id}
-
+    assert deleted == DeleteProjectResponse(status="deleted", project_id=created.id)
     with pytest.raises(NotFoundError):
         await service.get_project(created.id, SEED_OWNER_ID)
 
@@ -134,7 +135,7 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
         await svc.remove_member(SEED_PROJECT_ID, SEED_OWNER_ID)
 
     removed = await svc.remove_member(SEED_PROJECT_ID, new_user.id)
-    assert removed == {"status": "removed", "user_id": str(new_user.id)}
+    assert removed == RemoveProjectMemberResponse(status="removed", user_id=new_user.id)
 
     with pytest.raises(NotFoundError):
         await svc.remove_member(SEED_PROJECT_ID, new_user.id)

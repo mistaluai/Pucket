@@ -16,6 +16,8 @@ from schemas.projects import (
     ProjectResponse,
     ProjectRole,
     UpdateProjectRequest,
+    DeleteProjectResponse,
+    RemoveProjectMemberResponse,
 )
 from services.errors import (
     BadRequestError,
@@ -150,11 +152,11 @@ class ProjectService(ProjectServiceProtocol):
 
         return self._to_project_response(updated, member.role)
 
-    async def delete_project(self, project_id: str) -> dict[str, str]:
+    async def delete_project(self, project_id: str) -> DeleteProjectResponse:
         project_id = validate_non_blank_str(project_id, "Project ID")
         if not self._project_repo.delete_project(project_id):
             raise NotFoundError(f"Project '{project_id}' not found.")
-        return {"status": "deleted", "project_id": project_id}
+        return DeleteProjectResponse(project_id=project_id)
 
     async def list_members(
         self, project_id: str
@@ -213,7 +215,7 @@ class ProjectService(ProjectServiceProtocol):
 
     async def remove_member(
         self, project_id: str, target_user_id: UUID
-    ) -> dict[str, str]:
+    ) -> RemoveProjectMemberResponse:
         project_id = validate_non_blank_str(project_id, "Project ID")
         project = self._project_repo.get_project(project_id)
         if project is None:
@@ -225,4 +227,4 @@ class ProjectService(ProjectServiceProtocol):
         if not self._project_repo.remove_member(project_id, target_user_id):
             raise NotFoundError("Member not found in this project.")
 
-        return {"status": "removed", "user_id": str(target_user_id)}
+        return RemoveProjectMemberResponse(user_id=target_user_id)
