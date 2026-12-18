@@ -6,6 +6,7 @@ from schemas.prompt_version import CreatePromptVersionRequest
 from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_version_service import PromptVersionService
 from typing import Any
+from unittest.mock import MagicMock
 
 
 @pytest.fixture()
@@ -201,3 +202,28 @@ async def test_create_version_rejects_blank_template_and_preserves_whitespace(
         created_by="user-1",
     )
     assert created.template == "  Hello {{user_name}}  "
+
+
+@pytest.mark.asyncio
+async def test_get_version_by_label_checks_prompt_only_once():
+    repo = MagicMock(wraps=MockPromptRepository())
+    svc = PromptVersionService(repo)
+
+    response = await svc.get_version_by_label(
+        SEED_PROJECT_ID,
+        "welcome-email",
+        "production",
+    )
+
+    assert response.version_number == 1
+    assert response.prompt_name == "welcome-email"
+    repo.get_prompt.assert_called_once_with(SEED_PROJECT_ID, "welcome-email")
+    repo.get_labels_for_prompt.assert_called_once_with(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+    )
+    repo.get_prompt_version.assert_called_once_with(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        version_number=1,
+    )

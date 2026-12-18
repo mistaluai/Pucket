@@ -2,6 +2,7 @@ from typing import Any
 from interfaces.services.prompt_version_service import PromptVersionServiceProtocol
 from repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
+    PromptRecord,
     PromptVersionRecord,
 )
 from schemas.common import PaginatedResponse, build_pagination
@@ -49,13 +50,31 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
         return template, config, change_summary
 
-    def _require_prompt(self, project_id: str, prompt_name: str) -> Any:
+    def _require_prompt(self, project_id: str, prompt_name: str) -> PromptRecord:
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
             )
         return prompt
+
+    def _get_version_record(
+        self,
+        project_id: str,
+        prompt_name: str,
+        version_number: int,
+    ) -> PromptVersionRecord:
+        version = self._repository.get_prompt_version(
+            project_id=project_id,
+            prompt_name=prompt_name,
+            version_number=version_number,
+        )
+        if version is None:
+            raise NotFoundError(
+                f"Prompt version {version_number} not found for prompt '{prompt_name}' "
+                f"in project '{project_id}'."
+            )
+        return version
 
     @staticmethod
     def _to_version_response(version: PromptVersionRecord) -> PromptVersionResponse:
@@ -126,17 +145,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
         version_number = validate_positive_int(version_number, "Version number")
         self._require_prompt(project_id, prompt_name)
 
-        version = self._repository.get_prompt_version(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            version_number=version_number,
-        )
-        if version is None:
-            raise NotFoundError(
-                f"Prompt version {version_number} not found for prompt '{prompt_name}' "
-                f"in project '{project_id}'."
-            )
-
+        version = self._get_version_record(project_id, prompt_name, version_number)
         return self._to_version_response(version)
 
     async def list_versions(
@@ -187,8 +196,5 @@ class PromptVersionService(PromptVersionServiceProtocol):
                 f"in project '{project_id}'."
             )
 
-        return await self.get_version(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            version_number=version_number,
-        )
+        version = self._get_version_record(project_id, prompt_name, version_number)
+        return self._to_version_response(version)
