@@ -5,6 +5,7 @@ from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_service import PromptService
 
 from typing import Any
+from unittest.mock import MagicMock
 
 
 @pytest.fixture()
@@ -172,3 +173,42 @@ async def test_template_rejects_whitespace_only_and_preserves_surrounding_spaces
         created_by="user-1",
     )
     assert created.versions[0].template == "  Hello {{name}}  "
+
+
+@pytest.mark.asyncio
+async def test_archive_prompt_checks_active_labels_in_single_repo_call():
+    repo = MagicMock(wraps=MockPromptRepository())
+    svc = PromptService(repo)
+
+    await svc.create_prompt_with_v1(
+        project_id="project-a",
+        name="labeled-prompt",
+        template="Hello",
+        created_by="user-1",
+        labels=["production"],
+    )
+    repo.reset_mock()
+
+    with pytest.raises(ConflictError, match="production"):
+        await svc.archive_prompt("project-a", "labeled-prompt")
+
+    repo.has_active_labels.assert_not_called()
+    repo.get_labels_for_prompt.assert_called_once_with("project-a", "labeled-prompt")
+    repo.archive_prompt.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_does_not_requery_labels_after_upsert():
+    repo = MagicMock(wraps=MockPromptRepository())
+    svc = PromptService(repo)
+
+    response = await svc.create_prompt_with_v1(
+        project_id="project-a",
+        name="no-requery",
+        template="Hello",
+        created_by="user-1",
+        labels=["staging", "production"],
+    )
+
+    assert response.labels == {"production": 1, "staging": 1}
+    repo.get_labels_for_prompt.assert_not_called()

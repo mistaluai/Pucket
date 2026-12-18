@@ -133,16 +133,17 @@ class PromptService(PromptServiceProtocol):
             created_by=created_by,
             created_at=now,
         )
-
         for label in label_values:
             self._repository.upsert_label(
                 project_id, name, label, version.version_number
             )
 
+        assigned_labels = {label: version.version_number for label in label_values}
+
         return self._to_prompt_response(
             prompt,
             version,
-            self._repository.get_labels_for_prompt(project_id, name),
+            assigned_labels,
         )
 
     async def list_prompts(
@@ -191,10 +192,10 @@ class PromptService(PromptServiceProtocol):
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
             )
 
-        if self._repository.has_active_labels(project_id, prompt_name):
-            active_labels = list(
-                self._repository.get_labels_for_prompt(project_id, prompt_name).keys()
-            )
+        active_labels = list(
+            self._repository.get_labels_for_prompt(project_id, prompt_name).keys()
+        )
+        if active_labels:
             raise ConflictError(
                 f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
             )
