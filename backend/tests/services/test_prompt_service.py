@@ -6,6 +6,7 @@ from services.prompt_service import PromptService
 
 from typing import Any
 from unittest.mock import MagicMock
+from datetime import datetime, timezone
 
 
 @pytest.fixture()
@@ -212,3 +213,66 @@ async def test_create_prompt_does_not_requery_labels_after_upsert():
 
     assert response.labels == {"production": 1, "staging": 1}
     repo.get_labels_for_prompt.assert_not_called()
+
+
+class FakeClock:
+    def __init__(self, current: datetime) -> None:
+        self.current = current
+
+    def now(self) -> datetime:
+        return self.current
+
+
+@pytest.mark.asyncio
+async def test_prompt_service_uses_injected_clock_for_create_and_archive():
+    created_time = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    archived_time = datetime(2026, 12, 18, 11, 30, tzinfo=timezone.utc)
+    clock = FakeClock(created_time)
+    svc = PromptService(MockPromptRepository(), clock=clock)
+
+    created = await svc.create_prompt_with_v1(
+        project_id="project-a",
+        name="clocked-prompt",
+        template="Hello",
+        created_by="user-1",
+    )
+
+    assert created.created_at == created_time
+    assert created.updated_at == created_time
+    assert created.versions[0].created_at == created_time
+
+    clock.current = archived_time
+    archived = await svc.archive_prompt("project-a", "clocked-prompt")
+
+    assert archived.archived_at == archived_time
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_with_v1_uses_single_clock_snapshot():
+    from datetime import timedelta
+
+    class AdvancingClock:
+        def __init__(self, start: datetime) -> None:
+            self.current = start
+            self.calls = 0
+
+        def now(self) -> datetime:
+            value = self.current + timedelta(microseconds=self.calls)
+            self.calls += 1
+            return value
+
+    start = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
+    clock = AdvancingClock(start)
+    svc = PromptService(MockPromptRepository(), clock=clock)
+
+    created = await svc.create_prompt_with_v1(
+        project_id="project-a",
+        name="single-clock-call",
+        template="Hello",
+        created_by="user-1",
+    )
+
+    assert clock.calls == 1
+    assert created.created_at == start
+    assert created.updated_at == start
+    assert created.versions[0].created_at == start

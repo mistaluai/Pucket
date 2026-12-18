@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from interfaces.security.auth_security import ClockProtocol
+from security.clock import SystemClock
 from typing import Any, Dict, List
 
 from interfaces.services.prompt_service import PromptServiceProtocol
@@ -26,12 +27,13 @@ class PromptService(PromptServiceProtocol):
     those rules do not depend on FastAPI callers.
     """
 
-    def __init__(self, repository: MockPromptRepository) -> None:
+    def __init__(
+        self,
+        repository: MockPromptRepository,
+        clock: ClockProtocol | None = None,
+    ) -> None:
         self._repository = repository
-
-    @staticmethod
-    def _now() -> datetime:
-        return datetime.now(timezone.utc)
+        self._clock: ClockProtocol = clock or SystemClock()
 
     @staticmethod
     def _validate_label_values(labels: List[str] | None) -> List[str]:
@@ -112,7 +114,7 @@ class PromptService(PromptServiceProtocol):
                 f"Prompt '{name}' already exists in project '{project_id}'."
             )
 
-        now = self._now()
+        now = self._clock.now()
         try:
             prompt = self._repository.create_prompt(
                 project_id=project_id,
@@ -203,7 +205,7 @@ class PromptService(PromptServiceProtocol):
         archived_prompt = self._repository.archive_prompt(
             project_id=project_id,
             prompt_name=prompt_name,
-            archived_at=self._now(),
+            archived_at=self._clock.now(),
         )
         if archived_prompt is None:
             raise NotFoundError(
