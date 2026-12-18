@@ -1,10 +1,12 @@
 import re
 
+from schemas.auth import EMAIL_PATTERN
 from schemas.prompts import RESERVED_LABEL_NAMES, SLUG_PATTERN
 from services.errors import BadRequestError
 
 SLUG_MAX_LENGTH = 100
 _SLUG_RE = re.compile(SLUG_PATTERN)
+_EMAIL_RE = re.compile(EMAIL_PATTERN)
 
 
 def validate_slug(
@@ -74,3 +76,16 @@ def validate_positive_int(value: int, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise BadRequestError(f"{field_name} must be a positive integer.")
     return value
+
+
+def normalize_email(value: str) -> str:
+    return value.strip().casefold()
+
+
+def validate_email(value: str) -> str:
+    if not isinstance(value, str):
+        raise BadRequestError("Invalid email address")
+    normalized = normalize_email(value)
+    if not _EMAIL_RE.fullmatch(normalized):
+        raise BadRequestError("Invalid email address")
+    return normalized

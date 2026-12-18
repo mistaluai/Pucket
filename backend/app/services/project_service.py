@@ -22,10 +22,7 @@ from services.errors import (
     ForbiddenError,
     NotFoundError,
 )
-
-from schemas.auth import _EMAIL_RE
-
-from services.validators import validate_non_blank_str
+from services.validators import validate_email, validate_non_blank_str
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500
@@ -63,15 +60,6 @@ class ProjectService(ProjectServiceProtocol):
                 f"{_MAX_PROJECT_DESCRIPTION_LENGTH} characters."
             )
         return description
-
-    @staticmethod
-    def _validate_email(email: str) -> str:
-        if not isinstance(email, str):
-            raise BadRequestError("Invalid email address.")
-        normalized = email.strip().casefold()
-        if not _EMAIL_RE.fullmatch(normalized):
-            raise BadRequestError("Invalid email address.")
-        return normalized
 
     @staticmethod
     def _to_project_response(
@@ -176,7 +164,7 @@ class ProjectService(ProjectServiceProtocol):
         self, project_id: str, request: AddProjectMemberRequest
     ) -> ProjectMemberResponse:
         project_id = validate_non_blank_str(project_id, "Project ID")
-        email = self._validate_email(request.email)
+        email = validate_email(request.email)
 
         if self._project_repo.get_project(project_id) is None:
             raise NotFoundError(f"Project '{project_id}' not found.")

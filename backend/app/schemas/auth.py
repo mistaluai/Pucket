@@ -4,14 +4,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+_EMAIL_RE = re.compile(EMAIL_PATTERN)
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 
 
-def _validate_email(value: str) -> str:
+def validate_email_address(value: str) -> str:
     cleaned = value.strip().casefold()
-    if not _EMAIL_RE.match(cleaned):
+    if not _EMAIL_RE.fullmatch(cleaned):
         raise ValueError("Invalid email address")
     return cleaned
 
@@ -26,7 +27,7 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
-        return _validate_email(value)
+        return validate_email_address(value)
 
     @field_validator("full_name")
     @classmethod
@@ -44,7 +45,7 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
-        return _validate_email(value)
+        return validate_email_address(value)
 
 
 class UserResponse(BaseModel):

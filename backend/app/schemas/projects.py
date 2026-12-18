@@ -4,7 +4,7 @@ from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
-from schemas.auth import _validate_email
+from schemas.auth import validate_email_address
 
 
 class ProjectRole(str, Enum):
@@ -64,7 +64,7 @@ class AddProjectMemberRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
-        return _validate_email(value)
+        return validate_email_address(value)
 
 
 class ProjectMemberResponse(BaseModel):

@@ -20,9 +20,9 @@ from schemas.auth import (
     TokenResponse,
     UserRecord,
     UserResponse,
-    _EMAIL_RE,
 )
 from services.errors import BadRequestError, ConflictError, UnauthorizedError
+from services.validators import normalize_email, validate_email
 
 
 class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
@@ -45,19 +45,6 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         self._clock = clock
         self._access_token_ttl = access_token_ttl
         self._dummy_password_hash = dummy_password_hash
-
-    @staticmethod
-    def _normalize_email(email: str) -> str:
-        return email.strip().casefold()
-
-    @classmethod
-    def _validate_email(cls, email: str) -> str:
-        if not isinstance(email, str):
-            raise BadRequestError("Invalid email address")
-        normalized = cls._normalize_email(email)
-        if not _EMAIL_RE.fullmatch(normalized):
-            raise BadRequestError("Invalid email address")
-        return normalized
 
     @staticmethod
     def _validate_password(password: str) -> str:
@@ -114,7 +101,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
     async def register(
         self, email: str, password: str, full_name: str | None
     ) -> UserResponse:
-        normalized_email = self._validate_email(email)
+        normalized_email = validate_email(email)
         validated_password = self._validate_password(password)
         normalized_full_name = self._normalize_full_name(full_name)
         if self._users.get_by_email(normalized_email) is not None:
@@ -134,7 +121,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
 
     async def login(self, email: str, password: str) -> TokenResponse:
         validated_password = self._validate_login_password(password)
-        user = self._users.get_by_email(self._normalize_email(email))
+        user = self._users.get_by_email(normalize_email(email))
         password_hash = (
             user.password_hash
             if user is not None
