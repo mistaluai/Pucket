@@ -23,6 +23,7 @@ from services.errors import (
     NotFoundError,
 )
 from services.validators import validate_email, validate_non_blank_str
+from interfaces.repositories.errors import DuplicateEntityError
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500
@@ -172,13 +173,19 @@ class ProjectService(ProjectServiceProtocol):
         user = self._users.get_by_email(email)
         if user is None:
             raise NotFoundError(f"User with email '{email}' not found.")
+        if not user.is_active:
+            raise ConflictError("Cannot add an inactive user to a project.")
 
         if self._project_repo.get_member(project_id, user.id) is not None:
             raise ConflictError("User is already a member of this project.")
 
-        member = self._project_repo.add_member(
-            project_id, user.id, ProjectRole.COLLABORATOR
-        )
+        try:
+            member = self._project_repo.add_member(
+                project_id, user.id, ProjectRole.COLLABORATOR
+            )
+        except DuplicateEntityError as exc:
+            raise ConflictError("User is already a member of this project.") from exc
+
         return ProjectMemberResponse(
             user_id=user.id,
             email=user.email,

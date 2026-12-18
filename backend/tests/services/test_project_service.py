@@ -14,6 +14,7 @@ from repositories.mock.auth_mock_repository import (
     SEED_OWNER_ID,
 )
 from repositories.mock.project_mock_repository import (
+    DuplicateMemberError,
     MockProjectRepository,
     SEED_PROJECT_ID,
 )
@@ -30,6 +31,7 @@ from services.errors import (
     NotFoundError,
 )
 from services.project_service import ProjectService
+from interfaces.repositories.errors import DuplicateEntityError
 
 
 @pytest.fixture()
@@ -290,3 +292,77 @@ async def test_add_member_validates_and_normalizes_email_directly(
     )
     assert added.user_id == new_user.id
     users_spy.get_by_email.assert_called_once_with("strasse@example.com")
+
+
+@pytest.mark.asyncio
+async def test_add_member_rejects_inactive_user_without_mutating(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+):
+    inactive_user = auth_repo.create_user(
+        email="inactive@example.com",
+        password_hash="hashed-password",
+        full_name="Inactive User",
+    ).model_copy(update={"is_active": False})
+    users_spy = MagicMock(wraps=auth_repo)
+    users_spy.get_by_email.return_value = inactive_user
+    repo_spy = MagicMock(wraps=project_repo)
+    svc = ProjectService(repo_spy, users_spy)
+
+    with pytest.raises(ConflictError, match="inactive"):
+        await svc.add_member(
+            SEED_PROJECT_ID,
+            AddProjectMemberRequest(email="inactive@example.com"),
+        )
+
+    repo_spy.add_member.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "repo_error",
+    [
+        DuplicateEntityError("already member"),
+        DuplicateMemberError("already member"),
+    ],
+)
+async def test_add_member_maps_duplicate_repository_error_to_conflict(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+    repo_error: Exception,
+):
+    auth_repo.create_user(
+        email="race-member@example.com",
+        password_hash="hashed-password",
+    )
+    repo_spy = MagicMock(wraps=project_repo)
+    repo_spy.get_member.return_value = None
+    repo_spy.add_member.side_effect = repo_error
+    svc = ProjectService(repo_spy, auth_repo)
+
+    with pytest.raises(ConflictError, match="already a member"):
+        await svc.add_member(
+            SEED_PROJECT_ID,
+            AddProjectMemberRequest(email="race-member@example.com"),
+        )
+
+
+@pytest.mark.asyncio
+async def test_add_member_does_not_mask_generic_value_error_as_conflict(
+    project_repo: MockProjectRepository,
+    auth_repo: MockAuthRepository,
+):
+    auth_repo.create_user(
+        email="bug-member@example.com",
+        password_hash="hashed-password",
+    )
+    repo_spy = MagicMock(wraps=project_repo)
+    repo_spy.get_member.return_value = None
+    repo_spy.add_member.side_effect = ValueError("unexpected repo bug")
+    svc = ProjectService(repo_spy, auth_repo)
+
+    with pytest.raises(ValueError, match="unexpected repo bug"):
+        await svc.add_member(
+            SEED_PROJECT_ID,
+            AddProjectMemberRequest(email="bug-member@example.com"),
+        )

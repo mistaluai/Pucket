@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
 from schemas.projects import ProjectRole
+from interfaces.repositories.errors import DuplicateEntityError
 
 SEED_PROJECT_ID = "project-123"
 
@@ -29,6 +30,10 @@ class ProjectMemberRecord:
     user_id: UUID
     role: ProjectRole
     joined_at: datetime
+
+
+class DuplicateMemberError(DuplicateEntityError):
+    """Raised when a user is already a member of the project."""
 
 
 class MockProjectRepository:
@@ -178,7 +183,7 @@ class MockProjectRepository:
         """Add a user as a member of a project."""
         key = (project_id, user_id)
         if key in self._members:
-            raise ValueError("User is already a member of this project.")
+            raise DuplicateMemberError("User is already a member of this project.")
 
         member = ProjectMemberRecord(
             project_id=project_id,
