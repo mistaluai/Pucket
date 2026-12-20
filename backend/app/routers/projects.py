@@ -8,8 +8,6 @@ from app.core.dependencies import (
     require_project_role,
 )
 from app.interfaces.services.project_service import ProjectServiceProtocol
-from app.repositories.mock.auth_mock_repository import UserRecord
-from app.repositories.mock.project_mock_repository import ProjectMemberRecord
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
@@ -21,6 +19,8 @@ from app.schemas.projects import (
     RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
+from app.models.auth import UserRecord
+from app.models.project import ProjectMemberRecord
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 

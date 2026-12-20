@@ -18,7 +18,7 @@ from app.schemas.prompt_version import (
     PromptVersionResponse,
     PromptVersionSummary,
 )
-from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.models.project import ProjectMemberRecord
 from app.schemas.projects import ProjectRole
 from app.routers.params import (
     LabelPath,

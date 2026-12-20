@@ -1,10 +1,6 @@
 from typing import Any
 from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
-from app.repositories.mock.prompt_mock_repository import (
-    MockPromptRepository,
-    PromptRecord,
-    PromptVersionRecord,
-)
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.schemas.common import PaginatedResponse, build_pagination
 from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
@@ -26,6 +22,7 @@ from app.services.validators import (
 from app.interfaces.security.auth_security import ClockProtocol
 from app.security.clock import SystemClock
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.prompt import PromptRecord, PromptVersionRecord
 
 
 class PromptVersionService(PromptVersionServiceProtocol):

@@ -9,11 +9,7 @@ from typing import Any, Dict, Literal, Tuple
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from app.repositories.mock.prompt_mock_repository import (
-    MockPromptRepository,
-    PromptRecord,
-    PromptVersionRecord,
-)
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.schemas.prompt_comparison import (
     ComparedVersionInfo,
     ConfigDiff,
@@ -24,6 +20,7 @@ from app.schemas.prompt_comparison import (
 )
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.validators import validate_non_blank_str, validate_slug
+from app.models.prompt import PromptRecord, PromptVersionRecord
 
 ResolvedBy = Literal["version", "label", "latest"]
 _LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")

@@ -1,8 +1,5 @@
 from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from app.repositories.mock.prompt_mock_repository import (
-    MockPromptRepository,
-    PromptRecord,
-)
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
@@ -15,6 +12,7 @@ from app.services.validators import (
     validate_slug,
     validate_positive_int,
 )
+from app.models.prompt import PromptRecord
 
 
 class PromptLabelService(PromptLabelServiceProtocol):

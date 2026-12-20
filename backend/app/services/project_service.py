@@ -3,11 +3,7 @@ from uuid import UUID
 
 from app.interfaces.repositories.auth_repository import UserRepositoryProtocol
 from app.interfaces.services.project_service import ProjectServiceProtocol
-from app.repositories.mock.project_mock_repository import (
-    MockProjectRepository,
-    ProjectRecord,
-    UNSET,
-)
+from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
@@ -27,6 +23,8 @@ from app.services.errors import (
 )
 from app.services.validators import validate_email, validate_non_blank_str
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.project import ProjectRecord
+from app.models.sentinel import UNSET
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500

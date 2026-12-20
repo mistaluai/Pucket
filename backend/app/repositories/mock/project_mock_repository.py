@@ -1,43 +1,16 @@
-from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from uuid import UUID, uuid4
 
 from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
-from app.schemas.projects import ProjectRole
 from app.interfaces.repositories.errors import DuplicateEntityError
 from enum import Enum
 
+from dataclasses import replace
+from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
+from app.models.sentinel import UNSET, UnsetType
+
 SEED_PROJECT_ID = "project-123"
-
-
-class _Unset(Enum):
-    TOKEN = "UNSET"
-
-
-UNSET: Literal[_Unset.TOKEN] = _Unset.TOKEN
-
-
-@dataclass
-class ProjectRecord:
-    """In-memory representation of a Pucket project."""
-
-    id: str
-    name: str
-    description: Optional[str]
-    owner_id: UUID
-    created_at: datetime
-    updated_at: datetime
-
-
-@dataclass
-class ProjectMemberRecord:
-    """In-memory representation of a user's membership and role in a project."""
-
-    project_id: str
-    user_id: UUID
-    role: ProjectRole
-    joined_at: datetime
 
 
 class DuplicateMemberError(DuplicateEntityError):
@@ -153,22 +126,30 @@ class MockProjectRepository:
         self,
         project_id: str,
         name: Optional[str] = None,
-        description: Optional[str] | Literal[_Unset.TOKEN] = UNSET,
+        description: Optional[str] | UnsetType = UNSET,
     ) -> Optional[ProjectRecord]:
         """Update mutable fields of an existing project."""
         record = self._projects.get(project_id)
         if record is None:
             return None
 
+        new_name = record.name
+        new_description = record.description
         changed = False
         if name is not None and name != record.name:
-            record.name = name
+            new_name = name
             changed = True
-        if not isinstance(description, _Unset) and description != record.description:
-            record.description = description
+        if not isinstance(description, UnsetType) and description != record.description:
+            new_description = description
             changed = True
         if changed:
-            record.updated_at = self._now()
+            record = replace(
+                record,
+                name=new_name,
+                description=new_description,
+                updated_at=self._now(),
+            )
+            self._projects[project_id] = record
         return self._copy_project(record)
 
     def delete_project(self, project_id: str) -> bool:

@@ -6,10 +6,8 @@ from pydantic import ValidationError
 
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
 from app.repositories.mock.evaluation_mock_repository import (
-    EvaluationSchemaRecord,
     MockEvaluationRepository,
     PayloadExpiredError,
-    RunRecord,
 )
 from app.schemas.common import CursorPaginatedResponse
 from app.schemas.evaluations import (
@@ -26,6 +24,7 @@ from app.schemas.evaluations import (
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from app.services.validators import validate_non_blank_str
 from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
+from app.models.evaluation import EvaluationSchemaRecord, RunRecord
 
 
 class EvaluationService(EvaluationServiceProtocol):

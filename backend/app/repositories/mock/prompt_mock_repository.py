@@ -1,5 +1,5 @@
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -7,36 +7,7 @@ from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from uuid import uuid4
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from app.interfaces.repositories.errors import DuplicateEntityError
-
-
-@dataclass
-class PromptRecord:
-    """In-memory representation of a prompt belonging to a project."""
-
-    id: str
-    project_id: str
-    name: str
-    archived: bool
-    latest_version: int
-    created_at: datetime
-    updated_at: datetime
-    archived_at: Optional[datetime] = None
-
-
-@dataclass(frozen=True)
-class PromptVersionRecord:
-    """Immutable snapshot of a single prompt version."""
-
-    id: str
-    prompt_id: str
-    project_id: str
-    prompt_name: str
-    version_number: int
-    template: str
-    config: Dict[str, Any] = field(default_factory=dict)
-    change_summary: Optional[str] = None
-    created_by: Optional[str] = None
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+from app.models.prompt import PromptRecord, PromptVersionRecord
 
 
 class DuplicatePromptError(DuplicateEntityError):
@@ -179,7 +150,9 @@ class MockPromptRepository:
         )
         # Preserve archived_at timestamp as updated_at after seeding its v1 snapshot
         archived_prompt_id = self._prompt_index[(project_id, "old-archived-prompt")]
-        self._prompts[archived_prompt_id].updated_at = archived_at
+        self._prompts[archived_prompt_id] = replace(
+            self._prompts[archived_prompt_id], updated_at=archived_at
+        )
 
         self.create_prompt(
             project_id=project_id,
@@ -270,9 +243,13 @@ class MockPromptRepository:
         record = self._prompts[prompt_id]
         if not record.archived:
             timestamp = archived_at or self._now()
-            record.archived = True
-            record.archived_at = record.archived_at or timestamp
-            record.updated_at = timestamp
+            record = replace(
+                record,
+                archived=True,
+                archived_at=record.archived_at or timestamp,
+                updated_at=timestamp,
+            )
+            self._prompts[prompt_id] = record
         return self._copy_prompt(record)
 
     def create_prompt_version(
@@ -311,8 +288,11 @@ class MockPromptRepository:
             created_at=timestamp,
         )
         versions.append(new_version)
-        prompt.latest_version = next_version
-        prompt.updated_at = timestamp
+        self._prompts[prompt_id] = replace(
+            prompt,
+            latest_version=next_version,
+            updated_at=timestamp,
+        )
         return self._copy_version(new_version)
 
     def get_prompt_version(

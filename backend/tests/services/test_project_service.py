@@ -34,6 +34,7 @@ from app.services.errors import (
 )
 from app.services.project_service import ProjectService
 from app.interfaces.repositories.errors import DuplicateEntityError
+from dataclasses import replace
 
 
 @pytest.fixture()
@@ -298,11 +299,14 @@ async def test_add_member_rejects_inactive_user_without_mutating(
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ):
-    inactive_user = auth_repo.create_user(
-        email="inactive@example.com",
-        password_hash="hashed-password",
-        full_name="Inactive User",
-    ).model_copy(update={"is_active": False})
+    inactive_user = replace(
+        auth_repo.create_user(
+            email="inactive@example.com",
+            password_hash="hashed-password",
+            full_name="Inactive User",
+        ),
+        is_active=False,
+    )
     users_spy = MagicMock(wraps=auth_repo)
     users_spy.get_by_email.return_value = inactive_user
     repo_spy = MagicMock(wraps=project_repo)

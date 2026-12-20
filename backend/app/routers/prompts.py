@@ -11,9 +11,9 @@ from app.schemas.prompts import (
     PromptResponse,
     PromptSummaryResponse,
 )
-from app.repositories.mock.project_mock_repository import ProjectMemberRecord
 from app.schemas.projects import ProjectRole
 from app.routers.params import SlugPath
+from app.models.project import ProjectMemberRecord
 
 router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
 

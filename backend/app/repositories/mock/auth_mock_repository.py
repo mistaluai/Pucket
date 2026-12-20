@@ -4,8 +4,9 @@ from uuid import UUID, uuid4
 
 from pwdlib import PasswordHash
 
-from app.schemas.auth import SessionRecord, UserRecord
+from app.models.auth import SessionRecord, UserRecord
 from app.interfaces.repositories.errors import DuplicateEntityError
+from dataclasses import replace
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -109,6 +110,6 @@ class MockAuthRepository:
     def revoke(self, session_id: UUID) -> None:
         session = self._sessions_by_id.get(session_id)
         if session is not None and session.revoked_at is None:
-            self._sessions_by_id[session_id] = session.model_copy(
-                update={"revoked_at": datetime.now(timezone.utc)}
+            self._sessions_by_id[session_id] = replace(
+                session, revoked_at=datetime.now(timezone.utc)
             )
