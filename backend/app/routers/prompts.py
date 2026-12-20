@@ -10,10 +10,10 @@ from schemas.prompts import (
     CreatePromptRequest,
     PromptResponse,
     PromptSummaryResponse,
-    SlugPath,
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
+from routers.params import SlugPath
 
 router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
 

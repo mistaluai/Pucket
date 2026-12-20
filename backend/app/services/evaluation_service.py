@@ -25,6 +25,7 @@ from schemas.evaluations import (
 )
 from services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from services.validators import validate_non_blank_str
+from models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 
 
 class EvaluationService(EvaluationServiceProtocol):
@@ -275,6 +276,10 @@ class EvaluationService(EvaluationServiceProtocol):
             raise NotFoundError(
                 f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
             )
+        if archived.archived_at is None:
+            raise RuntimeError(
+                f"Repository returned an archived evaluation schema without archived_at: '{schema_id}'."
+            )
         return ArchiveEvaluationSchemaResponse(
             status="archived",
             project_id=archived.project_id,
@@ -389,9 +394,9 @@ class EvaluationService(EvaluationServiceProtocol):
         ):
             if value is not None:
                 validate_non_blank_str(value, field_name)
-        if status is not None and status not in MockEvaluationRepository.VALID_STATUSES:
+        if status is not None and status not in VALID_RUN_STATUSES:
             raise BadRequestError(f"Invalid run status '{status}'.")
-        if source is not None and source not in MockEvaluationRepository.VALID_SOURCES:
+        if source is not None and source not in VALID_RUN_SOURCES:
             raise BadRequestError(f"Invalid run source '{source}'.")
         if evaluation_schema_id is not None:
             evaluation_schema_id = self._validate_uuid(

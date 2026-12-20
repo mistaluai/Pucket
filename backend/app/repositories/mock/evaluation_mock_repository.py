@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
 from uuid import UUID, uuid4
+from models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 
 if TYPE_CHECKING:
     from repositories.mock.prompt_mock_repository import MockPromptRepository
@@ -79,8 +80,8 @@ class PayloadExpiredError(LookupError):
 class MockEvaluationRepository:
     """Shared in-memory repository for evaluation schemas and prompt runs."""
 
-    VALID_SOURCES = {"playground", "sdk"}
-    VALID_STATUSES = {"success", "error", "timeout"}
+    VALID_SOURCES = VALID_RUN_SOURCES
+    VALID_STATUSES = VALID_RUN_STATUSES
 
     def __init__(
         self,

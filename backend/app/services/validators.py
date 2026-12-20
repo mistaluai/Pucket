@@ -1,10 +1,12 @@
 import re
-
-from schemas.auth import EMAIL_PATTERN
-from schemas.prompts import RESERVED_LABEL_NAMES, SLUG_PATTERN
+from models.constants import (
+    EMAIL_PATTERN,
+    RESERVED_LABEL_NAMES,
+    SLUG_MAX_LENGTH,
+    SLUG_PATTERN,
+)
 from services.errors import BadRequestError
 
-SLUG_MAX_LENGTH = 100
 _SLUG_RE = re.compile(SLUG_PATTERN)
 _EMAIL_RE = re.compile(EMAIL_PATTERN)
 

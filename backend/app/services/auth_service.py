@@ -15,14 +15,13 @@ from interfaces.security.auth_security import (
 from interfaces.services.auth_service import AuthServiceProtocol
 from interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
 from schemas.auth import (
-    MAX_PASSWORD_LENGTH,
-    MIN_PASSWORD_LENGTH,
     TokenResponse,
     UserRecord,
     UserResponse,
 )
 from services.errors import BadRequestError, ConflictError, UnauthorizedError
 from services.validators import normalize_email, validate_email
+from models.constants import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 
 
 class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):

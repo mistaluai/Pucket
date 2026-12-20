@@ -7,7 +7,7 @@ from schemas.labels import (
     DeletePromptLabelResponse,
 )
 from schemas.projects import ProjectRole
-from schemas.prompts import SlugPath
+from routers.params import SlugPath
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/labels",

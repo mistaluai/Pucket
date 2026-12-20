@@ -1,14 +1,11 @@
 from datetime import datetime
 from typing import Annotated, Any, Dict, List
 
-from fastapi import Path
 from pydantic import AfterValidator, BaseModel, Field, PositiveInt, field_validator
-
-SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
-RESERVED_LABEL_NAMES = frozenset({"latest"})
+from models.constants import RESERVED_LABEL_NAMES, SLUG_MAX_LENGTH, SLUG_PATTERN
 
 
-def _reject_reserved_label_name(value: str) -> str:
+def reject_reserved_label_name(value: str) -> str:
     if value in RESERVED_LABEL_NAMES or (value.isascii() and value.isdigit()):
         raise ValueError(
             "Label name cannot be a reserved name ('latest') or numeric-only."
@@ -18,17 +15,8 @@ def _reject_reserved_label_name(value: str) -> str:
 
 LabelName = Annotated[
     str,
-    Field(min_length=1, max_length=100, pattern=SLUG_PATTERN),
-    AfterValidator(_reject_reserved_label_name),
-]
-SlugPath = Annotated[
-    str,
-    Path(..., min_length=1, max_length=100, pattern=SLUG_PATTERN),
-]
-LabelPath = Annotated[
-    str,
-    Path(..., min_length=1, max_length=100, pattern=SLUG_PATTERN),
-    AfterValidator(_reject_reserved_label_name),
+    Field(min_length=1, max_length=SLUG_MAX_LENGTH, pattern=SLUG_PATTERN),
+    AfterValidator(reject_reserved_label_name),
 ]
 
 
@@ -36,7 +24,7 @@ class CreatePromptRequest(BaseModel):
     name: str = Field(
         ...,
         min_length=1,
-        max_length=100,
+        max_length=SLUG_MAX_LENGTH,
         pattern=SLUG_PATTERN,
         examples=["code-reviewer"],
     )

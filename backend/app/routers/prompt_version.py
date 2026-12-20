@@ -20,7 +20,7 @@ from schemas.prompt_version import (
 )
 from repositories.mock.project_mock_repository import ProjectMemberRecord
 from schemas.projects import ProjectRole
-from schemas.prompts import LabelPath, SlugPath
+from routers.params import LabelPath, SlugPath
 from schemas.prompt_comparison import PromptComparisonResponse
 
 router = APIRouter(
