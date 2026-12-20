@@ -1,8 +1,9 @@
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from models.constants import MAX_REQUEST_BODY_BYTES
 
 
 class Settings(BaseSettings):
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     debug: bool = False
 
     cors_origins: Annotated[list[str], NoDecode] = ["*"]
+    max_request_body_bytes: int = Field(default=MAX_REQUEST_BODY_BYTES, ge=1)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

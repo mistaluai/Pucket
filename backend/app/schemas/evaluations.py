@@ -3,6 +3,13 @@ from typing import Any, Dict, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from models.constants import (
+    MAX_EVAL_SCORES_BYTES,
+    MAX_INPUT_VARIABLES_BYTES,
+    MAX_RAW_OUTPUT_BYTES,
+    MAX_SCHEMA_FIELDS_BYTES,
+)
+from schemas.hygiene import reject_nul_bytes, validate_json_value
 
 RunSource = Literal["playground", "sdk"]
 RunStatus = Literal["success", "error", "timeout"]
@@ -26,10 +33,18 @@ class CreateEvaluationSchemaRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def strip_name(cls, value: str) -> str:
+        reject_nul_bytes(value, "Schema name")
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Schema name cannot be blank")
         return cleaned
+
+    @field_validator("fields")
+    @classmethod
+    def validate_fields(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return validate_json_value(
+            value, field_name="Schema fields", max_bytes=MAX_SCHEMA_FIELDS_BYTES
+        )
 
 
 class UpdateEvaluationSchemaRequest(BaseModel):
@@ -44,10 +59,22 @@ class UpdateEvaluationSchemaRequest(BaseModel):
     def strip_name(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
+        reject_nul_bytes(value, "Schema name")
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Schema name cannot be blank")
         return cleaned
+
+    @field_validator("fields")
+    @classmethod
+    def validate_fields(
+        cls, value: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        if value is None:
+            return None
+        return validate_json_value(
+            value, field_name="Schema fields", max_bytes=MAX_SCHEMA_FIELDS_BYTES
+        )
 
     @model_validator(mode="after")
     def require_at_least_one_field(self) -> "UpdateEvaluationSchemaRequest":
@@ -97,10 +124,45 @@ class CreateRunRequest(BaseModel):
     @field_validator("prompt_version_id", "model")
     @classmethod
     def strip_non_blank(cls, value: str) -> str:
+        reject_nul_bytes(value, "Field")
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Field cannot be blank")
         return cleaned
+
+    @field_validator("error_code")
+    @classmethod
+    def validate_error_code(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return reject_nul_bytes(value, "Error code")
+
+    @field_validator("eval_scores")
+    @classmethod
+    def validate_eval_scores(
+        cls, value: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        if value is None:
+            return None
+        return validate_json_value(
+            value, field_name="Evaluation scores", max_bytes=MAX_EVAL_SCORES_BYTES
+        )
+
+    @field_validator("input_variables")
+    @classmethod
+    def validate_input_variables(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return validate_json_value(
+            value, field_name="Input variables", max_bytes=MAX_INPUT_VARIABLES_BYTES
+        )
+
+    @field_validator("raw_output")
+    @classmethod
+    def validate_raw_output(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        return validate_json_value(
+            value, field_name="Raw output", max_bytes=MAX_RAW_OUTPUT_BYTES
+        )
 
     @model_validator(mode="after")
     def validate_evaluation_schema_dependencies(self) -> "CreateRunRequest":

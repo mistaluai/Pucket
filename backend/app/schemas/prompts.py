@@ -2,7 +2,15 @@ from datetime import datetime
 from typing import Annotated, Any, Dict, List
 
 from pydantic import AfterValidator, BaseModel, Field, PositiveInt, field_validator
-from models.constants import RESERVED_LABEL_NAMES, SLUG_MAX_LENGTH, SLUG_PATTERN
+
+from models.constants import (
+    MAX_CONFIG_BYTES,
+    MAX_TEMPLATE_LENGTH,
+    RESERVED_LABEL_NAMES,
+    SLUG_MAX_LENGTH,
+    SLUG_PATTERN,
+)
+from schemas.hygiene import reject_nul_bytes, validate_json_value
 
 
 def reject_reserved_label_name(value: str) -> str:
@@ -28,16 +36,29 @@ class CreatePromptRequest(BaseModel):
         pattern=SLUG_PATTERN,
         examples=["code-reviewer"],
     )
-    template: str = Field(..., min_length=1, examples=["Review this diff: {{diff}}"])
+    template: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_TEMPLATE_LENGTH,
+        examples=["Review this diff: {{diff}}"],
+    )
     config: Dict[str, Any] = Field(default_factory=dict)
     labels: List[LabelName] = Field(default_factory=list)
 
     @field_validator("template")
     @classmethod
     def reject_blank_template(cls, value: str) -> str:
+        reject_nul_bytes(value, "Prompt template")
         if not value.strip():
             raise ValueError("Prompt template cannot be blank")
         return value
+
+    @field_validator("config")
+    @classmethod
+    def validate_config(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return validate_json_value(
+            value, field_name="Prompt config", max_bytes=MAX_CONFIG_BYTES
+        )
 
 
 class PromptVersionSnapshot(BaseModel):

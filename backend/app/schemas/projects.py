@@ -1,10 +1,12 @@
 from datetime import datetime
 from enum import Enum
-from typing import Optional, Literal
+from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
 from schemas.auth import validate_email_address
+from schemas.hygiene import reject_nul_bytes
 
 
 class ProjectRole(str, Enum):
@@ -27,10 +29,18 @@ class CreateProjectRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def strip_name(cls, value: str) -> str:
+        reject_nul_bytes(value, "Project name")
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Project name cannot be blank")
         return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return reject_nul_bytes(value, "Project description")
 
 
 class UpdateProjectRequest(BaseModel):
@@ -42,10 +52,18 @@ class UpdateProjectRequest(BaseModel):
     def strip_name(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
+        reject_nul_bytes(value, "Project name")
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Project name cannot be blank")
         return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return reject_nul_bytes(value, "Project description")
 
     @model_validator(mode="after")
     def validate_update_fields(self) -> "UpdateProjectRequest":

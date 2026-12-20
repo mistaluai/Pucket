@@ -8,11 +8,13 @@ from models.constants import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
 )
+from schemas.hygiene import reject_nul_bytes
 
 _EMAIL_RE = re.compile(EMAIL_PATTERN)
 
 
 def validate_email_address(value: str) -> str:
+    reject_nul_bytes(value, "Email")
     cleaned = value.strip().casefold()
     if not _EMAIL_RE.fullmatch(cleaned):
         raise ValueError("Invalid email address")
@@ -31,11 +33,17 @@ class RegisterRequest(BaseModel):
     def validate_email(cls, value: str) -> str:
         return validate_email_address(value)
 
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        return reject_nul_bytes(value, "Password")
+
     @field_validator("full_name")
     @classmethod
     def normalize_full_name(cls, value: str | None) -> str | None:
         if value is None:
             return None
+        reject_nul_bytes(value, "Full name")
         stripped = value.strip()
         return stripped or None
 
@@ -48,6 +56,11 @@ class LoginRequest(BaseModel):
     @classmethod
     def validate_email(cls, value: str) -> str:
         return validate_email_address(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        return reject_nul_bytes(value, "Password")
 
 
 class UserResponse(BaseModel):
