@@ -1,0 +1,33 @@
+name: Backend CI
+
+on:
+  push:
+    branches: ["main", "services-implementation"]
+  pull_request:
+
+jobs:
+  test-and-format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+
+      - name: Check formatting with Black
+        run: black --check backend
+
+      - name: Run pytest
+        run: pytest backend/tests -v
