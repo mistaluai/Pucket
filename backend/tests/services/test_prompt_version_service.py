@@ -1,14 +1,14 @@
 import pytest
 
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from schemas.prompt_version import CreatePromptVersionRequest
-from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.prompt_version_service import PromptVersionService
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.schemas.prompt_version import CreatePromptVersionRequest
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.prompt_version_service import PromptVersionService
 from typing import Any
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
-from interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 @pytest.fixture()

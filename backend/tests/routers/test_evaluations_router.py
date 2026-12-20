@@ -4,14 +4,14 @@ from uuid import uuid4
 import pytest
 from fastapi import status
 
-from core.dependencies import get_evaluation_service
-from main import app
-from repositories.mock.evaluation_mock_repository import (
+from app.core.dependencies import get_evaluation_service
+from app.main import app
+from app.repositories.mock.evaluation_mock_repository import (
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
 )
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from services.errors import BadRequestError, GoneError, NotFoundError
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.services.errors import BadRequestError, GoneError, NotFoundError
 
 # --- Evaluation Schemas Endpoints ---
 

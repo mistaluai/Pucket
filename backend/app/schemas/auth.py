@@ -3,12 +3,12 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
-from models.constants import (
+from app.models.constants import (
     EMAIL_PATTERN,
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
 )
-from schemas.hygiene import reject_nul_bytes
+from app.schemas.hygiene import reject_nul_bytes
 
 _EMAIL_RE = re.compile(EMAIL_PATTERN)
 

@@ -2,26 +2,26 @@ from datetime import timedelta
 import hashlib
 import secrets
 import asyncio
-from interfaces.repositories.auth_repository import (
+from app.interfaces.repositories.auth_repository import (
     SessionRepositoryProtocol,
     UserRepositoryProtocol,
 )
-from interfaces.repositories.errors import DuplicateEntityError
-from interfaces.security.auth_security import (
+from app.interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.security.auth_security import (
     ClockProtocol,
     PasswordHasherProtocol,
     TokenGeneratorProtocol,
 )
-from interfaces.services.auth_service import AuthServiceProtocol
-from interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
-from schemas.auth import (
+from app.interfaces.services.auth_service import AuthServiceProtocol
+from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
+from app.schemas.auth import (
     TokenResponse,
     UserRecord,
     UserResponse,
 )
-from services.errors import BadRequestError, ConflictError, UnauthorizedError
-from services.validators import normalize_email, validate_email
-from models.constants import (
+from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
+from app.services.validators import normalize_email, validate_email
+from app.models.constants import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
     ARGON2_MAX_CONCURRENCY,

@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from schemas.auth import UserRecord
+from app.schemas.auth import UserRecord
 
 
 class AuthTokenResolverProtocol(Protocol):

@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from schemas.prompt_comparison import PromptComparisonResponse
+from app.schemas.prompt_comparison import PromptComparisonResponse
 
 
 class PromptComparisonServiceProtocol(Protocol):

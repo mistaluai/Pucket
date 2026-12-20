@@ -2,16 +2,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_current_user,
     get_project_service,
     require_project_role,
 )
-from interfaces.services.project_service import ProjectServiceProtocol
-from repositories.mock.auth_mock_repository import UserRecord
-from repositories.mock.project_mock_repository import ProjectMemberRecord
-from schemas.common import ListResponse
-from schemas.projects import (
+from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.repositories.mock.auth_mock_repository import UserRecord
+from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.schemas.common import ListResponse
+from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
     DeleteProjectResponse,

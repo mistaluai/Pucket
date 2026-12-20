@@ -1,16 +1,16 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from interfaces.services.prompt_service import PromptServiceProtocol
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from schemas.common import PaginatedResponse, build_pagination
-from schemas.prompts import (
+from app.interfaces.services.prompt_service import PromptServiceProtocol
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.schemas.common import PaginatedResponse, build_pagination
+from app.schemas.prompts import (
     ArchivePromptResponse,
     PromptResponse,
     PromptSummaryResponse,
     PromptVersionSnapshot,
 )
-from services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, NotFoundError
 
 
 class PromptService(PromptServiceProtocol):

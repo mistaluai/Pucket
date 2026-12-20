@@ -3,11 +3,11 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import status
 
-from core.dependencies import get_prompt_label_service
-from main import app
-from schemas.labels import AssignPromptLabelRequest
-from services.errors import ConflictError, NotFoundError
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.core.dependencies import get_prompt_label_service
+from app.main import app
+from app.schemas.labels import AssignPromptLabelRequest
+from app.services.errors import ConflictError, NotFoundError
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 # --- PUT /projects/{project_id}/prompts/{prompt_name}/labels/{label_value} ---
 

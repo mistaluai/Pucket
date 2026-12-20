@@ -1,18 +1,18 @@
 from datetime import datetime, timezone
 import pytest
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_prompt_repository,
     get_prompt_service,
     get_prompt_version_service,
 )
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from schemas.prompt_version import CreatePromptVersionRequest
-from services.errors import ConflictError, NotFoundError
-from services.prompt_service import PromptService
-from services.prompt_version_service import PromptVersionService
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.schemas.prompt_version import CreatePromptVersionRequest
+from app.services.errors import ConflictError, NotFoundError
+from app.services.prompt_service import PromptService
+from app.services.prompt_version_service import PromptVersionService
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 
 @pytest.fixture()

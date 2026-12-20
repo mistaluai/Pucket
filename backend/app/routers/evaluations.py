@@ -3,10 +3,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status as http_status
 
-from core.dependencies import get_evaluation_service, require_project_role
-from interfaces.services.evaluation_service import EvaluationServiceProtocol
-from schemas.common import CursorPaginatedResponse
-from schemas.evaluations import (
+from app.core.dependencies import get_evaluation_service, require_project_role
+from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.schemas.common import CursorPaginatedResponse
+from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
     CreateEvaluationSchemaRequest,
     CreateRunRequest,
@@ -17,8 +17,8 @@ from schemas.evaluations import (
     RunStatus,
     UpdateEvaluationSchemaRequest,
 )
-from schemas.projects import ProjectRole
-from routers.params import OptionalNonBlankQuery
+from app.schemas.projects import ProjectRole
+from app.routers.params import OptionalNonBlankQuery
 
 router = APIRouter(
     prefix="/projects/{project_id}",

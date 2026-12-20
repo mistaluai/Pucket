@@ -2,8 +2,8 @@ from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-from core.config import Settings
-from main import app, create_app
+from app.core.config import Settings
+from app.main import app, create_app
 
 
 def test_health_endpoint_returns_ok(client):

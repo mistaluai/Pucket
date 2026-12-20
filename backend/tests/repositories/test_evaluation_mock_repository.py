@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from repositories.mock.evaluation_mock_repository import (
+from app.repositories.mock.evaluation_mock_repository import (
     PayloadExpiredError,
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
@@ -88,7 +88,7 @@ def test_cursor_pagination_is_stable_and_filters_runs():
 
 
 def test_prompt_repository_can_validate_and_filter_by_prompt_name():
-    from repositories.mock.prompt_mock_repository import MockPromptRepository
+    from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 
     prompts = MockPromptRepository()
     repository = MockEvaluationRepository(prompt_repository=prompts)

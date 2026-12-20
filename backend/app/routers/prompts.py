@@ -1,19 +1,19 @@
-from core.dependencies import (
+from app.core.dependencies import (
     get_prompt_service,
     require_project_role,
 )
 from fastapi import APIRouter, Depends, Query, status
-from interfaces.services.prompt_service import PromptServiceProtocol
-from schemas.common import PaginatedResponse
-from schemas.prompts import (
+from app.interfaces.services.prompt_service import PromptServiceProtocol
+from app.schemas.common import PaginatedResponse
+from app.schemas.prompts import (
     ArchivePromptResponse,
     CreatePromptRequest,
     PromptResponse,
     PromptSummaryResponse,
 )
-from repositories.mock.project_mock_repository import ProjectMemberRecord
-from schemas.projects import ProjectRole
-from routers.params import SlugPath
+from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.schemas.projects import ProjectRole
+from app.routers.params import SlugPath
 
 router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
 

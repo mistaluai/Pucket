@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
 from uuid import UUID, uuid4
-from models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
+from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 
 if TYPE_CHECKING:
-    from repositories.mock.prompt_mock_repository import MockPromptRepository
+    from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 
 SEED_EVALUATION_SCHEMA_ID = UUID("33333333-3333-3333-3333-333333333333")
 SEED_RUN_IDS = (

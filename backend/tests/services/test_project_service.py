@@ -3,22 +3,22 @@ from uuid import uuid4
 
 import pytest
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_auth_repository,
     get_project_repository,
     get_project_service,
 )
-from repositories.mock.auth_mock_repository import (
+from app.repositories.mock.auth_mock_repository import (
     MockAuthRepository,
     SEED_COLLAB_ID,
     SEED_OWNER_ID,
 )
-from repositories.mock.project_mock_repository import (
+from app.repositories.mock.project_mock_repository import (
     DuplicateMemberError,
     MockProjectRepository,
     SEED_PROJECT_ID,
 )
-from schemas.projects import (
+from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
     DeleteProjectResponse,
@@ -26,14 +26,14 @@ from schemas.projects import (
     RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
-from services.errors import (
+from app.services.errors import (
     BadRequestError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
-from services.project_service import ProjectService
-from interfaces.repositories.errors import DuplicateEntityError
+from app.services.project_service import ProjectService
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 @pytest.fixture()

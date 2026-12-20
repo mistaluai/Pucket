@@ -3,11 +3,11 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import status
 
-from main import app
-from routers.prompts import get_prompt_service
-from services.errors import ConflictError, NotFoundError
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.main import app
+from app.routers.prompts import get_prompt_service
+from app.services.errors import ConflictError, NotFoundError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 # --- POST /projects/{project_id}/prompts ---
 

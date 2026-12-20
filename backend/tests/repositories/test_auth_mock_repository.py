@@ -3,7 +3,7 @@ import hashlib
 
 import pytest
 
-from repositories.mock.auth_mock_repository import (
+from app.repositories.mock.auth_mock_repository import (
     DuplicateUserError,
     MockAuthRepository,
     SEED_OWNER_ID,

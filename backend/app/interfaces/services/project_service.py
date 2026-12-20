@@ -1,8 +1,8 @@
 from typing import Protocol
 from uuid import UUID
 
-from schemas.common import ListResponse
-from schemas.projects import (
+from app.schemas.common import ListResponse
+from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
     ProjectMemberResponse,

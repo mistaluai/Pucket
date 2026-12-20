@@ -1,7 +1,7 @@
 from fastapi import status
 
-from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 import pytest
 

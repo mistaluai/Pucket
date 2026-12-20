@@ -1,21 +1,21 @@
 from typing import Any
-from interfaces.services.prompt_version_service import PromptVersionServiceProtocol
-from repositories.mock.prompt_mock_repository import (
+from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
+from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     PromptRecord,
     PromptVersionRecord,
 )
-from schemas.common import PaginatedResponse, build_pagination
-from schemas.prompt_version import (
+from app.schemas.common import PaginatedResponse, build_pagination
+from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
     PromptVersionResponse,
     PromptVersionSummary,
 )
 
-from services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
 
 
-from services.validators import (
+from app.services.validators import (
     validate_non_blank_str,
     validate_pagination,
     validate_positive_int,
@@ -23,9 +23,9 @@ from services.validators import (
     validate_label,
 )
 
-from interfaces.security.auth_security import ClockProtocol
-from security.clock import SystemClock
-from interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.security.auth_security import ClockProtocol
+from app.security.clock import SystemClock
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 class PromptVersionService(PromptVersionServiceProtocol):

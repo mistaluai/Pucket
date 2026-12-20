@@ -1,9 +1,9 @@
 import hashlib
 
-from interfaces.services.auth_service import AuthServiceProtocol
-from repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
-from schemas.auth import TokenResponse, UserResponse
-from services.errors import ConflictError, UnauthorizedError
+from app.interfaces.services.auth_service import AuthServiceProtocol
+from app.repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
+from app.schemas.auth import TokenResponse, UserResponse
+from app.services.errors import ConflictError, UnauthorizedError
 
 
 class AuthService(AuthServiceProtocol):

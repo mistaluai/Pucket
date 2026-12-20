@@ -1,11 +1,11 @@
-from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from schemas.labels import (
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
     DeletePromptLabelResponse,
 )
-from services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, NotFoundError
 
 
 class PromptLabelService(PromptLabelServiceProtocol):

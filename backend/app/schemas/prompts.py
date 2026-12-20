@@ -3,14 +3,14 @@ from typing import Annotated, Any, Dict, List
 
 from pydantic import AfterValidator, BaseModel, Field, PositiveInt, field_validator
 
-from models.constants import (
+from app.models.constants import (
     MAX_CONFIG_BYTES,
     MAX_TEMPLATE_LENGTH,
     RESERVED_LABEL_NAMES,
     SLUG_MAX_LENGTH,
     SLUG_PATTERN,
 )
-from schemas.hygiene import reject_nul_bytes, validate_json_value
+from app.schemas.hygiene import reject_nul_bytes, validate_json_value
 
 
 def reject_reserved_label_name(value: str) -> str:

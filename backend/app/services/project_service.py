@@ -1,15 +1,15 @@
 from typing import List
 from uuid import UUID
 
-from interfaces.repositories.auth_repository import UserRepositoryProtocol
-from interfaces.services.project_service import ProjectServiceProtocol
-from repositories.mock.project_mock_repository import (
+from app.interfaces.repositories.auth_repository import UserRepositoryProtocol
+from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.repositories.mock.project_mock_repository import (
     MockProjectRepository,
     ProjectRecord,
     UNSET,
 )
-from schemas.common import ListResponse
-from schemas.projects import (
+from app.schemas.common import ListResponse
+from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
     ProjectMemberResponse,
@@ -19,14 +19,14 @@ from schemas.projects import (
     DeleteProjectResponse,
     RemoveProjectMemberResponse,
 )
-from services.errors import (
+from app.services.errors import (
     BadRequestError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
-from services.validators import validate_email, validate_non_blank_str
-from interfaces.repositories.errors import DuplicateEntityError
+from app.services.validators import validate_email, validate_non_blank_str
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500

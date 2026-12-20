@@ -3,9 +3,9 @@ from typing import Annotated
 from fastapi import Path, Query
 from pydantic import AfterValidator
 
-from models.constants import SLUG_MAX_LENGTH, SLUG_PATTERN
-from schemas.prompts import reject_reserved_label_name
-from schemas.hygiene import reject_nul_bytes
+from app.models.constants import SLUG_MAX_LENGTH, SLUG_PATTERN
+from app.schemas.prompts import reject_reserved_label_name
+from app.schemas.hygiene import reject_nul_bytes
 
 SlugPath = Annotated[
     str,

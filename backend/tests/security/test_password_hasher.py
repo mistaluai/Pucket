@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from security.password_hasher import PasswordHasher
+from app.security.password_hasher import PasswordHasher
 
 
 def test_hash_and_verify_round_trip():

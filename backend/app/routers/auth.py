@@ -1,14 +1,14 @@
-from core.dependencies import get_auth_service
+from app.core.dependencies import get_auth_service
 from fastapi import APIRouter, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from interfaces.services.auth_service import AuthServiceProtocol
-from schemas.auth import (
+from app.interfaces.services.auth_service import AuthServiceProtocol
+from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
 )
-from services.errors import UnauthorizedError
+from app.services.errors import UnauthorizedError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)

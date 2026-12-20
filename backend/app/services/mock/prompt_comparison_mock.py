@@ -1,14 +1,14 @@
 import difflib
 from typing import Any, Dict, Literal, Tuple
 
-from interfaces.services.prompt_comparison_service import (
+from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from repositories.mock.prompt_mock_repository import (
+from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     PromptVersionRecord,
 )
-from schemas.prompt_comparison import (
+from app.schemas.prompt_comparison import (
     ComparedVersionInfo,
     ConfigDiff,
     ConfigFieldChange,
@@ -16,7 +16,7 @@ from schemas.prompt_comparison import (
     TemplateDiff,
     TemplateDiffLine,
 )
-from services.errors import NotFoundError
+from app.services.errors import NotFoundError
 
 ResolvedBy = Literal["version", "label", "latest"]
 

@@ -3,36 +3,36 @@ from typing import Callable
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from interfaces.services.auth_service import AuthServiceProtocol
-from interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
-from interfaces.services.project_service import ProjectServiceProtocol
-from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from interfaces.services.prompt_service import PromptServiceProtocol
-from interfaces.services.prompt_version_service import PromptVersionServiceProtocol
-from interfaces.services.prompt_comparison_service import (
+from app.interfaces.services.auth_service import AuthServiceProtocol
+from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
+from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.interfaces.services.prompt_service import PromptServiceProtocol
+from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
+from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
-from repositories.mock.project_mock_repository import (
+from app.repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
+from app.repositories.mock.project_mock_repository import (
     MockProjectRepository,
     ProjectMemberRecord,
 )
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from repositories.mock.evaluation_mock_repository import MockEvaluationRepository
-from schemas.projects import ProjectRole, ROLE_RANK
-from services.errors import ForbiddenError, NotFoundError, UnauthorizedError
-from security.clock import SystemClock
-from security.password_hasher import PasswordHasher
-from security.token_generator import TokenGenerator
-from services.auth_service import AuthService
-from services.project_service import ProjectService
-from services.prompt_label_service import PromptLabelService
-from services.prompt_service import PromptService
-from services.prompt_version_service import PromptVersionService
-from services.prompt_comparison_service import PromptComparisonService
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
+from app.schemas.projects import ProjectRole, ROLE_RANK
+from app.services.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from app.security.clock import SystemClock
+from app.security.password_hasher import PasswordHasher
+from app.security.token_generator import TokenGenerator
+from app.services.auth_service import AuthService
+from app.services.project_service import ProjectService
+from app.services.prompt_label_service import PromptLabelService
+from app.services.prompt_service import PromptService
+from app.services.prompt_version_service import PromptVersionService
+from app.services.prompt_comparison_service import PromptComparisonService
 
-from interfaces.services.evaluation_service import EvaluationServiceProtocol
-from services.evaluation_service import EvaluationService
+from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.services.evaluation_service import EvaluationService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 

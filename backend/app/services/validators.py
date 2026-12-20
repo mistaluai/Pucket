@@ -1,11 +1,11 @@
 import re
-from models.constants import (
+from app.models.constants import (
     EMAIL_PATTERN,
     RESERVED_LABEL_NAMES,
     SLUG_MAX_LENGTH,
     SLUG_PATTERN,
 )
-from services.errors import BadRequestError
+from app.services.errors import BadRequestError
 
 _SLUG_RE = re.compile(SLUG_PATTERN)
 _EMAIL_RE = re.compile(EMAIL_PATTERN)

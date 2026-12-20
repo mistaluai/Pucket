@@ -2,14 +2,14 @@ from unittest.mock import AsyncMock
 
 from fastapi import status
 
-from main import app
-from routers.prompt_version import get_prompt_version_service
-from services.errors import NotFoundError
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.main import app
+from app.routers.prompt_version import get_prompt_version_service
+from app.services.errors import NotFoundError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 import pytest
-from core.dependencies import get_prompt_comparison_service
+from app.core.dependencies import get_prompt_comparison_service
 
 
 def test_cross_endpoint_prompt_and_version_lifecycle(

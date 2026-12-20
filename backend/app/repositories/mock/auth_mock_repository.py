@@ -5,8 +5,8 @@ from uuid import UUID, uuid4
 
 from pwdlib import PasswordHash
 
-from schemas.auth import SessionRecord, UserRecord
-from interfaces.repositories.errors import DuplicateEntityError
+from app.schemas.auth import SessionRecord, UserRecord
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")

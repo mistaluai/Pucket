@@ -1,16 +1,16 @@
 import pytest
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_prompt_comparison_service,
     get_prompt_repository,
 )
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from services.errors import NotFoundError
-from services.errors import BadRequestError, ConflictError
-from services.prompt_comparison_service import PromptComparisonService
-from interfaces.repositories.errors import RepositoryError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.services.errors import NotFoundError
+from app.services.errors import BadRequestError, ConflictError
+from app.services.prompt_comparison_service import PromptComparisonService
+from app.interfaces.repositories.errors import RepositoryError
 from unittest.mock import MagicMock
 
 

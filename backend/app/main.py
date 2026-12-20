@@ -7,18 +7,18 @@ from typing import Any
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 
-from core.config import Settings
-from core.middleware import RequestBodySizeLimitMiddleware
+from app.core.config import Settings
+from app.core.middleware import RequestBodySizeLimitMiddleware
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from routers.auth import router as auth_router
-from routers.evaluations import router as evaluations_router
-from routers.labels import router as labels_router
-from routers.projects import router as projects_router
-from routers.prompt_version import router as prompt_version_router
-from routers.prompts import router as prompts_router
-from services.errors import (
+from app.routers.auth import router as auth_router
+from app.routers.evaluations import router as evaluations_router
+from app.routers.labels import router as labels_router
+from app.routers.projects import router as projects_router
+from app.routers.prompt_version import router as prompt_version_router
+from app.routers.prompts import router as prompts_router
+from app.services.errors import (
     BadRequestError,
     ConflictError,
     ForbiddenError,

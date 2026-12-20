@@ -3,8 +3,8 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from models.constants import MAX_CONFIG_BYTES, MAX_TEMPLATE_LENGTH
-from schemas.hygiene import reject_nul_bytes, validate_json_value
+from app.models.constants import MAX_CONFIG_BYTES, MAX_TEMPLATE_LENGTH
+from app.schemas.hygiene import reject_nul_bytes, validate_json_value
 
 
 class CreatePromptVersionRequest(BaseModel):

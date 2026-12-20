@@ -1,13 +1,13 @@
-from core.dependencies import get_prompt_label_service, require_project_role
+from app.core.dependencies import get_prompt_label_service, require_project_role
 from fastapi import APIRouter, Depends, status
-from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from schemas.labels import (
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
     DeletePromptLabelResponse,
 )
-from schemas.projects import ProjectRole
-from routers.params import LabelPath, SlugPath
+from app.schemas.projects import ProjectRole
+from app.routers.params import LabelPath, SlugPath
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/labels",

@@ -3,24 +3,24 @@ from uuid import UUID
 
 import pytest
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_evaluation_repository,
     get_evaluation_service,
 )
-from repositories.mock.evaluation_mock_repository import (
+from app.repositories.mock.evaluation_mock_repository import (
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
     MockEvaluationRepository,
 )
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from schemas.evaluations import (
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.schemas.evaluations import (
     CreateEvaluationSchemaRequest,
     CreateRunRequest,
     UpdateEvaluationSchemaRequest,
 )
-from services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
-from services.evaluation_service import EvaluationService
+from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
+from app.services.evaluation_service import EvaluationService
 
 from pydantic import ValidationError
 from typing import Any, cast

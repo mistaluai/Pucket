@@ -1,14 +1,14 @@
 from typing import List
 from uuid import UUID
 
-from interfaces.services.project_service import ProjectServiceProtocol
-from repositories.mock.auth_mock_repository import MockAuthRepository
-from repositories.mock.project_mock_repository import (
+from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.repositories.mock.auth_mock_repository import MockAuthRepository
+from app.repositories.mock.project_mock_repository import (
     MockProjectRepository,
     ProjectRecord,
 )
-from schemas.common import ListResponse
-from schemas.projects import (
+from app.schemas.common import ListResponse
+from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
     ProjectMemberResponse,
@@ -16,7 +16,7 @@ from schemas.projects import (
     ProjectRole,
     UpdateProjectRequest,
 )
-from services.errors import ConflictError, ForbiddenError, NotFoundError
+from app.services.errors import ConflictError, ForbiddenError, NotFoundError
 
 
 class ProjectService(ProjectServiceProtocol):

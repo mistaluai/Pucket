@@ -1,8 +1,8 @@
 from typing import Optional, Protocol
 from uuid import UUID
 
-from schemas.common import CursorPaginatedResponse
-from schemas.evaluations import (
+from app.schemas.common import CursorPaginatedResponse
+from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
     CreateEvaluationSchemaRequest,
     CreateRunRequest,

@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 from typing import Dict, List, Literal, Optional, Tuple
 from uuid import UUID, uuid4
 
-from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
-from schemas.projects import ProjectRole
-from interfaces.repositories.errors import DuplicateEntityError
+from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
+from app.schemas.projects import ProjectRole
+from app.interfaces.repositories.errors import DuplicateEntityError
 from enum import Enum
 
 SEED_PROJECT_ID = "project-123"

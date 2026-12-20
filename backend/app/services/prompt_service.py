@@ -1,28 +1,28 @@
-from interfaces.security.auth_security import ClockProtocol
-from security.clock import SystemClock
+from app.interfaces.security.auth_security import ClockProtocol
+from app.security.clock import SystemClock
 from typing import Any, Dict, List
 
-from interfaces.services.prompt_service import PromptServiceProtocol
-from repositories.mock.prompt_mock_repository import (
+from app.interfaces.services.prompt_service import PromptServiceProtocol
+from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     PromptRecord,
     PromptVersionRecord,
 )
-from schemas.common import PaginatedResponse, build_pagination
-from schemas.prompts import (
+from app.schemas.common import PaginatedResponse, build_pagination
+from app.schemas.prompts import (
     ArchivePromptResponse,
     PromptResponse,
     PromptSummaryResponse,
     PromptVersionSnapshot,
 )
-from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.validators import (
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.validators import (
     validate_label,
     validate_non_blank_str,
     validate_pagination,
     validate_slug,
 )
-from interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 class PromptService(PromptServiceProtocol):

@@ -5,15 +5,15 @@ import asyncio
 import pytest
 from fastapi import status
 
-from main import app
-from services.errors import ConflictError, UnauthorizedError
-from core.dependencies import get_auth_service
-from repositories.mock.auth_mock_repository import MockAuthRepository
-from security.password_hasher import PasswordHasher
-from security.token_generator import TokenGenerator
-from schemas.projects import AddProjectMemberRequest
-from services.auth_service import AuthService
-from schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
+from app.main import app
+from app.services.errors import ConflictError, UnauthorizedError
+from app.core.dependencies import get_auth_service
+from app.repositories.mock.auth_mock_repository import MockAuthRepository
+from app.security.password_hasher import PasswordHasher
+from app.security.token_generator import TokenGenerator
+from app.schemas.projects import AddProjectMemberRequest
+from app.services.auth_service import AuthService
+from app.schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
 
 
 class FakeClock:

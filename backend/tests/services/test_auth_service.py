@@ -2,15 +2,15 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
-from repositories.mock.auth_mock_repository import (
+from app.repositories.mock.auth_mock_repository import (
     DuplicateUserError,
     MockAuthRepository,
 )
-from security.token_generator import TokenGenerator
-from services.auth_service import AuthService
-from services.errors import BadRequestError, ConflictError, UnauthorizedError
-from interfaces.repositories.errors import DuplicateEntityError
-from schemas.auth import MAX_PASSWORD_LENGTH
+from app.security.token_generator import TokenGenerator
+from app.services.auth_service import AuthService
+from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
+from app.interfaces.repositories.errors import DuplicateEntityError
+from app.schemas.auth import MAX_PASSWORD_LENGTH
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor

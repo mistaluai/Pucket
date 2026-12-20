@@ -4,15 +4,15 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from interfaces.services.evaluation_service import EvaluationServiceProtocol
-from repositories.mock.evaluation_mock_repository import (
+from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.repositories.mock.evaluation_mock_repository import (
     EvaluationSchemaRecord,
     MockEvaluationRepository,
     PayloadExpiredError,
     RunRecord,
 )
-from schemas.common import CursorPaginatedResponse
-from schemas.evaluations import (
+from app.schemas.common import CursorPaginatedResponse
+from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
     CreateEvaluationSchemaRequest,
     CreateRunRequest,
@@ -23,9 +23,9 @@ from schemas.evaluations import (
     RunStatus,
     UpdateEvaluationSchemaRequest,
 )
-from services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
-from services.validators import validate_non_blank_str
-from models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
+from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
+from app.services.validators import validate_non_blank_str
+from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 
 
 class EvaluationService(EvaluationServiceProtocol):

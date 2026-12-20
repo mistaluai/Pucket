@@ -1,7 +1,7 @@
 from typing import Any, Dict, List, Protocol
 
-from schemas.common import PaginatedResponse
-from schemas.prompts import (
+from app.schemas.common import PaginatedResponse
+from app.schemas.prompts import (
     ArchivePromptResponse,
     PromptResponse,
     PromptSummaryResponse,

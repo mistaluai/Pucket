@@ -1,16 +1,16 @@
 import pytest
 
-from repositories.mock.prompt_mock_repository import (
+from app.repositories.mock.prompt_mock_repository import (
     DuplicatePromptError,
     MockPromptRepository,
 )
-from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.prompt_service import PromptService
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.prompt_service import PromptService
 
 from typing import Any
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
-from interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 @pytest.fixture()

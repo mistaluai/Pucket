@@ -1,10 +1,10 @@
 import pytest
 
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from schemas.labels import AssignPromptLabelRequest
-from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.prompt_label_service import PromptLabelService
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.schemas.labels import AssignPromptLabelRequest
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.prompt_label_service import PromptLabelService
 from typing import Any
 
 

@@ -4,17 +4,17 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-APP_DIR = Path(__file__).resolve().parents[1] / "app"
-if str(APP_DIR) not in sys.path:
-    sys.path.insert(0, str(APP_DIR))
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
-from core.dependencies import (  # noqa: E402
+from app.core.dependencies import (  # noqa: E402
     get_auth_repository,
     get_project_repository,
     get_prompt_repository,
     get_evaluation_repository,
 )
-from main import app  # noqa: E402
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

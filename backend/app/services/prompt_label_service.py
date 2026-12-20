@@ -1,15 +1,15 @@
-from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from repositories.mock.prompt_mock_repository import (
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     PromptRecord,
 )
-from schemas.labels import (
+from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
     DeletePromptLabelResponse,
 )
-from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.validators import (
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.validators import (
     validate_label,
     validate_non_blank_str,
     validate_slug,

@@ -3,10 +3,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from uuid import uuid4
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from interfaces.repositories.errors import DuplicateEntityError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 @dataclass

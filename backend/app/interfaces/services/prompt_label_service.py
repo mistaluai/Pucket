@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from schemas.labels import (
+from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
     DeletePromptLabelResponse,

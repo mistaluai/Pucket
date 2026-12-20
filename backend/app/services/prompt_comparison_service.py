@@ -1,20 +1,20 @@
 import asyncio
 import re
-from models.constants import SLUG_MAX_LENGTH
+from app.models.constants import SLUG_MAX_LENGTH
 
 import difflib
 from datetime import datetime
 from typing import Any, Dict, Literal, Tuple
 
-from interfaces.services.prompt_comparison_service import (
+from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from repositories.mock.prompt_mock_repository import (
+from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     PromptRecord,
     PromptVersionRecord,
 )
-from schemas.prompt_comparison import (
+from app.schemas.prompt_comparison import (
     ComparedVersionInfo,
     ConfigDiff,
     ConfigFieldChange,
@@ -22,8 +22,8 @@ from schemas.prompt_comparison import (
     TemplateDiff,
     TemplateDiffLine,
 )
-from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.validators import validate_non_blank_str, validate_slug
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.validators import validate_non_blank_str, validate_slug
 
 ResolvedBy = Literal["version", "label", "latest"]
 _LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")

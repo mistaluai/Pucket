@@ -1,31 +1,31 @@
-from core.dependencies import (
+from app.core.dependencies import (
     get_prompt_comparison_service,
     get_prompt_version_service,
     require_project_role,
 )
 from fastapi import APIRouter, Depends, Path, Query, status
 
-from interfaces.services.prompt_version_service import (
+from app.interfaces.services.prompt_version_service import (
     PromptVersionServiceProtocol,
 )
-from interfaces.services.prompt_comparison_service import (
+from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
 
-from schemas.common import PaginatedResponse
-from schemas.prompt_version import (
+from app.schemas.common import PaginatedResponse
+from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
     PromptVersionResponse,
     PromptVersionSummary,
 )
-from repositories.mock.project_mock_repository import ProjectMemberRecord
-from schemas.projects import ProjectRole
-from routers.params import (
+from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.schemas.projects import ProjectRole
+from app.routers.params import (
     LabelPath,
     SlugPath,
     CompareRefQuery,
 )
-from schemas.prompt_comparison import PromptComparisonResponse
+from app.schemas.prompt_comparison import PromptComparisonResponse
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/versions",

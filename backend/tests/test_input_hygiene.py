@@ -2,16 +2,16 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from core.config import Settings
-from main import create_app
-from models.constants import (
+from app.core.config import Settings
+from app.main import create_app
+from app.models.constants import (
     MAX_CONFIG_BYTES,
     MAX_JSON_DEPTH,
     MAX_TEMPLATE_LENGTH,
 )
-from repositories.mock.evaluation_mock_repository import SEED_EVALUATION_SCHEMA_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from schemas.hygiene import reject_nul_bytes, validate_json_value
+from app.repositories.mock.evaluation_mock_repository import SEED_EVALUATION_SCHEMA_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.schemas.hygiene import reject_nul_bytes, validate_json_value
 
 
 def _nested_dict(depth: int) -> dict:

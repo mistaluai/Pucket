@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-from models.constants import MAX_REQUEST_BODY_BYTES
+from app.models.constants import MAX_REQUEST_BODY_BYTES
 
 
 class Settings(BaseSettings):

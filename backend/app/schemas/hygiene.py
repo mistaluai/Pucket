@@ -2,7 +2,7 @@ import json
 import math
 from typing import Any
 
-from models.constants import MAX_JSON_DEPTH
+from app.models.constants import MAX_JSON_DEPTH
 
 
 def reject_nul_bytes(value: str, field_name: str = "Field") -> str:

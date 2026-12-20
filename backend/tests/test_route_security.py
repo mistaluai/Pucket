@@ -8,13 +8,13 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPBearer
 from starlette.routing import Route
 
-from main import app
-from repositories.mock.auth_mock_repository import SEED_COLLAB_ID
-from repositories.mock.evaluation_mock_repository import (
+from app.main import app
+from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID
+from app.repositories.mock.evaluation_mock_repository import (
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
 )
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 RouteKey = tuple[str, str]
 

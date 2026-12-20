@@ -2,15 +2,15 @@ from datetime import datetime, timezone
 from typing import Optional, cast
 from uuid import UUID
 
-from interfaces.services.evaluation_service import EvaluationServiceProtocol
-from repositories.mock.evaluation_mock_repository import (
+from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.repositories.mock.evaluation_mock_repository import (
     EvaluationSchemaRecord,
     MockEvaluationRepository,
     PayloadExpiredError,
     RunRecord,
 )
-from schemas.common import CursorPaginatedResponse
-from schemas.evaluations import (
+from app.schemas.common import CursorPaginatedResponse
+from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
     CreateEvaluationSchemaRequest,
     CreateRunRequest,
@@ -21,7 +21,7 @@ from schemas.evaluations import (
     RunStatus,
     UpdateEvaluationSchemaRequest,
 )
-from services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
+from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 
 
 class EvaluationService(EvaluationServiceProtocol):

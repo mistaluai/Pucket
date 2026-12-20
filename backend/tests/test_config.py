@@ -1,5 +1,5 @@
-from core.config import Settings, get_settings
-from models.constants import MAX_REQUEST_BODY_BYTES
+from app.core.config import Settings, get_settings
+from app.models.constants import MAX_REQUEST_BODY_BYTES
 
 
 def test_settings_defaults(monkeypatch, tmp_path):

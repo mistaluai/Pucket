@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from schemas.auth import validate_email_address
-from schemas.hygiene import reject_nul_bytes
+from app.schemas.auth import validate_email_address
+from app.schemas.hygiene import reject_nul_bytes
 
 
 class ProjectRole(str, Enum):
