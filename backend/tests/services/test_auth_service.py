@@ -12,6 +12,11 @@ from services.errors import BadRequestError, ConflictError, UnauthorizedError
 from interfaces.repositories.errors import DuplicateEntityError
 from schemas.auth import MAX_PASSWORD_LENGTH
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
+
 
 class FakeClock:
     def now(self) -> datetime:
@@ -182,3 +187,91 @@ async def test_register_and_login_reject_oversized_password_before_hashing():
     sessions.create_session.assert_not_called()
     assert hasher.hash_calls == 0
     assert hasher.verify_calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_email", [None, 123, ["user@example.com"]])
+async def test_login_rejects_non_string_email_before_repo_or_hashing(bad_email):
+    service, _, users, sessions, hasher = _build_service()
+
+    with pytest.raises(BadRequestError, match="Email"):
+        await service.login(email=bad_email, password="securepassword123")
+
+    users.get_by_email.assert_not_called()
+    sessions.create_session.assert_not_called()
+    assert hasher.hash_calls == 0
+    assert hasher.verify_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_dummy_password_hash_cache_persists_across_service_instances():
+    repository = MockAuthRepository()
+    shared_hasher = FakeHasher()
+    service_one = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=shared_hasher,
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    service_two = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=shared_hasher,
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+
+    with pytest.raises(UnauthorizedError):
+        await service_one.login("missing1@example.com", "wrongpassword")
+    with pytest.raises(UnauthorizedError):
+        await service_two.login("missing2@example.com", "wrongpassword")
+
+    assert shared_hasher.hash_calls == 1
+    assert shared_hasher.verify_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_password_hashing_respects_executor_concurrency_bound():
+    lock = threading.Lock()
+    active = 0
+    peak_active = 0
+
+    class SlowTrackingHasher:
+        def hash(self, password: str) -> str:
+            nonlocal active, peak_active
+            with lock:
+                active += 1
+                peak_active = max(peak_active, active)
+            try:
+                time.sleep(0.05)
+                return f"hashed:{password}"
+            finally:
+                with lock:
+                    active -= 1
+
+        def verify(self, password: str, password_hash: str) -> bool:
+            return password_hash == f"hashed:{password}"
+
+    repository = MockAuthRepository()
+    with ThreadPoolExecutor(max_workers=2) as bounded_executor:
+        service = AuthService(
+            users=repository,
+            sessions=repository,
+            password_hasher=SlowTrackingHasher(),
+            token_generator=TokenGenerator(),
+            clock=FakeClock(),
+            hasher_executor=bounded_executor,
+        )
+        await asyncio.gather(
+            *(
+                service.register(
+                    email=f"user{i}@example.com",
+                    password="securepassword123",
+                    full_name=None,
+                )
+                for i in range(6)
+            )
+        )
+
+    assert peak_active == 2

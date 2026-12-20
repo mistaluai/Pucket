@@ -21,7 +21,28 @@ from schemas.auth import (
 )
 from services.errors import BadRequestError, ConflictError, UnauthorizedError
 from services.validators import normalize_email, validate_email
-from models.constants import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
+from models.constants import (
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    ARGON2_MAX_CONCURRENCY,
+)
+from concurrent.futures import Executor, ThreadPoolExecutor
+from typing import Any, Callable, TypeVar
+from weakref import WeakKeyDictionary
+
+_T = TypeVar("_T")
+_DUMMY_HASH_BY_HASHER: WeakKeyDictionary[object, str] = WeakKeyDictionary()
+_DEFAULT_HASHER_EXECUTOR: ThreadPoolExecutor | None = None
+
+
+def _get_default_hasher_executor() -> ThreadPoolExecutor:
+    global _DEFAULT_HASHER_EXECUTOR
+    if _DEFAULT_HASHER_EXECUTOR is None:
+        _DEFAULT_HASHER_EXECUTOR = ThreadPoolExecutor(
+            max_workers=ARGON2_MAX_CONCURRENCY,
+            thread_name_prefix="argon2",
+        )
+    return _DEFAULT_HASHER_EXECUTOR
 
 
 class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
@@ -36,6 +57,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         clock: ClockProtocol,
         access_token_ttl: timedelta = timedelta(minutes=30),
         dummy_password_hash: str | None = None,
+        hasher_executor: Executor | None = None,
     ) -> None:
         self._users = users
         self._sessions = sessions
@@ -44,6 +66,11 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         self._clock = clock
         self._access_token_ttl = access_token_ttl
         self._dummy_password_hash = dummy_password_hash
+        self._hasher_executor: Executor = (
+            hasher_executor
+            if hasher_executor is not None
+            else _get_default_hasher_executor()
+        )
 
     @staticmethod
     def _validate_password(password: str) -> str:
@@ -89,13 +116,33 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             created_at=user.created_at,
         )
 
+    async def _run_hasher(self, func: Callable[..., _T], *args: Any) -> _T:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._hasher_executor, func, *args)
+
     async def _get_dummy_password_hash(self) -> str:
-        if self._dummy_password_hash is None:
-            self._dummy_password_hash = await asyncio.to_thread(
-                self._password_hasher.hash,
-                secrets.token_urlsafe(32),
-            )
-        return self._dummy_password_hash
+        if self._dummy_password_hash is not None:
+            return self._dummy_password_hash
+
+        try:
+            cached = _DUMMY_HASH_BY_HASHER.get(self._password_hasher)
+        except TypeError:
+            cached = None
+
+        if cached is not None:
+            self._dummy_password_hash = cached
+            return cached
+
+        computed = await self._run_hasher(
+            self._password_hasher.hash,
+            secrets.token_urlsafe(32),
+        )
+        self._dummy_password_hash = computed
+        try:
+            _DUMMY_HASH_BY_HASHER[self._password_hasher] = computed
+        except TypeError:
+            pass
+        return computed
 
     async def register(
         self, email: str, password: str, full_name: str | None
@@ -105,7 +152,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         normalized_full_name = self._normalize_full_name(full_name)
         if self._users.get_by_email(normalized_email) is not None:
             raise ConflictError("Email already registered")
-        password_hash = await asyncio.to_thread(
+        password_hash = await self._run_hasher(
             self._password_hasher.hash, validated_password
         )
         try:
@@ -120,13 +167,15 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
 
     async def login(self, email: str, password: str) -> TokenResponse:
         validated_password = self._validate_login_password(password)
+        if not isinstance(email, str):
+            raise BadRequestError("Email must be a string")
         user = self._users.get_by_email(normalize_email(email))
         password_hash = (
             user.password_hash
             if user is not None
             else await self._get_dummy_password_hash()
         )
-        valid_password = await asyncio.to_thread(
+        valid_password = await self._run_hasher(
             self._password_hasher.verify,
             validated_password,
             password_hash,
