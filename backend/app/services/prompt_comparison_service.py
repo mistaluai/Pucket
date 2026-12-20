@@ -140,8 +140,6 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                     "Version number reference cannot have leading zeros."
                 )
             version_number = int(cleaned)
-
-            version_number = int(cleaned)
             if version_number < 1:
                 raise NotFoundError(
                     f"Prompt version {version_number} not found for prompt "
