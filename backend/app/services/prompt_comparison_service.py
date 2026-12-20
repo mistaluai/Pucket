@@ -1,3 +1,7 @@
+import asyncio
+import re
+from models.constants import SLUG_MAX_LENGTH
+
 import difflib
 from datetime import datetime
 from typing import Any, Dict, Literal, Tuple
@@ -22,6 +26,7 @@ from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.validators import validate_non_blank_str, validate_slug
 
 ResolvedBy = Literal["version", "label", "latest"]
+_LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")
 
 
 class PromptComparisonService(PromptComparisonServiceProtocol):
@@ -125,8 +130,17 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         if not isinstance(ref, str) or not ref.strip():
             raise BadRequestError("Reference cannot be blank.")
         cleaned = ref.strip()
-
+        if len(cleaned) > SLUG_MAX_LENGTH:
+            raise BadRequestError(
+                f"Reference must be at most {SLUG_MAX_LENGTH} characters long."
+            )
         if cleaned.isascii() and cleaned.isdigit():
+            if len(cleaned) > 1 and cleaned.startswith("0"):
+                raise BadRequestError(
+                    "Version number reference cannot have leading zeros."
+                )
+            version_number = int(cleaned)
+
             version_number = int(cleaned)
             if version_number < 1:
                 raise NotFoundError(
@@ -224,12 +238,25 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         )
 
     @staticmethod
+    def _split_template_lines(template: str) -> list[str]:
+        if not template:
+            return []
+        lines = _LINE_BREAK_RE.split(template)
+        if lines and lines[-1] == "":
+            lines.pop()
+        return lines
+
+    @staticmethod
     def _compute_template_diff(
         base_version: PromptVersionRecord,
         target_version: PromptVersionRecord,
     ) -> TemplateDiff:
-        base_lines = base_version.template.splitlines()
-        target_lines = target_version.template.splitlines()
+        base_lines = PromptComparisonService._split_template_lines(
+            base_version.template
+        )
+        target_lines = PromptComparisonService._split_template_lines(
+            target_version.template
+        )
         matcher = difflib.SequenceMatcher(None, base_lines, target_lines)
         diff_lines: list[TemplateDiffLine] = []
         added_lines = removed_lines = unchanged_lines = 0
@@ -272,14 +299,39 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                 lineterm="",
             )
         )
+        has_changes = base_version.template != target_version.template
+        line_diff_has_changes = added_lines > 0 or removed_lines > 0
+        whitespace_only_changes = has_changes and not line_diff_has_changes
         return TemplateDiff(
-            has_changes=added_lines > 0 or removed_lines > 0,
+            has_changes=has_changes,
             unified_diff=unified_diff,
             lines=diff_lines,
             added_lines=added_lines,
             removed_lines=removed_lines,
             unchanged_lines=unchanged_lines,
+            whitespace_only_changes=whitespace_only_changes,
         )
+
+    @staticmethod
+    def _config_values_equal(left: Any, right: Any) -> bool:
+        """Compare JSON-like config values while distinguishing bool from int/float."""
+        if isinstance(left, bool) or isinstance(right, bool):
+            return type(left) is type(right) and left == right
+        if isinstance(left, dict) and isinstance(right, dict):
+            if left.keys() != right.keys():
+                return False
+            return all(
+                PromptComparisonService._config_values_equal(left[k], right[k])
+                for k in left
+            )
+        if isinstance(left, list) and isinstance(right, list):
+            if len(left) != len(right):
+                return False
+            return all(
+                PromptComparisonService._config_values_equal(a, b)
+                for a, b in zip(left, right)
+            )
+        return bool(left == right)
 
     @staticmethod
     def _compute_config_diff(
@@ -292,7 +344,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         changed = {
             key: ConfigFieldChange(base=base_config[key], target=target_config[key])
             for key in sorted(base_keys & target_keys)
-            if base_config[key] != target_config[key]
+            if not PromptComparisonService._config_values_equal(
+                base_config[key], target_config[key]
+            )
         }
         return ConfigDiff(
             has_changes=bool(added or removed or changed),
@@ -318,7 +372,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         prompt = self._require_prompt(project_id, prompt_name)
         base_version, base_resolved_by = self._resolve_reference(prompt, base_ref)
         target_version, target_resolved_by = self._resolve_reference(prompt, target_ref)
-        template_diff = self._compute_template_diff(base_version, target_version)
+        template_diff = await asyncio.to_thread(
+            self._compute_template_diff, base_version, target_version
+        )
         config_diff = self._compute_config_diff(
             base_version.config, target_version.config
         )

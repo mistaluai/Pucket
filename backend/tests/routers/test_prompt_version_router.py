@@ -366,6 +366,11 @@ def test_compare_missing_refs_or_prompt_returns_404(client, owner_headers, param
         {"target": "2"},
         {"base": "", "target": "2"},
         {"base": "1", "target": ""},
+        {"base": "   ", "target": "2"},
+        {"base": "1", "target": "\t\n"},
+        {"base": "1" * 101, "target": "2"},
+        {"base": "1" * 5000, "target": "2"},
+        {"base": "production\x00", "target": "2"},
     ],
 )
 def test_compare_missing_or_empty_query_params_return_422(
@@ -436,3 +441,15 @@ def test_compare_enforces_auth_and_rbac(client, collab_headers):
         client.get(url, params=params, headers=outsider_headers).status_code
         == status.HTTP_403_FORBIDDEN
     )
+
+
+@pytest.mark.parametrize("leading_zero", ["00", "01", "002"])
+def test_compare_leading_zero_numeric_ref_returns_400(
+    client, owner_headers, leading_zero
+):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params={"base": leading_zero, "target": "2"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST

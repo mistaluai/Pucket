@@ -29,7 +29,7 @@ from services.project_service import ProjectService
 from services.prompt_label_service import PromptLabelService
 from services.prompt_service import PromptService
 from services.prompt_version_service import PromptVersionService
-from services.prompt_comparison import PromptComparisonService
+from services.prompt_comparison_service import PromptComparisonService
 
 from interfaces.services.evaluation_service import EvaluationServiceProtocol
 from services.evaluation_service import EvaluationService

@@ -24,6 +24,7 @@ class TemplateDiffLine(BaseModel):
 
 class TemplateDiff(BaseModel):
     has_changes: bool
+    whitespace_only_changes: bool = False
     unified_diff: str
     lines: List[TemplateDiffLine]
     added_lines: int
