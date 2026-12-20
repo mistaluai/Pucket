@@ -29,5 +29,8 @@ jobs:
       - name: Check formatting with Black
         run: black --check backend
 
+      - name: Type check with Pyrefly
+        run: pyrefly check
+
       - name: Run pytest
         run: pytest backend/tests -v

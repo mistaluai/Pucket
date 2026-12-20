@@ -47,7 +47,7 @@ class EvaluationService(EvaluationServiceProtocol):
         if isinstance(value, UUID):
             return value
         try:
-            return UUID(str(value))
+            return UUID(value)
         except (TypeError, ValueError, AttributeError) as exc:
             raise BadRequestError(f"{field_name} must be a valid UUID.") from exc
 

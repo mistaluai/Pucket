@@ -78,18 +78,6 @@ def test_revoke_marks_session_revoked():
     assert revoked.revoked_at is not None
 
 
-def test_compatibility_token_lookup_rejects_expired_session():
-    repository = MockAuthRepository()
-    token = "expired-token"
-    repository.create_session(
-        SEED_OWNER_ID,
-        _token_hash(token),
-        datetime.now(timezone.utc) - timedelta(seconds=1),
-    )
-
-    assert repository.get_user_by_token(token) is None
-
-
 def test_reset_removes_users_and_sessions_created_during_test():
     repository = MockAuthRepository()
     user = repository.create_user(

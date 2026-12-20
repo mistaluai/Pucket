@@ -1,5 +1,4 @@
-from datetime import datetime, timedelta, timezone
-import hashlib
+from datetime import datetime, timezone
 from typing import Dict
 from uuid import UUID, uuid4
 
@@ -113,29 +112,3 @@ class MockAuthRepository:
             self._sessions_by_id[session_id] = session.model_copy(
                 update={"revoked_at": datetime.now(timezone.utc)}
             )
-
-    # Compatibility methods used by existing project services and tests.
-    def get_user_by_email(self, email: str) -> UserRecord | None:
-        return self.get_by_email(email)
-
-    def get_user_by_id(self, user_id: UUID) -> UserRecord | None:
-        return self.get_by_id(user_id)
-
-    def create_token(self, user_id: UUID) -> str:
-        token = f"mock-token-{uuid4()}"
-        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        self.create_session(
-            user_id=user_id,
-            token_hash=token_hash,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
-        )
-        return token
-
-    def get_user_by_token(self, token: str) -> UserRecord | None:
-        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        session = self.get_by_token_hash(token_hash)
-        if session is None or session.revoked_at is not None:
-            return None
-        if session.expires_at <= datetime.now(timezone.utc):
-            return None
-        return self.get_by_id(session.user_id)

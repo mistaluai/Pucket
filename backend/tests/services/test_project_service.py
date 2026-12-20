@@ -118,12 +118,10 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
     assert added.user_id == new_user.id
     assert added.role == ProjectRole.COLLABORATOR
     users_spy.get_by_email.assert_called_once_with("member@example.com")
-    users_spy.get_user_by_email.assert_not_called()
 
     members = await svc.list_members(SEED_PROJECT_ID)
     assert new_user.id in [member.user_id for member in members.items]
     assert users_spy.get_by_id.call_count == 3
-    users_spy.get_user_by_id.assert_not_called()
 
     with pytest.raises(ConflictError):
         await svc.add_member(

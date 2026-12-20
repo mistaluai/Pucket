@@ -22,7 +22,7 @@ def test_lifespan_tracks_startup_and_shutdown():
         response = test_client.get("/health")
         assert response.status_code == status.HTTP_200_OK
 
-    assert test_app.state.started is False
+    assert getattr(test_app.state, "started") is False
 
 
 def test_cors_middleware_registered_on_app():

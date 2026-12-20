@@ -17,7 +17,9 @@ def test_seed_data_and_schema_version_are_available():
     schema = repository.get_schema(SEED_EVALUATION_SCHEMA_ID)
     assert schema is not None
     assert schema.latest_version == 1
-    assert repository.get_schema_version(schema.id, 1).fields["type"] == "object"
+    v1 = repository.get_schema_version(schema.id, 1)
+    assert v1 is not None
+    assert v1.fields["type"] == "object"
     assert len(repository.list_runs("project-123")[0]) == 3
 
 
@@ -44,9 +46,9 @@ def test_schema_versions_are_immutable_and_archive_blocks_new_versions():
     fields["fields"].append("mutated")
 
     assert version.version == 2
-    assert repository.get_schema_version(schema.id, 2).fields == {
-        "fields": ["score", "reason"]
-    }
+    v2 = repository.get_schema_version(schema.id, 2)
+    assert v2 is not None
+    assert v2.fields == {"fields": ["score", "reason"]}
     repository.update_schema(schema.id, archived_at=datetime.now(timezone.utc))
     with pytest.raises(ValueError):
         repository.create_schema_version(schema.id, {})
@@ -70,8 +72,12 @@ def test_run_payload_and_scores_are_defensively_copied():
     scores["accuracy"] = 0
     variables["question"] = "changed"
 
-    assert repository.get_run(run.id).eval_scores == {"accuracy": 0.8}
-    assert repository.get_run_payload(run.id).input_variables == {"question": "hello"}
+    fetched_run = repository.get_run(run.id)
+    fetched_payload = repository.get_run_payload(run.id)
+    assert fetched_run is not None
+    assert fetched_payload is not None
+    assert fetched_run.eval_scores == {"accuracy": 0.8}
+    assert fetched_payload.input_variables == {"question": "hello"}
 
 
 def test_cursor_pagination_is_stable_and_filters_runs():
@@ -155,7 +161,9 @@ def test_restore_schema_clears_archived_at_and_is_idempotent():
     assert v2.version == 2
 
     # Restoring an already-active schema does not mutate updated_at
-    before_updated_at = repository.get_schema(schema.id).updated_at
+    current_schema = repository.get_schema(schema.id)
+    assert current_schema is not None
+    before_updated_at = current_schema.updated_at
     restored_again = repository.restore_schema(schema.id)
     assert restored_again is not None
     assert restored_again.archived_at is None
