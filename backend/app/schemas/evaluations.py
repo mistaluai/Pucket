@@ -144,6 +144,8 @@ class CreateRunRequest(BaseModel):
     ) -> Optional[Dict[str, Any]]:
         if value is None:
             return None
+        if any(not isinstance(key, str) or not key.strip() for key in value):
+            raise ValueError("Evaluation score names must be non-blank strings.")
         return validate_json_value(
             value, field_name="Evaluation scores", max_bytes=MAX_EVAL_SCORES_BYTES
         )
@@ -166,6 +168,8 @@ class CreateRunRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_evaluation_schema_dependencies(self) -> "CreateRunRequest":
+        if self.status == "success" and self.error_code is not None:
+            raise ValueError("error_code cannot be set when status is 'success'")
         if self.evaluation_schema_id is None:
             if self.evaluation_schema_version is not None:
                 raise ValueError(

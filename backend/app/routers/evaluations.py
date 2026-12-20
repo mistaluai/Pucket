@@ -18,6 +18,7 @@ from schemas.evaluations import (
     UpdateEvaluationSchemaRequest,
 )
 from schemas.projects import ProjectRole
+from routers.params import OptionalNonBlankQuery
 
 router = APIRouter(
     prefix="/projects/{project_id}",
@@ -164,11 +165,11 @@ async def create_run(
 )
 async def list_runs(
     project_id: str,
-    prompt_name: Optional[str] = Query(default=None),
-    prompt_version_id: Optional[str] = Query(default=None),
+    prompt_name: OptionalNonBlankQuery = None,
+    prompt_version_id: OptionalNonBlankQuery = None,
     status: Optional[RunStatus] = Query(default=None),
     source: Optional[RunSource] = Query(default=None),
-    model: Optional[str] = Query(default=None),
+    model: OptionalNonBlankQuery = None,
     evaluation_schema_id: Optional[UUID] = Query(default=None),
     cursor: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),

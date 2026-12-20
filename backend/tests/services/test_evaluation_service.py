@@ -22,6 +22,9 @@ from schemas.evaluations import (
 from services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from services.evaluation_service import EvaluationService
 
+from pydantic import ValidationError
+from typing import Any, cast
+
 
 @pytest.fixture()
 def prompt_repo() -> MockPromptRepository:
@@ -288,11 +291,10 @@ async def test_direct_service_calls_validate_identifiers_and_pagination(
     evaluation_service: EvaluationService,
 ):
     with pytest.raises(BadRequestError):
-        await evaluation_service.get_schema(SEED_PROJECT_ID, "not-a-uuid")
+        await evaluation_service.get_schema(SEED_PROJECT_ID, cast(Any, "not-a-uuid"))
 
     with pytest.raises(BadRequestError):
-        await evaluation_service.get_run(SEED_PROJECT_ID, "not-a-uuid")
-
+        await evaluation_service.get_run(SEED_PROJECT_ID, cast(Any, "not-a-uuid"))
     with pytest.raises(BadRequestError):
         await evaluation_service.list_schemas(SEED_PROJECT_ID, limit=0)
 
@@ -300,7 +302,7 @@ async def test_direct_service_calls_validate_identifiers_and_pagination(
         await evaluation_service.list_runs(SEED_PROJECT_ID, limit=101)
 
     with pytest.raises(BadRequestError):
-        await evaluation_service.list_runs(SEED_PROJECT_ID, status="pending")
+        await evaluation_service.list_runs(SEED_PROJECT_ID, status=cast(Any, "pending"))
 
 
 @pytest.mark.asyncio
@@ -327,18 +329,25 @@ async def test_run_schema_version_and_score_validation(
             ),
         )
 
-    with pytest.raises(BadRequestError):
-        await evaluation_service.create_run(
-            SEED_PROJECT_ID,
-            CreateRunRequest(
-                prompt_version_id="version-welcome-001",
-                source="sdk",
-                status="success",
-                model="gpt-4.1",
-                latency_ms=10,
-                evaluation_schema_id=SEED_EVALUATION_SCHEMA_ID,
-                eval_scores={"": 0.5},
-            ),
+    with pytest.raises(ValidationError):
+        CreateRunRequest(
+            prompt_version_id="version-welcome-001",
+            source="sdk",
+            status="success",
+            model="gpt-4.1",
+            latency_ms=10,
+            evaluation_schema_id=SEED_EVALUATION_SCHEMA_ID,
+            eval_scores={"": 0.5},
+        )
+
+    with pytest.raises(ValidationError):
+        CreateRunRequest(
+            prompt_version_id="version-welcome-001",
+            source="sdk",
+            status="success",
+            model="gpt-4.1",
+            latency_ms=10,
+            error_code="UNEXPECTED",
         )
 
 
@@ -457,3 +466,16 @@ async def test_restore_schema_re_enables_updates_and_runs_and_enforces_isolation
         await evaluation_service.restore_schema(
             SEED_PROJECT_ID, UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         )
+
+
+@pytest.mark.asyncio
+async def test_list_runs_preserves_stripped_string_filters(
+    evaluation_service: EvaluationService,
+):
+    result = await evaluation_service.list_runs(
+        SEED_PROJECT_ID,
+        prompt_name="  welcome-email  ",
+        prompt_version_id="  version-welcome-001  ",
+        model="  gpt-4.1  ",
+    )
+    assert [run.id for run in result.items] == list(reversed(SEED_RUN_IDS))

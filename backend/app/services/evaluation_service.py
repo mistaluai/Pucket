@@ -387,13 +387,14 @@ class EvaluationService(EvaluationServiceProtocol):
         limit: int = 50,
     ) -> CursorPaginatedResponse[RunResponse]:
         project_id = self._validate_project_id(project_id)
-        for value, field_name in (
-            (prompt_name, "Prompt name"),
-            (prompt_version_id, "Prompt version ID"),
-            (model, "Model"),
-        ):
-            if value is not None:
-                validate_non_blank_str(value, field_name)
+        if prompt_name is not None:
+            prompt_name = validate_non_blank_str(prompt_name, "Prompt name")
+        if prompt_version_id is not None:
+            prompt_version_id = validate_non_blank_str(
+                prompt_version_id, "Prompt version ID"
+            )
+        if model is not None:
+            model = validate_non_blank_str(model, "Model")
         if status is not None and status not in VALID_RUN_STATUSES:
             raise BadRequestError(f"Invalid run status '{status}'.")
         if source is not None and source not in VALID_RUN_SOURCES:

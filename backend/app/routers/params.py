@@ -35,3 +35,20 @@ CompareRefQuery = Annotated[
     ),
     AfterValidator(_validate_compare_ref),
 ]
+
+
+def _validate_optional_non_blank_query(value: str | None) -> str | None:
+    if value is None:
+        return None
+    reject_nul_bytes(value, "Query filter")
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Query filter cannot be blank.")
+    return cleaned
+
+
+OptionalNonBlankQuery = Annotated[
+    str | None,
+    Query(min_length=1, max_length=SLUG_MAX_LENGTH),
+    AfterValidator(_validate_optional_non_blank_query),
+]

@@ -240,6 +240,35 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
             "latency_ms": 10,
             "eval_scores": {"accuracy": 0.9},
         },
+        # error_code set on success run
+        {
+            "prompt_version_id": "version-welcome-001",
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "error_code": "TIMEOUT",
+        },
+        # blank eval_scores key
+        {
+            "prompt_version_id": "version-welcome-001",
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "evaluation_schema_id": str(SEED_EVALUATION_SCHEMA_ID),
+            "eval_scores": {"": 0.5},
+        },
+        # whitespace-only eval_scores key
+        {
+            "prompt_version_id": "version-welcome-001",
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "evaluation_schema_id": str(SEED_EVALUATION_SCHEMA_ID),
+            "eval_scores": {"   ": 0.5},
+        },
     ],
 )
 def test_create_run_validation_errors_return_422(client, owner_headers, bad_body):
@@ -419,3 +448,39 @@ def test_restore_evaluation_schema_lifecycle_and_rbac(
         client.post(runs_url, json=run_payload, headers=owner_headers).status_code
         == status.HTTP_201_CREATED
     )
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"prompt_name": ""},
+        {"prompt_name": "   "},
+        {"prompt_version_id": ""},
+        {"prompt_version_id": "\t\n"},
+        {"model": ""},
+        {"model": "   "},
+        {"model": "gpt-4.1\x00"},
+    ],
+)
+def test_list_runs_blank_or_nul_filters_return_422(client, owner_headers, params):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/runs",
+        params=params,
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_list_runs_strips_whitespace_in_query_filters(client, owner_headers):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/runs",
+        params={
+            "prompt_name": "  welcome-email  ",
+            "prompt_version_id": "  version-welcome-001  ",
+            "model": "  gpt-4.1  ",
+            "status": "success",
+        },
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in resp.json()["items"]] == [str(SEED_RUN_IDS[0])]
