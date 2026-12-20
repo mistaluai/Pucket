@@ -1,12 +1,20 @@
 from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from repositories.mock.prompt_mock_repository import MockPromptRepository
+from repositories.mock.prompt_mock_repository import (
+    MockPromptRepository,
+    PromptRecord,
+)
 from schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
     DeletePromptLabelResponse,
 )
 from services.errors import BadRequestError, ConflictError, NotFoundError
-from services.validators import validate_label, validate_non_blank_str, validate_slug
+from services.validators import (
+    validate_label,
+    validate_non_blank_str,
+    validate_slug,
+    validate_positive_int,
+)
 
 
 class PromptLabelService(PromptLabelServiceProtocol):
@@ -15,18 +23,7 @@ class PromptLabelService(PromptLabelServiceProtocol):
     def __init__(self, repository: MockPromptRepository) -> None:
         self._repository = repository
 
-    @staticmethod
-    def _validate_version_number(version_number: object) -> int:
-        """Validate service-level calls that bypass Pydantic request parsing."""
-        if (
-            isinstance(version_number, bool)
-            or not isinstance(version_number, int)
-            or version_number < 1
-        ):
-            raise BadRequestError("Version number must be a positive integer.")
-        return version_number
-
-    def _require_active_prompt(self, project_id: str, prompt_name: str):
+    def _require_active_prompt(self, project_id: str, prompt_name: str) -> PromptRecord:
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
@@ -44,7 +41,7 @@ class PromptLabelService(PromptLabelServiceProtocol):
     def _validate_request(request: AssignPromptLabelRequest) -> int:
         if not isinstance(request, AssignPromptLabelRequest):
             raise BadRequestError("Request must be an AssignPromptLabelRequest.")
-        return PromptLabelService._validate_version_number(request.version_number)
+        return validate_positive_int(request.version_number, "Version number")
 
     async def assign_label(
         self,

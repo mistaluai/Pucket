@@ -5,6 +5,7 @@ from repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from schemas.labels import AssignPromptLabelRequest
 from services.errors import BadRequestError, ConflictError, NotFoundError
 from services.prompt_label_service import PromptLabelService
+from typing import Any
 
 
 @pytest.fixture()
@@ -118,3 +119,52 @@ async def test_delete_label_validates_missing_and_archived_resources(
 
     with pytest.raises(ConflictError):
         await service.delete_label(SEED_PROJECT_ID, "old-archived-prompt", "production")
+
+
+@pytest.mark.asyncio
+async def test_delete_label_removes_existing_label_and_is_not_repeatable(
+    service: PromptLabelService,
+):
+    deleted = await service.delete_label(SEED_PROJECT_ID, "welcome-email", "production")
+    assert deleted.status == "deleted"
+    assert deleted.project_id == SEED_PROJECT_ID
+    assert deleted.prompt_name == "welcome-email"
+    assert deleted.label_value == "production"
+
+    with pytest.raises(NotFoundError):
+        await service.delete_label(SEED_PROJECT_ID, "welcome-email", "production")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("project_id", "prompt_name", "label_value"),
+    [
+        ("", "welcome-email", "production"),
+        (SEED_PROJECT_ID, "Invalid_Name", "production"),
+        (SEED_PROJECT_ID, "welcome-email", "latest"),
+        (SEED_PROJECT_ID, "welcome-email", "01"),
+    ],
+)
+async def test_delete_label_validates_direct_service_inputs(
+    service: PromptLabelService,
+    project_id: str,
+    prompt_name: str,
+    label_value: str,
+):
+    with pytest.raises(BadRequestError):
+        await service.delete_label(project_id, prompt_name, label_value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_version", [True, False, "1"])
+async def test_assign_label_rejects_bool_and_non_int_version_number(
+    service: PromptLabelService,
+    bad_version: Any,
+):
+    with pytest.raises(BadRequestError):
+        await service.assign_label(
+            SEED_PROJECT_ID,
+            "code-reviewer",
+            "production",
+            AssignPromptLabelRequest.model_construct(version_number=bad_version),
+        )
