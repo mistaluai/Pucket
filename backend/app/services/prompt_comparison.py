@@ -54,7 +54,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             or not isinstance(prompt.id, str)
             or not prompt.id.strip()
         ):
-            raise BadRequestError("Prompt record does not belong to the requested scope.")
+            raise BadRequestError(
+                "Prompt record does not belong to the requested scope."
+            )
         return prompt
 
     def _get_version(
@@ -90,7 +92,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             or version.prompt_name != project.name
             or version.prompt_id != project.id
         ):
-            raise BadRequestError("Prompt version does not belong to the requested prompt.")
+            raise BadRequestError(
+                "Prompt version does not belong to the requested prompt."
+            )
         if (
             isinstance(version.version_number, bool)
             or not isinstance(version.version_number, int)
@@ -130,7 +134,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                     f"'{project.name}' in project '{project.project_id}'."
                 )
             return (
-                self._require_version(project, version_number, context="Prompt version"),
+                self._require_version(
+                    project, version_number, context="Prompt version"
+                ),
                 "version",
             )
 
@@ -141,7 +147,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                     prompt_name=project.name,
                 )
             except Exception as exc:
-                raise self._repository_failure("read the latest prompt version", exc) from exc
+                raise self._repository_failure(
+                    "read the latest prompt version", exc
+                ) from exc
             if (
                 isinstance(latest_version, bool)
                 or not isinstance(latest_version, int)
@@ -152,7 +160,9 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                     f"in project '{project.project_id}'."
                 )
             return (
-                self._require_version(project, latest_version, context="Latest version"),
+                self._require_version(
+                    project, latest_version, context="Latest version"
+                ),
                 "latest",
             )
 
@@ -309,13 +319,17 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         base_version, base_resolved_by = self._resolve_reference(prompt, base_ref)
         target_version, target_resolved_by = self._resolve_reference(prompt, target_ref)
         template_diff = self._compute_template_diff(base_version, target_version)
-        config_diff = self._compute_config_diff(base_version.config, target_version.config)
+        config_diff = self._compute_config_diff(
+            base_version.config, target_version.config
+        )
 
         return PromptComparisonResponse(
             project_id=project_id,
             prompt_name=prompt_name,
             has_changes=template_diff.has_changes or config_diff.has_changes,
-            base=self._to_compared_version_info(base_ref, base_resolved_by, base_version),
+            base=self._to_compared_version_info(
+                base_ref, base_resolved_by, base_version
+            ),
             target=self._to_compared_version_info(
                 target_ref, target_resolved_by, target_version
             ),

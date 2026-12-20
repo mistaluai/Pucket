@@ -38,9 +38,24 @@ async def test_assign_label_creates_then_updates_label(service: PromptLabelServi
     ("project_id", "prompt_name", "label_value", "assignment_request"),
     [
         ("", "code-reviewer", "production", AssignPromptLabelRequest(version_number=1)),
-        (SEED_PROJECT_ID, "Invalid_Name", "production", AssignPromptLabelRequest(version_number=1)),
-        (SEED_PROJECT_ID, "code-reviewer", "latest", AssignPromptLabelRequest(version_number=1)),
-        (SEED_PROJECT_ID, "code-reviewer", "1", AssignPromptLabelRequest(version_number=1)),
+        (
+            SEED_PROJECT_ID,
+            "Invalid_Name",
+            "production",
+            AssignPromptLabelRequest(version_number=1),
+        ),
+        (
+            SEED_PROJECT_ID,
+            "code-reviewer",
+            "latest",
+            AssignPromptLabelRequest(version_number=1),
+        ),
+        (
+            SEED_PROJECT_ID,
+            "code-reviewer",
+            "1",
+            AssignPromptLabelRequest(version_number=1),
+        ),
         (
             SEED_PROJECT_ID,
             "code-reviewer",
@@ -102,6 +117,4 @@ async def test_delete_label_validates_missing_and_archived_resources(
         await service.delete_label(SEED_PROJECT_ID, "missing", "production")
 
     with pytest.raises(ConflictError):
-        await service.delete_label(
-            SEED_PROJECT_ID, "old-archived-prompt", "production"
-        )
+        await service.delete_label(SEED_PROJECT_ID, "old-archived-prompt", "production")

@@ -10,8 +10,7 @@ from services.validators import validate_label, validate_non_blank_str, validate
 
 
 class PromptLabelService(PromptLabelServiceProtocol):
-    """Manage prompt labels.
-    """
+    """Manage prompt labels."""
 
     def __init__(self, repository: MockPromptRepository) -> None:
         self._repository = repository
