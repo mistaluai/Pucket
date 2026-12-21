@@ -385,10 +385,10 @@ class MockEvaluationRepository:
         elif evaluation_schema_version is not None:
             raise ValueError("evaluation_schema_version requires evaluation_schema_id.")
         if self.prompt_repository is not None:
-            prompt_version = self.prompt_repository.get_prompt_version_by_id(
-                prompt_version_id
+            prompt_version = self.prompt_repository.get_prompt_version_by_id_sync(
+                project_id, prompt_version_id
             )
-            if prompt_version is None or prompt_version.project_id != project_id:
+            if prompt_version is None:
                 raise KeyError(
                     f"Prompt version '{prompt_version_id}' not found in project '{project_id}'."
                 )
@@ -490,8 +490,8 @@ class MockEvaluationRepository:
                 for run in records
                 if (
                     (
-                        prompt_version := self.prompt_repository.get_prompt_version_by_id(
-                            run.prompt_version_id
+                        prompt_version := self.prompt_repository.get_prompt_version_by_id_sync(
+                            project_id, run.prompt_version_id
                         )
                     )
                     is not None

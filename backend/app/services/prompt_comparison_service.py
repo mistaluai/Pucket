@@ -1,16 +1,16 @@
 import asyncio
-import re
-from app.models.constants import SLUG_MAX_LENGTH
-
 import difflib
+import re
 from datetime import datetime
 from typing import Any, Dict, Literal, Tuple
 from uuid import UUID
 
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.models.constants import SLUG_MAX_LENGTH
+from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.schemas.prompt_comparison import (
     ComparedVersionInfo,
     ConfigDiff,
@@ -21,17 +21,16 @@ from app.schemas.prompt_comparison import (
 )
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.validators import validate_slug, validate_uuid
-from app.models.prompt import PromptRecord, PromptVersionRecord
 
 ResolvedBy = Literal["version", "label", "latest"]
 _LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")
 
 
 class PromptComparisonService(PromptComparisonServiceProtocol):
-    """Compare immutable prompt versions through the shared repository."""
+    """Compare immutable prompt versions through the UnitOfWork contract."""
 
-    def __init__(self, repository: MockPromptRepository) -> None:
-        self._repository = repository
+    def __init__(self, uow: UnitOfWorkProtocol) -> None:
+        self._uow = uow
 
     @staticmethod
     def _repository_failure(operation: str, exc: Exception) -> ConflictError:
@@ -39,14 +38,16 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             f"Unable to {operation} because the prompt data changed or is unavailable."
         )
 
-    def _get_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord | None:
+    async def _get_prompt(
+        self, project_id: UUID, prompt_name: str
+    ) -> PromptRecord | None:
         try:
-            return self._repository.get_prompt(project_id, prompt_name)
+            return await self._uow.prompts.get_prompt(project_id, prompt_name)
         except Exception as exc:
             raise self._repository_failure("read the prompt", exc) from exc
 
-    def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
-        prompt = self._get_prompt(project_id, prompt_name)
+    async def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
+        prompt = await self._get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
@@ -61,14 +62,14 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             )
         return prompt
 
-    def _get_version(
+    async def _get_version(
         self,
         project_id: UUID,
         prompt_name: str,
         version_number: int,
     ) -> PromptVersionRecord | None:
         try:
-            return self._repository.get_prompt_version(
+            return await self._uow.prompts.get_prompt_version(
                 project_id=project_id,
                 prompt_name=prompt_name,
                 version_number=version_number,
@@ -76,19 +77,11 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         except Exception as exc:
             raise self._repository_failure("read the prompt version", exc) from exc
 
-    def _require_version(
-        self,
+    @staticmethod
+    def _validate_version_record(
         project: PromptRecord,
-        version_number: int,
-        *,
-        context: str,
+        version: PromptVersionRecord,
     ) -> PromptVersionRecord:
-        version = self._get_version(project.project_id, project.name, version_number)
-        if version is None:
-            raise NotFoundError(
-                f"{context} {version_number} not found for prompt '{project.name}' "
-                f"in project '{project.project_id}'."
-            )
         if (
             version.project_id != project.project_id
             or version.prompt_name != project.name
@@ -119,7 +112,24 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             raise BadRequestError("Stored prompt version timestamp is invalid.")
         return version
 
-    def _resolve_reference(
+    async def _require_version(
+        self,
+        project: PromptRecord,
+        version_number: int,
+        *,
+        context: str,
+    ) -> PromptVersionRecord:
+        version = await self._get_version(
+            project.project_id, project.name, version_number
+        )
+        if version is None:
+            raise NotFoundError(
+                f"{context} {version_number} not found for prompt '{project.name}' "
+                f"in project '{project.project_id}'."
+            )
+        return self._validate_version_record(project, version)
+
+    async def _resolve_reference(
         self,
         project: PromptRecord,
         ref: str,
@@ -143,7 +153,7 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                     f"'{project.name}' in project '{project.project_id}'."
                 )
             return (
-                self._require_version(
+                await self._require_version(
                     project, version_number, context="Prompt version"
                 ),
                 "version",
@@ -151,7 +161,7 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
 
         if cleaned == "latest":
             try:
-                latest_version = self._repository.get_latest_version_number(
+                latest_version = await self._uow.prompts.get_latest_prompt_version(
                     project_id=project.project_id,
                     prompt_name=project.name,
                 )
@@ -159,21 +169,12 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                 raise self._repository_failure(
                     "read the latest prompt version", exc
                 ) from exc
-            if (
-                isinstance(latest_version, bool)
-                or not isinstance(latest_version, int)
-                or latest_version < 1
-            ):
+            if latest_version is None:
                 raise NotFoundError(
                     f"No versions found for prompt '{project.name}' "
                     f"in project '{project.project_id}'."
                 )
-            return (
-                self._require_version(
-                    project, latest_version, context="Latest version"
-                ),
-                "latest",
-            )
+            return self._validate_version_record(project, latest_version), "latest"
 
         # Valid labels that do not currently exist remain a 404; malformed labels
         # are rejected before repository access.
@@ -186,32 +187,28 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             )
         validate_slug(cleaned, "Reference")
         try:
-            labels = self._repository.get_labels_for_prompt(
+            version_number = await self._uow.prompts.get_label_version(
                 project_id=project.project_id,
                 prompt_name=project.name,
+                label_value=cleaned,
             )
         except Exception as exc:
             raise self._repository_failure("read prompt labels", exc) from exc
-        if not isinstance(labels, dict):
-            raise BadRequestError("Stored prompt labels must be an object.")
-        for label, version_number in labels.items():
-            if (
-                not isinstance(label, str)
-                or not label.strip()
-                or isinstance(version_number, bool)
-                or not isinstance(version_number, int)
-                or version_number < 1
-            ):
-                raise BadRequestError("Stored prompt label data is malformed.")
-
-        version_number = labels.get(cleaned)
         if version_number is None:
             raise NotFoundError(
                 f"Reference '{ref}' not found for prompt '{project.name}' "
                 f"in project '{project.project_id}'."
             )
+        if (
+            isinstance(version_number, bool)
+            or not isinstance(version_number, int)
+            or version_number < 1
+        ):
+            raise BadRequestError("Stored prompt label data is malformed.")
         return (
-            self._require_version(project, version_number, context="Prompt version"),
+            await self._require_version(
+                project, version_number, context="Prompt version"
+            ),
             "label",
         )
 
@@ -365,9 +362,15 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         if not isinstance(target_ref, str) or not target_ref.strip():
             raise BadRequestError("Target reference cannot be blank.")
 
-        prompt = self._require_prompt(project_id, prompt_name)
-        base_version, base_resolved_by = self._resolve_reference(prompt, base_ref)
-        target_version, target_resolved_by = self._resolve_reference(prompt, target_ref)
+        async with self._uow:
+            prompt = await self._require_prompt(project_id, prompt_name)
+            base_version, base_resolved_by = await self._resolve_reference(
+                prompt, base_ref
+            )
+            target_version, target_resolved_by = await self._resolve_reference(
+                prompt, target_ref
+            )
+
         template_diff = await asyncio.to_thread(
             self._compute_template_diff, base_version, target_version
         )

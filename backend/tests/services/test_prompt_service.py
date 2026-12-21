@@ -1,25 +1,27 @@
+from datetime import datetime, timedelta, timezone
+from typing import Any, cast
+from unittest.mock import AsyncMock
+from uuid import UUID
+
 import pytest
 
+from app.interfaces.repositories.errors import DuplicateEntityError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import (
     DuplicatePromptError,
     MockPromptRepository,
 )
+from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_service import PromptService
-
-from typing import Any, cast
-from unittest.mock import MagicMock
-from datetime import datetime, timezone
-from uuid import UUID
-from app.interfaces.repositories.errors import DuplicateEntityError
-from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 
 PROJECT_A_ID = UUID("77777777-7777-7777-7777-777777777701")
 
 
 @pytest.fixture()
 def service() -> PromptService:
-    return PromptService(MockPromptRepository())
+    return PromptService(MockUnitOfWork(prompts=MockPromptRepository()))
 
 
 @pytest.mark.asyncio
@@ -195,9 +197,11 @@ async def test_template_rejects_whitespace_only_and_preserves_surrounding_spaces
 
 
 @pytest.mark.asyncio
-async def test_archive_prompt_checks_active_labels_in_single_repo_call():
-    repo = MagicMock(wraps=MockPromptRepository())
-    svc = PromptService(repo)
+async def test_archive_prompt_checks_active_labels_in_single_repo_call(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    svc = PromptService(MockUnitOfWork(prompts=repo))
 
     await svc.create_prompt_with_v1(
         project_id=PROJECT_A_ID,
@@ -206,20 +210,27 @@ async def test_archive_prompt_checks_active_labels_in_single_repo_call():
         created_by=SEED_OWNER_ID,
         labels=["production"],
     )
-    repo.reset_mock()
+
+    get_labels_spy = AsyncMock(wraps=repo.get_labels_for_prompt)
+    archive_spy = AsyncMock(wraps=repo.archive_prompt)
+    monkeypatch.setattr(repo, "get_labels_for_prompt", get_labels_spy)
+    monkeypatch.setattr(repo, "archive_prompt", archive_spy)
 
     with pytest.raises(ConflictError, match="production"):
         await svc.archive_prompt(PROJECT_A_ID, "labeled-prompt")
 
-    repo.has_active_labels.assert_not_called()
-    repo.get_labels_for_prompt.assert_called_once_with(PROJECT_A_ID, "labeled-prompt")
-    repo.archive_prompt.assert_not_called()
+    get_labels_spy.assert_awaited_once_with(PROJECT_A_ID, "labeled-prompt")
+    archive_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_create_prompt_does_not_requery_labels_after_upsert():
-    repo = MagicMock(wraps=MockPromptRepository())
-    svc = PromptService(repo)
+async def test_create_prompt_does_not_requery_labels_after_upsert(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    get_labels_spy = AsyncMock(wraps=repo.get_labels_for_prompt)
+    monkeypatch.setattr(repo, "get_labels_for_prompt", get_labels_spy)
+    svc = PromptService(MockUnitOfWork(prompts=repo))
 
     response = await svc.create_prompt_with_v1(
         project_id=PROJECT_A_ID,
@@ -230,7 +241,59 @@ async def test_create_prompt_does_not_requery_labels_after_upsert():
     )
 
     assert response.labels == {"production": 1, "staging": 1}
-    repo.get_labels_for_prompt.assert_not_called()
+    get_labels_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_prompts_fetches_labels_in_single_batched_call(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    batched_spy = AsyncMock(wraps=repo.get_labels_for_prompts)
+    per_prompt_spy = AsyncMock(wraps=repo.get_labels_for_prompt)
+    monkeypatch.setattr(repo, "get_labels_for_prompts", batched_spy)
+    monkeypatch.setattr(repo, "get_labels_for_prompt", per_prompt_spy)
+    svc = PromptService(MockUnitOfWork(prompts=repo))
+
+    result = await svc.list_prompts(SEED_PROJECT_ID)
+
+    assert [item.name for item in result.items] == [
+        "staging-bot",
+        "draft-classifier",
+        "code-reviewer",
+        "welcome-email",
+    ]
+    assert {item.name: item.labels for item in result.items} == {
+        "staging-bot": {"staging": 1},
+        "draft-classifier": {},
+        "code-reviewer": {},
+        "welcome-email": {"production": 1},
+    }
+    batched_spy.assert_awaited_once()
+    per_prompt_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_with_v1_rolls_back_when_version_creation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    monkeypatch.setattr(
+        repo,
+        "create_prompt_version",
+        AsyncMock(side_effect=RuntimeError("db write failed")),
+    )
+    svc = PromptService(MockUnitOfWork(prompts=repo))
+
+    with pytest.raises(RuntimeError, match="db write failed"):
+        await svc.create_prompt_with_v1(
+            project_id=PROJECT_A_ID,
+            name="rolled-back-prompt",
+            template="Hello",
+            created_by=SEED_OWNER_ID,
+        )
+
+    assert await repo.get_prompt(PROJECT_A_ID, "rolled-back-prompt") is None
 
 
 class FakeClock:
@@ -246,7 +309,7 @@ async def test_prompt_service_uses_injected_clock_for_create_and_archive():
     created_time = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
     archived_time = datetime(2026, 12, 18, 11, 30, tzinfo=timezone.utc)
     clock = FakeClock(created_time)
-    svc = PromptService(MockPromptRepository(), clock=clock)
+    svc = PromptService(MockUnitOfWork(prompts=MockPromptRepository()), clock=clock)
 
     created = await svc.create_prompt_with_v1(
         project_id=PROJECT_A_ID,
@@ -267,8 +330,6 @@ async def test_prompt_service_uses_injected_clock_for_create_and_archive():
 
 @pytest.mark.asyncio
 async def test_create_prompt_with_v1_uses_single_clock_snapshot():
-    from datetime import timedelta
-
     class AdvancingClock:
         def __init__(self, start: datetime) -> None:
             self.current = start
@@ -281,7 +342,7 @@ async def test_create_prompt_with_v1_uses_single_clock_snapshot():
 
     start = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
     clock = AdvancingClock(start)
-    svc = PromptService(MockPromptRepository(), clock=clock)
+    svc = PromptService(MockUnitOfWork(prompts=MockPromptRepository()), clock=clock)
 
     created = await svc.create_prompt_with_v1(
         project_id=PROJECT_A_ID,
@@ -305,12 +366,13 @@ async def test_create_prompt_with_v1_uses_single_clock_snapshot():
     ],
 )
 async def test_create_prompt_maps_duplicate_repository_error_to_conflict(
+    monkeypatch: pytest.MonkeyPatch,
     repo_error: Exception,
 ):
-    repo = MagicMock(wraps=MockPromptRepository())
-    repo.get_prompt.return_value = None
-    repo.create_prompt.side_effect = repo_error
-    svc = PromptService(repo)
+    repo = MockPromptRepository()
+    monkeypatch.setattr(repo, "get_prompt", AsyncMock(return_value=None))
+    monkeypatch.setattr(repo, "create_prompt", AsyncMock(side_effect=repo_error))
+    svc = PromptService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(ConflictError, match="already exists"):
         await svc.create_prompt_with_v1(
@@ -322,11 +384,17 @@ async def test_create_prompt_maps_duplicate_repository_error_to_conflict(
 
 
 @pytest.mark.asyncio
-async def test_create_prompt_does_not_mask_generic_value_error_as_conflict():
-    repo = MagicMock(wraps=MockPromptRepository())
-    repo.get_prompt.return_value = None
-    repo.create_prompt.side_effect = ValueError("unexpected repo bug")
-    svc = PromptService(repo)
+async def test_create_prompt_does_not_mask_generic_value_error_as_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    monkeypatch.setattr(repo, "get_prompt", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        repo,
+        "create_prompt",
+        AsyncMock(side_effect=ValueError("unexpected repo bug")),
+    )
+    svc = PromptService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(ValueError, match="unexpected repo bug"):
         await svc.create_prompt_with_v1(

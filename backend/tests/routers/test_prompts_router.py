@@ -171,18 +171,20 @@ def test_list_prompts_default_excludes_archived(client, owner_headers):
     }
     names = [item["name"] for item in data["items"]]
     assert names == [
-        "welcome-email",
+        "staging-bot",
         "draft-classifier",
         "code-reviewer",
-        "staging-bot",
+        "welcome-email",
     ]
     assert all("versions" not in item for item in data["items"])
     assert data["items"][0]["latest_version"] == 1
-    assert data["items"][0]["labels"] == {"production": 1}
+    assert data["items"][0]["labels"] == {"staging": 1}
     assert data["items"][1]["latest_version"] == 1
     assert data["items"][1]["labels"] == {}
     assert data["items"][2]["latest_version"] == 2
-    assert data["items"][3]["labels"] == {"staging": 1}
+    assert data["items"][2]["labels"] == {}
+    assert data["items"][3]["latest_version"] == 1
+    assert data["items"][3]["labels"] == {"production": 1}
 
 
 def test_list_prompts_include_archived_and_pagination(client, owner_headers):

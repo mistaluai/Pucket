@@ -1,7 +1,8 @@
 from uuid import UUID
 
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.models.prompt import PromptRecord
 from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
@@ -14,19 +15,18 @@ from app.services.validators import (
     validate_slug,
     validate_uuid,
 )
-from app.models.prompt import PromptRecord
 
 
 class PromptLabelService(PromptLabelServiceProtocol):
-    """Manage prompt labels."""
+    """Storage-agnostic prompt-label service coordinating operations via UnitOfWork."""
 
-    def __init__(self, repository: MockPromptRepository) -> None:
-        self._repository = repository
+    def __init__(self, uow: UnitOfWorkProtocol) -> None:
+        self._uow = uow
 
-    def _require_active_prompt(
+    async def _require_active_prompt(
         self, project_id: UUID, prompt_name: str
     ) -> PromptRecord:
-        prompt = self._repository.get_prompt(project_id, prompt_name)
+        prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
@@ -58,40 +58,35 @@ class PromptLabelService(PromptLabelServiceProtocol):
         label_value = validate_label(label_value)
         version_number = self._validate_request(request)
 
-        self._require_active_prompt(project_id, prompt_name)
+        async with self._uow:
+            await self._require_active_prompt(project_id, prompt_name)
 
-        version = self._repository.get_prompt_version(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            version_number=version_number,
-        )
-        if version is None:
-            raise NotFoundError(
-                f"Prompt version {version_number} not found for prompt "
-                f"'{prompt_name}' in project '{project_id}'."
-            )
-
-        existing_labels = self._repository.get_labels_for_prompt(
-            project_id=project_id,
-            prompt_name=prompt_name,
-        )
-        label_exists = label_value in existing_labels
-
-        try:
-            self._repository.upsert_label(
+            version = await self._uow.prompts.get_prompt_version(
                 project_id=project_id,
                 prompt_name=prompt_name,
-                label_value=label_value,
                 version_number=version_number,
             )
-        except KeyError as exc:
-            # The prompt may have disappeared between validation and write.
-            raise NotFoundError(
-                f"Prompt '{prompt_name}' not found in project '{project_id}'."
-            ) from exc
+            if version is None:
+                raise NotFoundError(
+                    f"Prompt version {version_number} not found for prompt "
+                    f"'{prompt_name}' in project '{project_id}'."
+                )
+
+            try:
+                created = await self._uow.prompts.upsert_label(
+                    project_id=project_id,
+                    prompt_name=prompt_name,
+                    label_value=label_value,
+                    version_number=version_number,
+                )
+            except KeyError as exc:
+                # The prompt may have disappeared between validation and write.
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                ) from exc
 
         return AssignPromptLabelResponse(
-            status="updated" if label_exists else "assigned",
+            status="assigned" if created else "updated",
             project_id=project_id,
             prompt_name=prompt_name,
             label_value=label_value,
@@ -109,24 +104,19 @@ class PromptLabelService(PromptLabelServiceProtocol):
         prompt_name = validate_slug(prompt_name, "Prompt name")
         label_value = validate_label(label_value)
 
-        self._require_active_prompt(project_id, prompt_name)
+        async with self._uow:
+            await self._require_active_prompt(project_id, prompt_name)
 
-        try:
-            deleted = self._repository.delete_label(
+            deleted = await self._uow.prompts.delete_label(
                 project_id=project_id,
                 prompt_name=prompt_name,
                 label_value=label_value,
             )
-        except KeyError as exc:
-            raise NotFoundError(
-                f"Prompt '{prompt_name}' not found in project '{project_id}'."
-            ) from exc
-
-        if not deleted:
-            raise NotFoundError(
-                f"Label '{label_value}' not found for prompt "
-                f"'{prompt_name}' in project '{project_id}'."
-            )
+            if not deleted:
+                raise NotFoundError(
+                    f"Label '{label_value}' not found for prompt "
+                    f"'{prompt_name}' in project '{project_id}'."
+                )
 
         return DeletePromptLabelResponse(
             status="deleted",
