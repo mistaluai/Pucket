@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Dict
+from typing import Dict, Any
 from uuid import UUID, uuid4
 
 from pwdlib import PasswordHash
@@ -7,6 +7,7 @@ from pwdlib import PasswordHash
 from app.models.auth import SessionRecord, UserRecord
 from app.interfaces.repositories.errors import DuplicateEntityError
 from dataclasses import replace
+import copy
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -35,6 +36,23 @@ class MockAuthRepository:
         self._sessions_by_id.clear()
         self._sessions_by_token_hash.clear()
         self._seed_data()
+
+    def snapshot_state(self) -> dict[str, Any]:
+        return copy.deepcopy(
+            {
+                "users_by_id": self._users_by_id,
+                "users_by_email": self._users_by_email,
+                "sessions_by_id": self._sessions_by_id,
+                "sessions_by_token_hash": self._sessions_by_token_hash,
+            }
+        )
+
+    def restore_state(self, snapshot: dict[str, Any]) -> None:
+        restored = copy.deepcopy(snapshot)
+        self._users_by_id = restored["users_by_id"]
+        self._users_by_email = restored["users_by_email"]
+        self._sessions_by_id = restored["sessions_by_id"]
+        self._sessions_by_token_hash = restored["sessions_by_token_hash"]
 
     def _seed_data(self) -> None:
         default_hash = _DEFAULT_SEED_PASSWORD_HASH
@@ -77,7 +95,13 @@ class MockAuthRepository:
     ) -> UserRecord:
         normalized_email = self._normalize_email(email)
         if normalized_email in self._users_by_email:
-            raise DuplicateUserError(normalized_email)
+            raise DuplicateUserError(
+                normalized_email,
+                entity="user",
+                field="email",
+                value=normalized_email,
+                constraint="uq_users_email",
+            )
         record = UserRecord(
             id=uuid4(),
             email=normalized_email,

@@ -74,6 +74,23 @@ class MockPromptRepository:
         self._prompt_labels.clear()
         self._seed_data()
 
+    def snapshot_state(self) -> dict[str, Any]:
+        return deepcopy(
+            {
+                "prompts": self._prompts,
+                "prompt_index": self._prompt_index,
+                "versions": self._versions,
+                "prompt_labels": self._prompt_labels,
+            }
+        )
+
+    def restore_state(self, snapshot: dict[str, Any]) -> None:
+        restored = deepcopy(snapshot)
+        self._prompts = restored["prompts"]
+        self._prompt_index = restored["prompt_index"]
+        self._versions = restored["versions"]
+        self._prompt_labels = restored["prompt_labels"]
+
     def _seed_data(self) -> None:
         """Populate shared mock prompts, versions, and labels."""
         project_id = SEED_PROJECT_ID
@@ -198,9 +215,12 @@ class MockPromptRepository:
         key = (project_id, name)
         if key in self._prompt_index:
             raise DuplicatePromptError(
-                f"Prompt '{name}' already exists in project '{project_id}'."
+                f"Prompt '{name}' already exists in project '{project_id}'.",
+                entity="prompt",
+                field="name",
+                value=name,
+                constraint="uq_prompts_project_id_name",
             )
-
         timestamp = created_at or self._now()
         prompt_id = uuid4()
         record = PromptRecord(

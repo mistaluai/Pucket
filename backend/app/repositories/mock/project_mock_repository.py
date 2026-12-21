@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Any
 from uuid import UUID, uuid4
-
+import copy
 from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
 from app.interfaces.repositories.errors import DuplicateEntityError
 
@@ -53,6 +53,19 @@ class MockProjectRepository:
         self._projects.clear()
         self._members.clear()
         self._seed_data()
+
+    def snapshot_state(self) -> dict[str, Any]:
+        return copy.deepcopy(
+            {
+                "projects": self._projects,
+                "members": self._members,
+            }
+        )
+
+    def restore_state(self, snapshot: dict[str, Any]) -> None:
+        restored = copy.deepcopy(snapshot)
+        self._projects = restored["projects"]
+        self._members = restored["members"]
 
     def _seed_data(self) -> None:
         """Seed default project-123 aligned with MockPromptRepository."""
@@ -175,8 +188,13 @@ class MockProjectRepository:
         """Add a user as a member of a project."""
         key = (project_id, user_id)
         if key in self._members:
-            raise DuplicateMemberError("User is already a member of this project.")
-
+            raise DuplicateMemberError(
+                "User is already a member of this project.",
+                entity="project_member",
+                field="user_id",
+                value=str(user_id),
+                constraint="uq_project_members_project_id_user_id",
+            )
         member = ProjectMemberRecord(
             project_id=project_id,
             user_id=user_id,

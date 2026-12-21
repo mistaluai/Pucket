@@ -121,6 +121,25 @@ class MockEvaluationRepository:
         self._payloads.clear()
         self._seed_data()
 
+    def snapshot_state(self) -> dict[str, Any]:
+        return copy.deepcopy(
+            {
+                "schemas": self._schemas,
+                "schema_names": self._schema_names,
+                "versions": self._versions,
+                "runs": self._runs,
+                "payloads": self._payloads,
+            }
+        )
+
+    def restore_state(self, snapshot: dict[str, Any]) -> None:
+        restored = copy.deepcopy(snapshot)
+        self._schemas = restored["schemas"]
+        self._schema_names = restored["schema_names"]
+        self._versions = restored["versions"]
+        self._runs = restored["runs"]
+        self._payloads = restored["payloads"]
+
     def _seed_data(self) -> None:
         created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
         schema = self.create_schema(
