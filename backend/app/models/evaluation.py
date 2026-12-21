@@ -7,7 +7,7 @@ from uuid import UUID
 @dataclass(frozen=True)
 class EvaluationSchemaRecord:
     id: UUID
-    project_id: str
+    project_id: UUID
     name: str
     latest_version: int
     created_at: datetime
@@ -27,8 +27,8 @@ class EvaluationSchemaVersionRecord:
 class RunRecord:
     id: UUID
     created_at: datetime
-    project_id: str
-    prompt_version_id: str
+    project_id: UUID
+    prompt_version_id: UUID
     evaluation_schema_id: Optional[UUID]
     evaluation_schema_version: Optional[int]
     api_key_id: Optional[UUID]

@@ -10,7 +10,7 @@ http:
     type: json
     data: |-
       {
-        "prompt_version_id": "version-welcome-001",
+        "prompt_version_id": "{{prompt_version_id}}",
         "source": "playground",
         "status": "success",
         "model": "gpt-4.1",

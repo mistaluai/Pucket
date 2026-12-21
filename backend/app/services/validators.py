@@ -1,9 +1,14 @@
 import re
+from typing import cast
+from uuid import UUID
+
 from app.models.constants import (
+    ActorType,
     EMAIL_PATTERN,
     RESERVED_LABEL_NAMES,
     SLUG_MAX_LENGTH,
     SLUG_PATTERN,
+    VALID_ACTOR_TYPES,
 )
 from app.services.errors import BadRequestError
 
@@ -91,3 +96,18 @@ def validate_email(value: str) -> str:
     if not _EMAIL_RE.fullmatch(normalized):
         raise BadRequestError("Invalid email address")
     return normalized
+
+
+def validate_uuid(value: UUID | str, field_name: str) -> UUID:
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(value)
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise BadRequestError(f"{field_name} must be a valid UUID.") from exc
+
+
+def validate_actor_type(value: str, field_name: str = "Created by type") -> ActorType:
+    if not isinstance(value, str) or value not in VALID_ACTOR_TYPES:
+        raise BadRequestError(f"Invalid {field_name.lower()}: '{value}'.")
+    return cast(ActorType, value)

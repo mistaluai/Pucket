@@ -64,7 +64,7 @@ class UpdateProjectRequest(BaseModel):
 
 
 class ProjectResponse(BaseModel):
-    id: str
+    id: UUID
     name: str
     description: Optional[str] = None
     owner_id: UUID
@@ -92,7 +92,7 @@ class ProjectMemberResponse(BaseModel):
 
 class DeleteProjectResponse(BaseModel):
     status: Literal["deleted"] = "deleted"
-    project_id: str
+    project_id: UUID
 
 
 class RemoveProjectMemberResponse(BaseModel):

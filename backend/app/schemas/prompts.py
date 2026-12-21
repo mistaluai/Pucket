@@ -11,6 +11,7 @@ from app.models.constants import (
     SLUG_PATTERN,
 )
 from app.schemas.hygiene import reject_nul_bytes, validate_json_value
+from uuid import UUID
 
 
 def reject_reserved_label_name(value: str) -> str:
@@ -69,7 +70,7 @@ class PromptVersionSnapshot(BaseModel):
 
 
 class PromptResponse(BaseModel):
-    project_id: str
+    project_id: UUID
     name: str
     archived: bool
     created_at: datetime
@@ -79,7 +80,7 @@ class PromptResponse(BaseModel):
 
 
 class PromptSummaryResponse(BaseModel):
-    project_id: str
+    project_id: UUID
     name: str
     archived: bool
     latest_version: PositiveInt
@@ -90,6 +91,6 @@ class PromptSummaryResponse(BaseModel):
 
 class ArchivePromptResponse(BaseModel):
     status: str
-    project_id: str
+    project_id: UUID
     prompt_name: str
     archived_at: datetime

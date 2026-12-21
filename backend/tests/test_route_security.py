@@ -143,7 +143,7 @@ def _has_project_scope_guard(dependant: Dependant) -> bool:
 
 def _format_sample_path(path: str) -> str:
     return path.format(
-        project_id=SEED_PROJECT_ID,
+        project_id=str(SEED_PROJECT_ID),
         user_id=str(SEED_COLLAB_ID),
         prompt_name="code-reviewer",
         version_number="1",

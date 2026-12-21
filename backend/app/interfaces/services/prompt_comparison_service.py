@@ -1,4 +1,5 @@
 from typing import Protocol
+from uuid import UUID
 
 from app.schemas.prompt_comparison import PromptComparisonResponse
 
@@ -8,7 +9,7 @@ class PromptComparisonServiceProtocol(Protocol):
 
     async def compare_versions(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         base_ref: str,
         target_ref: str,

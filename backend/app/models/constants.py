@@ -1,5 +1,7 @@
 """Pure-Python validation and domain constants shared across layers."""
 
+from typing import Literal
+
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
@@ -22,3 +24,7 @@ MAX_RAW_OUTPUT_BYTES = 524_288  # 512 KiB
 
 
 ARGON2_MAX_CONCURRENCY = 4
+
+
+ActorType = Literal["user", "api_key", "agent", "worker"]
+VALID_ACTOR_TYPES = frozenset({"user", "api_key", "agent", "worker"})

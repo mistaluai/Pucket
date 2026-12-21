@@ -11,6 +11,7 @@ from app.models.constants import (
 )
 from app.repositories.mock.evaluation_mock_repository import SEED_EVALUATION_SCHEMA_ID
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import SEED_WELCOME_V1_ID
 from app.schemas.hygiene import reject_nul_bytes, validate_json_value
 
 
@@ -111,7 +112,7 @@ def test_http_endpoints_reject_nul_nan_and_oversized_fields_with_422(
     resp_run_nul = client.post(
         runs_url,
         json={
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",

@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from app.core.dependencies import get_prompt_label_service, require_project_role
 from fastapi import APIRouter, Depends, status
 from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
@@ -24,7 +26,7 @@ router = APIRouter(
     description="Assigns a label to a prompt version or updates its existing version pointer.",
 )
 async def assign_prompt_label(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     label_value: LabelPath,
     request: AssignPromptLabelRequest,
@@ -46,7 +48,7 @@ async def assign_prompt_label(
     description="Removes a label pointer from a prompt.",
 )
 async def delete_prompt_label(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     label_value: LabelPath,
     service: PromptLabelServiceProtocol = Depends(get_prompt_label_service),

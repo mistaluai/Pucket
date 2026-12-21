@@ -20,13 +20,13 @@ class EvaluationServiceProtocol(Protocol):
 
     async def create_schema(
         self,
-        project_id: str,
+        project_id: UUID,
         request: CreateEvaluationSchemaRequest,
     ) -> EvaluationSchemaResponse: ...
 
     async def list_schemas(
         self,
-        project_id: str,
+        project_id: UUID,
         include_archived: bool = False,
         cursor: Optional[str] = None,
         limit: int = 50,
@@ -34,41 +34,41 @@ class EvaluationServiceProtocol(Protocol):
 
     async def get_schema(
         self,
-        project_id: str,
+        project_id: UUID,
         schema_id: UUID,
     ) -> EvaluationSchemaResponse: ...
 
     async def update_schema(
         self,
-        project_id: str,
+        project_id: UUID,
         schema_id: UUID,
         request: UpdateEvaluationSchemaRequest,
     ) -> EvaluationSchemaResponse: ...
 
     async def archive_schema(
         self,
-        project_id: str,
+        project_id: UUID,
         schema_id: UUID,
     ) -> ArchiveEvaluationSchemaResponse: ...
 
     async def restore_schema(
         self,
-        project_id: str,
+        project_id: UUID,
         schema_id: UUID,
     ) -> EvaluationSchemaResponse: ...
 
     async def create_run(
         self,
-        project_id: str,
+        project_id: UUID,
         request: CreateRunRequest,
     ) -> RunResponse: ...
 
     async def list_runs(
         self,
-        project_id: str,
+        project_id: UUID,
         *,
         prompt_name: Optional[str] = None,
-        prompt_version_id: Optional[str] = None,
+        prompt_version_id: Optional[UUID] = None,
         status: Optional[RunStatus] = None,
         source: Optional[RunSource] = None,
         model: Optional[str] = None,
@@ -79,12 +79,12 @@ class EvaluationServiceProtocol(Protocol):
 
     async def get_run(
         self,
-        project_id: str,
+        project_id: UUID,
         run_id: UUID,
     ) -> RunResponse: ...
 
     async def get_run_payload(
         self,
-        project_id: str,
+        project_id: UUID,
         run_id: UUID,
     ) -> RunPayloadResponse: ...

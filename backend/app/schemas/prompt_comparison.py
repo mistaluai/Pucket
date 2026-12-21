@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
+from uuid import UUID
+from app.models.constants import ActorType
 
 
 class ComparedVersionInfo(BaseModel):
@@ -11,8 +13,9 @@ class ComparedVersionInfo(BaseModel):
     template: str
     config: Dict[str, Any] = Field(default_factory=dict)
     change_summary: Optional[str] = None
-    created_by: Optional[str] = None
+    created_by: Optional[UUID] = None
     created_at: datetime
+    created_by_type: Optional[ActorType] = None
 
 
 class TemplateDiffLine(BaseModel):
@@ -45,7 +48,7 @@ class ConfigDiff(BaseModel):
 
 
 class PromptComparisonResponse(BaseModel):
-    project_id: str
+    project_id: UUID
     prompt_name: str
     has_changes: bool
     base: ComparedVersionInfo

@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -13,7 +13,14 @@ from app.repositories.mock.evaluation_mock_repository import (
     MockEvaluationRepository,
 )
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.prompt_mock_repository import (
+    MockPromptRepository,
+    SEED_REVIEWER_V2_ID,
+    SEED_WELCOME_V1_ID,
+)
+
+PROJ_A_ID = UUID("77777777-7777-7777-7777-777777777720")
+OTHER_PROJECT_ID = UUID("77777777-7777-7777-7777-777777777721")
 from app.schemas.evaluations import (
     CreateEvaluationSchemaRequest,
     CreateRunRequest,
@@ -112,22 +119,22 @@ async def test_update_schema_duplicate_name_does_not_create_orphan_version(
     evaluation_service: EvaluationService,
 ):
     first = await evaluation_service.create_schema(
-        project_id="proj-a",
+        project_id=PROJ_A_ID,
         request=CreateEvaluationSchemaRequest(name="first", fields={"v": 1}),
     )
     second = await evaluation_service.create_schema(
-        project_id="proj-a",
+        project_id=PROJ_A_ID,
         request=CreateEvaluationSchemaRequest(name="second", fields={"v": 1}),
     )
 
     with pytest.raises(ConflictError):
         await evaluation_service.update_schema(
-            project_id="proj-a",
+            project_id=PROJ_A_ID,
             schema_id=second.id,
             request=UpdateEvaluationSchemaRequest(name=first.name, fields={"v": 2}),
         )
 
-    unchanged = await evaluation_service.get_schema("proj-a", second.id)
+    unchanged = await evaluation_service.get_schema(PROJ_A_ID, second.id)
     assert unchanged.name == "second"
     assert unchanged.latest_version == 1
     assert unchanged.fields == {"v": 1}
@@ -138,11 +145,11 @@ async def test_schema_cross_project_isolation_raises_not_found(
     evaluation_service: EvaluationService,
 ):
     with pytest.raises(NotFoundError):
-        await evaluation_service.get_schema("other-project", SEED_EVALUATION_SCHEMA_ID)
+        await evaluation_service.get_schema(OTHER_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID)
 
     with pytest.raises(NotFoundError):
         await evaluation_service.archive_schema(
-            "other-project", SEED_EVALUATION_SCHEMA_ID
+            OTHER_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID
         )
 
 
@@ -154,7 +161,7 @@ async def test_create_get_and_filter_runs(evaluation_service: EvaluationService)
     created = await evaluation_service.create_run(
         project_id=SEED_PROJECT_ID,
         request=CreateRunRequest(
-            prompt_version_id="version-002",
+            prompt_version_id=SEED_REVIEWER_V2_ID,
             source="playground",
             status="success",
             model="gpt-4.1",
@@ -195,7 +202,7 @@ async def test_create_run_rejects_archived_or_foreign_schema_and_missing_prompt_
         await evaluation_service.create_run(
             project_id=SEED_PROJECT_ID,
             request=CreateRunRequest(
-                prompt_version_id="does-not-exist",
+                prompt_version_id=uuid4(),
                 source="sdk",
                 status="success",
                 model="gpt-4.1",
@@ -205,14 +212,14 @@ async def test_create_run_rejects_archived_or_foreign_schema_and_missing_prompt_
 
     # Schema from another project -> NotFoundError
     foreign_schema = await evaluation_service.create_schema(
-        project_id="other-project",
+        project_id=OTHER_PROJECT_ID,
         request=CreateEvaluationSchemaRequest(name="foreign", fields={}),
     )
     with pytest.raises(NotFoundError):
         await evaluation_service.create_run(
             project_id=SEED_PROJECT_ID,
             request=CreateRunRequest(
-                prompt_version_id="version-welcome-001",
+                prompt_version_id=SEED_WELCOME_V1_ID,
                 source="sdk",
                 status="success",
                 model="gpt-4.1",
@@ -227,7 +234,7 @@ async def test_create_run_rejects_archived_or_foreign_schema_and_missing_prompt_
         await evaluation_service.create_run(
             project_id=SEED_PROJECT_ID,
             request=CreateRunRequest(
-                prompt_version_id="version-welcome-001",
+                prompt_version_id=SEED_WELCOME_V1_ID,
                 source="sdk",
                 status="success",
                 model="gpt-4.1",
@@ -260,7 +267,7 @@ async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
 
     expired_run = repo.create_run(
         project_id=SEED_PROJECT_ID,
-        prompt_version_id="version-welcome-001",
+        prompt_version_id=SEED_WELCOME_V1_ID,
         source="sdk",
         status="success",
         model="gpt-4.1",
@@ -270,7 +277,7 @@ async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
 
     # Another project gets 404 (cannot probe expired payloads across projects)
     with pytest.raises(NotFoundError):
-        await service.get_run_payload("other-project", expired_run.id)
+        await service.get_run_payload(OTHER_PROJECT_ID, expired_run.id)
 
     # Same project gets GoneError (410)
     with pytest.raises(GoneError):
@@ -283,7 +290,7 @@ async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
         )
 
     with pytest.raises(NotFoundError):
-        await service.get_run("other-project", SEED_RUN_IDS[0])
+        await service.get_run(OTHER_PROJECT_ID, SEED_RUN_IDS[0])
 
 
 @pytest.mark.asyncio
@@ -319,7 +326,7 @@ async def test_run_schema_version_and_score_validation(
         await evaluation_service.create_run(
             SEED_PROJECT_ID,
             CreateRunRequest(
-                prompt_version_id="version-welcome-001",
+                prompt_version_id=SEED_WELCOME_V1_ID,
                 source="sdk",
                 status="success",
                 model="gpt-4.1",
@@ -331,7 +338,7 @@ async def test_run_schema_version_and_score_validation(
 
     with pytest.raises(ValidationError):
         CreateRunRequest(
-            prompt_version_id="version-welcome-001",
+            prompt_version_id=SEED_WELCOME_V1_ID,
             source="sdk",
             status="success",
             model="gpt-4.1",
@@ -342,7 +349,7 @@ async def test_run_schema_version_and_score_validation(
 
     with pytest.raises(ValidationError):
         CreateRunRequest(
-            prompt_version_id="version-welcome-001",
+            prompt_version_id=SEED_WELCOME_V1_ID,
             source="sdk",
             status="success",
             model="gpt-4.1",
@@ -356,7 +363,7 @@ async def test_run_schema_filter_requires_schema_ownership(
     evaluation_service: EvaluationService,
 ):
     foreign_schema = await evaluation_service.create_schema(
-        project_id="other-project",
+        project_id=OTHER_PROJECT_ID,
         request=CreateEvaluationSchemaRequest(name="foreign-filter", fields={}),
     )
 
@@ -415,7 +422,7 @@ async def test_restore_schema_re_enables_updates_and_runs_and_enforces_isolation
         await evaluation_service.create_run(
             project_id=SEED_PROJECT_ID,
             request=CreateRunRequest(
-                prompt_version_id="version-welcome-001",
+                prompt_version_id=SEED_WELCOME_V1_ID,
                 source="sdk",
                 status="success",
                 model="gpt-4.1",
@@ -426,7 +433,7 @@ async def test_restore_schema_re_enables_updates_and_runs_and_enforces_isolation
 
     # Cross-project restore is rejected with NotFoundError
     with pytest.raises(NotFoundError):
-        await evaluation_service.restore_schema("other-project", created.id)
+        await evaluation_service.restore_schema(OTHER_PROJECT_ID, created.id)
 
     # Restore clears archived_at and preserves fields
     restored = await evaluation_service.restore_schema(SEED_PROJECT_ID, created.id)
@@ -451,7 +458,7 @@ async def test_restore_schema_re_enables_updates_and_runs_and_enforces_isolation
     run = await evaluation_service.create_run(
         project_id=SEED_PROJECT_ID,
         request=CreateRunRequest(
-            prompt_version_id="version-welcome-001",
+            prompt_version_id=SEED_WELCOME_V1_ID,
             source="sdk",
             status="success",
             model="gpt-4.1",
@@ -475,7 +482,7 @@ async def test_list_runs_preserves_stripped_string_filters(
     result = await evaluation_service.list_runs(
         SEED_PROJECT_ID,
         prompt_name="  welcome-email  ",
-        prompt_version_id="  version-welcome-001  ",
+        prompt_version_id=SEED_WELCOME_V1_ID,
         model="  gpt-4.1  ",
     )
     assert [run.id for run in result.items] == list(reversed(SEED_RUN_IDS))

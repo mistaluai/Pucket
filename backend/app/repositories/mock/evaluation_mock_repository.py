@@ -21,6 +21,8 @@ from app.models.evaluation import (
     RunPayloadRecord,
     RunRecord,
 )
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import SEED_WELCOME_V1_ID
 
 if TYPE_CHECKING:
     from app.repositories.mock.prompt_mock_repository import MockPromptRepository
@@ -51,7 +53,7 @@ class MockEvaluationRepository:
         self.payload_retention = payload_retention
         self.prompt_repository = prompt_repository
         self._schemas: Dict[UUID, EvaluationSchemaRecord] = {}
-        self._schema_names: Dict[Tuple[str, str], UUID] = {}
+        self._schema_names: Dict[Tuple[UUID, str], UUID] = {}
         self._versions: Dict[Tuple[UUID, int], EvaluationSchemaVersionRecord] = {}
         self._runs: Dict[UUID, RunRecord] = {}
         self._payloads: Dict[UUID, RunPayloadRecord] = {}
@@ -122,7 +124,7 @@ class MockEvaluationRepository:
     def _seed_data(self) -> None:
         created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
         schema = self.create_schema(
-            project_id="project-123",
+            project_id=SEED_PROJECT_ID,
             name="quality-review",
             fields={
                 "type": "object",
@@ -142,8 +144,8 @@ class MockEvaluationRepository:
             SEED_RUN_IDS, run_times, ("success", "error", "timeout")
         ):
             self.create_run(
-                project_id="project-123",
-                prompt_version_id="version-welcome-001",
+                project_id=SEED_PROJECT_ID,
+                prompt_version_id=SEED_WELCOME_V1_ID,
                 source="sdk",
                 status=status,
                 model="gpt-4.1",
@@ -163,7 +165,7 @@ class MockEvaluationRepository:
 
     def create_schema(
         self,
-        project_id: str,
+        project_id: UUID,
         name: str,
         fields: Dict[str, Any],
         *,
@@ -202,7 +204,7 @@ class MockEvaluationRepository:
 
     def list_schemas(
         self,
-        project_id: str,
+        project_id: UUID,
         *,
         include_archived: bool = False,
         cursor: Optional[str] = None,
@@ -328,8 +330,8 @@ class MockEvaluationRepository:
     def create_run(
         self,
         *,
-        project_id: str,
-        prompt_version_id: str,
+        project_id: UUID,
+        prompt_version_id: UUID,
         source: str,
         status: str,
         model: str,
@@ -439,10 +441,10 @@ class MockEvaluationRepository:
 
     def list_runs(
         self,
-        project_id: str,
+        project_id: UUID,
         *,
         prompt_name: Optional[str] = None,
-        prompt_version_id: Optional[str] = None,
+        prompt_version_id: Optional[UUID] = None,
         status: Optional[str] = None,
         source: Optional[str] = None,
         model: Optional[str] = None,

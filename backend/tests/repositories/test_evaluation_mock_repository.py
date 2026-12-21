@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -9,6 +9,9 @@ from app.repositories.mock.evaluation_mock_repository import (
     SEED_RUN_IDS,
     MockEvaluationRepository,
 )
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+
+PROJECT_A_ID = UUID("77777777-7777-7777-7777-777777777701")
 
 
 def test_seed_data_and_schema_version_are_available():
@@ -20,18 +23,18 @@ def test_seed_data_and_schema_version_are_available():
     v1 = repository.get_schema_version(schema.id, 1)
     assert v1 is not None
     assert v1.fields["type"] == "object"
-    assert len(repository.list_runs("project-123")[0]) == 3
+    assert len(repository.list_runs(SEED_PROJECT_ID)[0]) == 3
 
 
 def test_schema_listing_supports_cursor_pagination():
     repository = MockEvaluationRepository()
     t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
     t2 = datetime(2026, 12, 1, 10, 1, tzinfo=timezone.utc)
-    repository.create_schema("project-a", "first", {}, created_at=t1)
-    repository.create_schema("project-a", "second", {}, created_at=t2)
+    repository.create_schema(PROJECT_A_ID, "first", {}, created_at=t1)
+    repository.create_schema(PROJECT_A_ID, "second", {}, created_at=t2)
 
-    first, cursor = repository.list_schemas("project-a", limit=1)
-    second, next_cursor = repository.list_schemas("project-a", limit=1, cursor=cursor)
+    first, cursor = repository.list_schemas(PROJECT_A_ID, limit=1)
+    second, next_cursor = repository.list_schemas(PROJECT_A_ID, limit=1, cursor=cursor)
 
     assert first[0].name == "first"
     assert second[0].name == "second"
@@ -40,7 +43,7 @@ def test_schema_listing_supports_cursor_pagination():
 
 def test_schema_versions_are_immutable_and_archive_blocks_new_versions():
     repository = MockEvaluationRepository()
-    schema = repository.create_schema("project-a", "quality", {"fields": ["score"]})
+    schema = repository.create_schema(PROJECT_A_ID, "quality", {"fields": ["score"]})
     fields = {"fields": ["score", "reason"]}
     version = repository.create_schema_version(schema.id, fields)
     fields["fields"].append("mutated")
@@ -59,8 +62,8 @@ def test_run_payload_and_scores_are_defensively_copied():
     scores = {"accuracy": 0.8}
     variables = {"question": "hello"}
     run = repository.create_run(
-        project_id="project-a",
-        prompt_version_id="version-1",
+        project_id=PROJECT_A_ID,
+        prompt_version_id=uuid4(),
         source="playground",
         status="success",
         model="gpt-4.1",
@@ -82,14 +85,14 @@ def test_run_payload_and_scores_are_defensively_copied():
 
 def test_cursor_pagination_is_stable_and_filters_runs():
     repository = MockEvaluationRepository()
-    first, cursor = repository.list_runs("project-123", limit=2, status="success")
+    first, cursor = repository.list_runs(SEED_PROJECT_ID, limit=2, status="success")
     assert len(first) == 1
     assert cursor is None
 
-    first, cursor = repository.list_runs("project-123", limit=1)
+    first, cursor = repository.list_runs(SEED_PROJECT_ID, limit=1)
     assert first[0].id == SEED_RUN_IDS[2]
     assert cursor is not None
-    second, _ = repository.list_runs("project-123", limit=1, cursor=cursor)
+    second, _ = repository.list_runs(SEED_PROJECT_ID, limit=1, cursor=cursor)
     assert second[0].id == SEED_RUN_IDS[1]
 
 
@@ -98,12 +101,12 @@ def test_prompt_repository_can_validate_and_filter_by_prompt_name():
 
     prompts = MockPromptRepository()
     repository = MockEvaluationRepository(prompt_repository=prompts)
-    items, _ = repository.list_runs("project-123", prompt_name="welcome-email")
+    items, _ = repository.list_runs(SEED_PROJECT_ID, prompt_name="welcome-email")
     assert len(items) == 3
     with pytest.raises(KeyError):
         repository.create_run(
-            project_id="project-123",
-            prompt_version_id="missing-version",
+            project_id=SEED_PROJECT_ID,
+            prompt_version_id=uuid4(),
             source="sdk",
             status="success",
             model="gpt-4.1",
@@ -115,8 +118,8 @@ def test_payload_retention_distinguishes_expired_payloads_from_unknown_runs():
     created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
     repository = MockEvaluationRepository(payload_retention=timedelta(hours=1))
     run = repository.create_run(
-        project_id="project-a",
-        prompt_version_id="version-1",
+        project_id=PROJECT_A_ID,
+        prompt_version_id=uuid4(),
         source="sdk",
         status="success",
         model="gpt-4.1",
@@ -135,8 +138,8 @@ def test_payload_retention_distinguishes_expired_payloads_from_unknown_runs():
 def test_invalid_run_enums_are_rejected(field, value):
     repository = MockEvaluationRepository()
     kwargs = {
-        "project_id": "project-a",
-        "prompt_version_id": "version-1",
+        "project_id": PROJECT_A_ID,
+        "prompt_version_id": uuid4(),
         "source": "sdk",
         "status": "success",
         "model": "gpt-4.1",
@@ -149,7 +152,7 @@ def test_invalid_run_enums_are_rejected(field, value):
 
 def test_restore_schema_clears_archived_at_and_is_idempotent():
     repository = MockEvaluationRepository()
-    schema = repository.create_schema("project-a", "quality", {"fields": ["score"]})
+    schema = repository.create_schema(PROJECT_A_ID, "quality", {"fields": ["score"]})
     repository.update_schema(schema.id, archived_at=datetime.now(timezone.utc))
 
     restored = repository.restore_schema(schema.id)
@@ -177,7 +180,7 @@ def test_restore_schema_clears_archived_at_and_is_idempotent():
 
 def test_archive_schema_is_idempotent_and_preserves_updated_at():
     repository = MockEvaluationRepository()
-    schema = repository.create_schema("project-a", "quality", {"fields": ["score"]})
+    schema = repository.create_schema(PROJECT_A_ID, "quality", {"fields": ["score"]})
     first_archive_time = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
 
     archived_once = repository.update_schema(schema.id, archived_at=first_archive_time)
@@ -199,6 +202,6 @@ def test_list_runs_and_schemas_reject_naive_datetime_cursor():
     )
 
     with pytest.raises(ValueError, match="Invalid pagination cursor."):
-        repository.list_runs("project-123", cursor=naive_cursor)
+        repository.list_runs(SEED_PROJECT_ID, cursor=naive_cursor)
     with pytest.raises(ValueError, match="Invalid pagination cursor."):
-        repository.list_schemas("project-123", cursor=naive_cursor)
+        repository.list_schemas(SEED_PROJECT_ID, cursor=naive_cursor)

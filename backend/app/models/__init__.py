@@ -13,6 +13,7 @@ from app.models.project import (
 )
 from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.models.sentinel import UNSET, UnsetType
+from app.models.constants import ActorType
 
 __all__ = [
     "EvaluationSchemaRecord",
@@ -29,4 +30,5 @@ __all__ = [
     "UNSET",
     "UnsetType",
     "UserRecord",
+    "ActorType",
 ]

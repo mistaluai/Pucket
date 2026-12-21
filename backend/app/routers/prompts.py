@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from app.core.dependencies import (
     get_prompt_service,
     require_project_role,
@@ -20,7 +22,7 @@ router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=PromptResponse)
 async def create_prompt(
-    project_id: str,
+    project_id: UUID,
     body: CreatePromptRequest,
     service: PromptServiceProtocol = Depends(get_prompt_service),
     member: ProjectMemberRecord = Depends(
@@ -33,7 +35,8 @@ async def create_prompt(
         template=body.template,
         config=body.config,
         labels=body.labels,
-        created_by=str(member.user_id),
+        created_by=member.user_id,
+        created_by_type="user",
     )
 
 
@@ -43,7 +46,7 @@ async def create_prompt(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_prompts(
-    project_id: str,
+    project_id: UUID,
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     include_archived: bool = Query(False),
@@ -64,7 +67,7 @@ async def list_prompts(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def archive_prompt(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     service: PromptServiceProtocol = Depends(get_prompt_service),
 ) -> ArchivePromptResponse:

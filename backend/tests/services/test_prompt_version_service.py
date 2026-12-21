@@ -5,10 +5,13 @@ from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.schemas.prompt_version import CreatePromptVersionRequest
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_version_service import PromptVersionService
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
+from uuid import uuid4
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.prompt import PromptVersionRecord
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 
 
 @pytest.fixture()
@@ -30,14 +33,15 @@ async def test_create_version_returns_immutable_version_response(
         project_id=SEED_PROJECT_ID,
         prompt_name="welcome-email",
         request=request,
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
 
     assert response.version_number == 2
     assert response.template == request.template
     assert response.config == request.config
     assert response.change_summary == request.change_summary
-    assert response.created_by == "user-1"
+    assert response.created_by == SEED_OWNER_ID
+    assert response.created_by_type == "user"
 
 
 @pytest.mark.asyncio
@@ -49,7 +53,7 @@ async def test_create_version_rejects_archived_prompt(
             project_id=SEED_PROJECT_ID,
             prompt_name="old-archived-prompt",
             request=CreatePromptVersionRequest(template="Should fail"),
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -92,7 +96,7 @@ async def test_list_versions_preserves_newest_first_pagination(
         SEED_PROJECT_ID,
         "code-reviewer",
         CreatePromptVersionRequest(template="v3"),
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
 
     response = await service.list_versions(
@@ -116,7 +120,7 @@ async def test_slug_over_max_length_is_rejected(service: PromptVersionService):
             SEED_PROJECT_ID,
             too_long,
             CreatePromptVersionRequest(template="Hello"),
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
     with pytest.raises(BadRequestError):
@@ -133,16 +137,17 @@ async def test_slug_over_max_length_is_rejected(service: PromptVersionService):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+@pytest.mark.parametrize("bad_id", ["", "   ", "not-a-uuid"])
 async def test_blank_project_id_and_created_by_are_rejected(
-    service: PromptVersionService, blank: str
+    service: PromptVersionService, bad_id: str
 ):
+    invalid_uuid = cast(Any, bad_id)
     with pytest.raises(BadRequestError):
         await service.create_version(
-            blank,
+            invalid_uuid,
             "welcome-email",
             CreatePromptVersionRequest(template="Hello"),
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
     with pytest.raises(BadRequestError):
@@ -150,17 +155,17 @@ async def test_blank_project_id_and_created_by_are_rejected(
             SEED_PROJECT_ID,
             "welcome-email",
             CreatePromptVersionRequest(template="Hello"),
-            created_by=blank,
+            created_by=invalid_uuid,
         )
 
     with pytest.raises(BadRequestError):
-        await service.get_version(blank, "welcome-email", 1)
+        await service.get_version(invalid_uuid, "welcome-email", 1)
 
     with pytest.raises(BadRequestError):
-        await service.list_versions(blank, "welcome-email")
+        await service.list_versions(invalid_uuid, "welcome-email")
 
     with pytest.raises(BadRequestError):
-        await service.get_version_by_label(blank, "welcome-email", "production")
+        await service.get_version_by_label(invalid_uuid, "welcome-email", "production")
 
 
 @pytest.mark.asyncio
@@ -194,14 +199,14 @@ async def test_create_version_rejects_blank_template_and_preserves_whitespace(
             SEED_PROJECT_ID,
             "welcome-email",
             blank_request,
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
     created = await service.create_version(
         SEED_PROJECT_ID,
         "welcome-email",
         CreatePromptVersionRequest(template="  Hello {{user_name}}  "),
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
     assert created.template == "  Hello {{user_name}}  "
 
@@ -249,7 +254,7 @@ async def test_create_version_uses_injected_clock():
         project_id=SEED_PROJECT_ID,
         prompt_name="welcome-email",
         request=CreatePromptVersionRequest(template="Clocked v2"),
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
 
     assert response.created_at == created_time
@@ -271,7 +276,7 @@ async def test_create_version_maps_duplicate_repository_error_to_conflict():
             project_id=SEED_PROJECT_ID,
             prompt_name="welcome-email",
             request=CreatePromptVersionRequest(template="Concurrent v2"),
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -286,7 +291,7 @@ async def test_create_version_does_not_mask_generic_value_error_as_conflict():
             project_id=SEED_PROJECT_ID,
             prompt_name="welcome-email",
             request=CreatePromptVersionRequest(template="Buggy v2"),
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -307,3 +312,53 @@ async def test_get_version_by_label_rejects_reserved_or_numeric_labels(
 
     repo.get_prompt.assert_not_called()
     repo.get_labels_for_prompt.assert_not_called()
+
+
+def test_prompt_version_record_enforces_paired_attribution_invariant():
+    now = datetime(2026, 12, 21, tzinfo=timezone.utc)
+
+    with pytest.raises(ValueError, match="created_by and created_by_type"):
+        PromptVersionRecord(
+            id=uuid4(),
+            prompt_id=uuid4(),
+            project_id=SEED_PROJECT_ID,
+            prompt_name="welcome-email",
+            version_number=1,
+            template="Hi",
+            config={},
+            change_summary=None,
+            created_by=SEED_OWNER_ID,
+            created_by_type=None,
+            created_at=now,
+        )
+
+    with pytest.raises(ValueError, match="created_by and created_by_type"):
+        PromptVersionRecord(
+            id=uuid4(),
+            prompt_id=uuid4(),
+            project_id=SEED_PROJECT_ID,
+            prompt_name="welcome-email",
+            version_number=1,
+            template="Hi",
+            config={},
+            change_summary=None,
+            created_by=None,
+            created_by_type="user",
+            created_at=now,
+        )
+
+    anonymous = PromptVersionRecord(
+        id=uuid4(),
+        prompt_id=uuid4(),
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        version_number=1,
+        template="Hi",
+        config={},
+        change_summary=None,
+        created_by=None,
+        created_by_type=None,
+        created_at=now,
+    )
+    assert anonymous.created_by is None
+    assert anonymous.created_by_type is None

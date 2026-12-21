@@ -5,6 +5,7 @@ from app.models.constants import SLUG_MAX_LENGTH
 import difflib
 from datetime import datetime
 from typing import Any, Dict, Literal, Tuple
+from uuid import UUID
 
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
@@ -19,7 +20,7 @@ from app.schemas.prompt_comparison import (
     TemplateDiffLine,
 )
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
-from app.services.validators import validate_non_blank_str, validate_slug
+from app.services.validators import validate_slug, validate_uuid
 from app.models.prompt import PromptRecord, PromptVersionRecord
 
 ResolvedBy = Literal["version", "label", "latest"]
@@ -38,13 +39,13 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             f"Unable to {operation} because the prompt data changed or is unavailable."
         )
 
-    def _get_prompt(self, project_id: str, prompt_name: str) -> PromptRecord | None:
+    def _get_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord | None:
         try:
             return self._repository.get_prompt(project_id, prompt_name)
         except Exception as exc:
             raise self._repository_failure("read the prompt", exc) from exc
 
-    def _require_prompt(self, project_id: str, prompt_name: str) -> PromptRecord:
+    def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
         prompt = self._get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
@@ -53,8 +54,7 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         if (
             prompt.project_id != project_id
             or prompt.name != prompt_name
-            or not isinstance(prompt.id, str)
-            or not prompt.id.strip()
+            or not isinstance(prompt.id, UUID)
         ):
             raise BadRequestError(
                 "Prompt record does not belong to the requested scope."
@@ -63,7 +63,7 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
 
     def _get_version(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         version_number: int,
     ) -> PromptVersionRecord | None:
@@ -113,8 +113,8 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             version.change_summary, str
         ):
             raise BadRequestError("Stored change summary must be a string.")
-        if version.created_by is not None and not isinstance(version.created_by, str):
-            raise BadRequestError("Stored creator must be a string.")
+        if version.created_by is not None and not isinstance(version.created_by, UUID):
+            raise BadRequestError("Stored creator must be a UUID.")
         if not isinstance(version.created_at, datetime):
             raise BadRequestError("Stored prompt version timestamp is invalid.")
         return version
@@ -229,6 +229,7 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
             config=version.config,
             change_summary=version.change_summary,
             created_by=version.created_by,
+            created_by_type=version.created_by_type,
             created_at=version.created_at,
         )
 
@@ -352,12 +353,12 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
 
     async def compare_versions(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         base_ref: str,
         target_ref: str,
     ) -> PromptComparisonResponse:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         if not isinstance(base_ref, str) or not base_ref.strip():
             raise BadRequestError("Base reference cannot be blank.")

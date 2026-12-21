@@ -1,4 +1,5 @@
 from typing import Callable
+from uuid import UUID
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -135,7 +136,7 @@ def require_project_role(min_role: ProjectRole) -> Callable:
     """Dependency factory enforcing project existence and minimum RBAC role."""
 
     async def _dependency(
-        project_id: str,
+        project_id: UUID,
         current_user: UserRecord = Depends(get_current_user),
         project_repo: MockProjectRepository = Depends(get_project_repository),
     ) -> ProjectMemberRecord:

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi import status
 
 from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
@@ -105,9 +107,11 @@ def test_seeded_project_access_by_role(client):
     outsider_resp = client.get(f"/projects/{SEED_PROJECT_ID}", headers=outsider_headers)
     assert outsider_resp.status_code == status.HTTP_403_FORBIDDEN
 
-    # Missing project gets 404
-    missing_resp = client.get("/projects/does-not-exist", headers=owner_headers)
+    # Missing project gets 404; non-UUID project_id gets 422
+    missing_resp = client.get(f"/projects/{uuid4()}", headers=owner_headers)
     assert missing_resp.status_code == status.HTTP_404_NOT_FOUND
+    invalid_resp = client.get("/projects/does-not-exist", headers=owner_headers)
+    assert invalid_resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 def test_update_and_delete_project_owner_only(client):
@@ -143,7 +147,7 @@ def test_update_and_delete_project_owner_only(client):
     # Owner can delete
     del_resp = client.delete(f"/projects/{SEED_PROJECT_ID}", headers=owner_headers)
     assert del_resp.status_code == status.HTTP_200_OK
-    assert del_resp.json() == {"status": "deleted", "project_id": SEED_PROJECT_ID}
+    assert del_resp.json() == {"status": "deleted", "project_id": str(SEED_PROJECT_ID)}
 
     assert (
         client.get(f"/projects/{SEED_PROJECT_ID}", headers=owner_headers).status_code

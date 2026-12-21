@@ -20,7 +20,7 @@ ROLE_RANK: dict[ProjectRole, int] = {
 class ProjectRecord:
     """Storage-independent representation of a Pucket project."""
 
-    id: str
+    id: UUID
     name: str
     description: Optional[str]
     owner_id: UUID
@@ -32,7 +32,7 @@ class ProjectRecord:
 class ProjectMemberRecord:
     """Storage-independent representation of a user's membership and role in a project."""
 
-    project_id: str
+    project_id: UUID
     user_id: UUID
     role: ProjectRole
     joined_at: datetime

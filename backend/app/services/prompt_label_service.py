@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.schemas.labels import (
@@ -8,9 +10,9 @@ from app.schemas.labels import (
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.validators import (
     validate_label,
-    validate_non_blank_str,
-    validate_slug,
     validate_positive_int,
+    validate_slug,
+    validate_uuid,
 )
 from app.models.prompt import PromptRecord
 
@@ -21,7 +23,9 @@ class PromptLabelService(PromptLabelServiceProtocol):
     def __init__(self, repository: MockPromptRepository) -> None:
         self._repository = repository
 
-    def _require_active_prompt(self, project_id: str, prompt_name: str) -> PromptRecord:
+    def _require_active_prompt(
+        self, project_id: UUID, prompt_name: str
+    ) -> PromptRecord:
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
@@ -43,13 +47,13 @@ class PromptLabelService(PromptLabelServiceProtocol):
 
     async def assign_label(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         label_value: str,
         request: AssignPromptLabelRequest,
     ) -> AssignPromptLabelResponse:
         """Create a label or move an existing label to another version."""
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         label_value = validate_label(label_value)
         version_number = self._validate_request(request)
@@ -96,12 +100,12 @@ class PromptLabelService(PromptLabelServiceProtocol):
 
     async def delete_label(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         label_value: str,
     ) -> DeletePromptLabelResponse:
         """Remove a label from an active prompt."""
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         label_value = validate_label(label_value)
 

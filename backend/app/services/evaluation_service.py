@@ -22,7 +22,7 @@ from app.schemas.evaluations import (
     UpdateEvaluationSchemaRequest,
 )
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
-from app.services.validators import validate_non_blank_str
+from app.services.validators import validate_non_blank_str, validate_uuid
 from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 from app.models.evaluation import EvaluationSchemaRecord, RunRecord
 
@@ -36,19 +36,6 @@ class EvaluationService(EvaluationServiceProtocol):
     @staticmethod
     def _now() -> datetime:
         return datetime.now(timezone.utc)
-
-    @staticmethod
-    def _validate_project_id(project_id: str) -> str:
-        return validate_non_blank_str(project_id, "Project ID")
-
-    @staticmethod
-    def _validate_uuid(value: UUID | str, field_name: str) -> UUID:
-        if isinstance(value, UUID):
-            return value
-        try:
-            return UUID(value)
-        except (TypeError, ValueError, AttributeError) as exc:
-            raise BadRequestError(f"{field_name} must be a valid UUID.") from exc
 
     @staticmethod
     def _validate_request(request: Any, model: type[Any], field_name: str) -> Any:
@@ -104,7 +91,7 @@ class EvaluationService(EvaluationServiceProtocol):
         return value
 
     def _require_schema(
-        self, project_id: str, schema_id: UUID
+        self, project_id: UUID, schema_id: UUID
     ) -> EvaluationSchemaRecord:
         try:
             schema = self._repository.get_schema(schema_id)
@@ -120,7 +107,7 @@ class EvaluationService(EvaluationServiceProtocol):
             )
         return schema
 
-    def _require_run(self, project_id: str, run_id: UUID) -> RunRecord:
+    def _require_run(self, project_id: UUID, run_id: UUID) -> RunRecord:
         try:
             run = self._repository.get_run(run_id)
         except KeyError as exc:
@@ -179,9 +166,9 @@ class EvaluationService(EvaluationServiceProtocol):
         )
 
     async def create_schema(
-        self, project_id: str, request: CreateEvaluationSchemaRequest
+        self, project_id: UUID, request: CreateEvaluationSchemaRequest
     ) -> EvaluationSchemaResponse:
-        project_id = self._validate_project_id(project_id)
+        project_id = validate_uuid(project_id, "Project ID")
         request = self._validate_request(
             request, CreateEvaluationSchemaRequest, "schema request"
         )
@@ -194,12 +181,12 @@ class EvaluationService(EvaluationServiceProtocol):
 
     async def list_schemas(
         self,
-        project_id: str,
+        project_id: UUID,
         include_archived: bool = False,
         cursor: Optional[str] = None,
         limit: int = 50,
     ) -> CursorPaginatedResponse[EvaluationSchemaResponse]:
-        project_id = self._validate_project_id(project_id)
+        project_id = validate_uuid(project_id, "Project ID")
         if not isinstance(include_archived, bool):
             raise BadRequestError("include_archived must be a boolean.")
         cursor = self._validate_cursor(cursor)
@@ -219,17 +206,17 @@ class EvaluationService(EvaluationServiceProtocol):
         )
 
     async def get_schema(
-        self, project_id: str, schema_id: UUID
+        self, project_id: UUID, schema_id: UUID
     ) -> EvaluationSchemaResponse:
-        project_id = self._validate_project_id(project_id)
-        schema_id = self._validate_uuid(schema_id, "Schema ID")
+        project_id = validate_uuid(project_id, "Project ID")
+        schema_id = validate_uuid(schema_id, "Schema ID")
         return self._to_schema_response(self._require_schema(project_id, schema_id))
 
     async def update_schema(
-        self, project_id: str, schema_id: UUID, request: UpdateEvaluationSchemaRequest
+        self, project_id: UUID, schema_id: UUID, request: UpdateEvaluationSchemaRequest
     ) -> EvaluationSchemaResponse:
-        project_id = self._validate_project_id(project_id)
-        schema_id = self._validate_uuid(schema_id, "Schema ID")
+        project_id = validate_uuid(project_id, "Project ID")
+        schema_id = validate_uuid(schema_id, "Schema ID")
         request = self._validate_request(
             request, UpdateEvaluationSchemaRequest, "schema update request"
         )
@@ -256,10 +243,10 @@ class EvaluationService(EvaluationServiceProtocol):
         return self._to_schema_response(self._require_schema(project_id, schema_id))
 
     async def archive_schema(
-        self, project_id: str, schema_id: UUID
+        self, project_id: UUID, schema_id: UUID
     ) -> ArchiveEvaluationSchemaResponse:
-        project_id = self._validate_project_id(project_id)
-        schema_id = self._validate_uuid(schema_id, "Schema ID")
+        project_id = validate_uuid(project_id, "Project ID")
+        schema_id = validate_uuid(schema_id, "Schema ID")
         self._require_schema(project_id, schema_id)
         try:
             archived = self._repository.update_schema(
@@ -287,10 +274,10 @@ class EvaluationService(EvaluationServiceProtocol):
         )
 
     async def restore_schema(
-        self, project_id: str, schema_id: UUID
+        self, project_id: UUID, schema_id: UUID
     ) -> EvaluationSchemaResponse:
-        project_id = self._validate_project_id(project_id)
-        schema_id = self._validate_uuid(schema_id, "Schema ID")
+        project_id = validate_uuid(project_id, "Project ID")
+        schema_id = validate_uuid(schema_id, "Schema ID")
         self._require_schema(project_id, schema_id)
         try:
             restored = self._repository.restore_schema(schema_id)
@@ -307,9 +294,9 @@ class EvaluationService(EvaluationServiceProtocol):
         return self._to_schema_response(restored)
 
     async def create_run(
-        self, project_id: str, request: CreateRunRequest
+        self, project_id: UUID, request: CreateRunRequest
     ) -> RunResponse:
-        project_id = self._validate_project_id(project_id)
+        project_id = validate_uuid(project_id, "Project ID")
         request = self._validate_request(request, CreateRunRequest, "run request")
         self._validate_metric(request.latency_ms, "Latency")
         self._validate_metric(request.input_tokens, "Input tokens")
@@ -320,7 +307,7 @@ class EvaluationService(EvaluationServiceProtocol):
             raise BadRequestError("Input variables must be an object.")
 
         if request.evaluation_schema_id is not None:
-            schema_id = self._validate_uuid(
+            schema_id = validate_uuid(
                 request.evaluation_schema_id, "Evaluation schema ID"
             )
             schema = self._require_schema(project_id, schema_id)
@@ -374,10 +361,10 @@ class EvaluationService(EvaluationServiceProtocol):
 
     async def list_runs(
         self,
-        project_id: str,
+        project_id: UUID,
         *,
         prompt_name: Optional[str] = None,
-        prompt_version_id: Optional[str] = None,
+        prompt_version_id: Optional[UUID] = None,
         status: Optional[RunStatus] = None,
         source: Optional[RunSource] = None,
         model: Optional[str] = None,
@@ -385,13 +372,11 @@ class EvaluationService(EvaluationServiceProtocol):
         cursor: Optional[str] = None,
         limit: int = 50,
     ) -> CursorPaginatedResponse[RunResponse]:
-        project_id = self._validate_project_id(project_id)
+        project_id = validate_uuid(project_id, "Project ID")
         if prompt_name is not None:
             prompt_name = validate_non_blank_str(prompt_name, "Prompt name")
         if prompt_version_id is not None:
-            prompt_version_id = validate_non_blank_str(
-                prompt_version_id, "Prompt version ID"
-            )
+            prompt_version_id = validate_uuid(prompt_version_id, "Prompt version ID")
         if model is not None:
             model = validate_non_blank_str(model, "Model")
         if status is not None and status not in VALID_RUN_STATUSES:
@@ -399,7 +384,7 @@ class EvaluationService(EvaluationServiceProtocol):
         if source is not None and source not in VALID_RUN_SOURCES:
             raise BadRequestError(f"Invalid run source '{source}'.")
         if evaluation_schema_id is not None:
-            evaluation_schema_id = self._validate_uuid(
+            evaluation_schema_id = validate_uuid(
                 evaluation_schema_id, "Evaluation schema ID"
             )
             self._require_schema(project_id, evaluation_schema_id)
@@ -424,16 +409,16 @@ class EvaluationService(EvaluationServiceProtocol):
             next_cursor=next_cursor,
         )
 
-    async def get_run(self, project_id: str, run_id: UUID) -> RunResponse:
-        project_id = self._validate_project_id(project_id)
-        run_id = self._validate_uuid(run_id, "Run ID")
+    async def get_run(self, project_id: UUID, run_id: UUID) -> RunResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        run_id = validate_uuid(run_id, "Run ID")
         return self._to_run_response(self._require_run(project_id, run_id))
 
     async def get_run_payload(
-        self, project_id: str, run_id: UUID
+        self, project_id: UUID, run_id: UUID
     ) -> RunPayloadResponse:
-        project_id = self._validate_project_id(project_id)
-        run_id = self._validate_uuid(run_id, "Run ID")
+        project_id = validate_uuid(project_id, "Project ID")
+        run_id = validate_uuid(run_id, "Run ID")
         self._require_run(project_id, run_id)
         try:
             payload = self._repository.get_run_payload(run_id)
