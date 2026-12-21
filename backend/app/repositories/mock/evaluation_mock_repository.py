@@ -33,10 +33,6 @@ SEED_RUN_IDS = (
 )
 
 
-class PayloadExpiredError(LookupError):
-    """Raised when a known run's payload is past the configured retention."""
-
-
 class MockEvaluationRepository:
     """Shared in-memory async repository for evaluation schemas and prompt runs."""
 
@@ -45,10 +41,8 @@ class MockEvaluationRepository:
 
     def __init__(
         self,
-        payload_retention: timedelta | None = None,
         prompt_repository: PromptRepositoryProtocol | None = None,
     ) -> None:
-        self.payload_retention = payload_retention
         self.prompt_repository = prompt_repository
         self._schemas: dict[UUID, EvaluationSchemaRecord] = {}
         self._schema_names: dict[tuple[UUID, str], UUID] = {}
@@ -253,7 +247,8 @@ class MockEvaluationRepository:
         return self._copy_run(record)
 
     def _seed_data(self) -> None:
-        created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        now = self._now()
+        created_at = now - timedelta(days=1)
         schema = self._create_schema_sync(
             project_id=SEED_PROJECT_ID,
             name="quality-review",
@@ -267,9 +262,9 @@ class MockEvaluationRepository:
             created_at=created_at,
         )
         run_times = (
-            datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc),
-            datetime(2026, 12, 10, 10, 1, tzinfo=timezone.utc),
-            datetime(2026, 12, 10, 10, 2, tzinfo=timezone.utc),
+            now - timedelta(minutes=3),
+            now - timedelta(minutes=2),
+            now - timedelta(minutes=1),
         )
         for run_id, run_time, status in zip(
             SEED_RUN_IDS, run_times, ("success", "error", "timeout")
@@ -543,8 +538,6 @@ class MockEvaluationRepository:
         self,
         project_id: UUID,
         run_id: UUID,
-        *,
-        now: datetime | None = None,
     ) -> RunPayloadRecord | None:
         run = self._runs.get(run_id)
         if run is None or run.project_id != project_id:
@@ -552,10 +545,6 @@ class MockEvaluationRepository:
         payload = self._payloads.get(run_id)
         if payload is None:
             return None
-        if self.payload_retention is not None:
-            expires_at = payload.created_at + self.payload_retention
-            if (now or self._now()) >= expires_at:
-                raise PayloadExpiredError(f"Payload for run '{run_id}' has expired.")
         return self._copy_payload(payload)
 
     @staticmethod

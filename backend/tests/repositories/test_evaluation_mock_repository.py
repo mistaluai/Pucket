@@ -5,7 +5,6 @@ import pytest
 
 from app.repositories.mock.evaluation_mock_repository import (
     MockEvaluationRepository,
-    PayloadExpiredError,
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
 )
@@ -13,6 +12,7 @@ from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 
 PROJECT_A_ID = UUID("77777777-7777-7777-7777-777777777701")
+PROJECT_B_ID = UUID("77777777-7777-7777-7777-777777777702")
 
 
 @pytest.mark.asyncio
@@ -129,9 +129,8 @@ async def test_prompt_repository_can_validate_and_filter_by_prompt_name():
 
 
 @pytest.mark.asyncio
-async def test_payload_retention_distinguishes_expired_payloads_from_unknown_runs():
-    created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
-    repository = MockEvaluationRepository(payload_retention=timedelta(hours=1))
+async def test_get_run_payload_returns_none_for_unknown_or_cross_project_run():
+    repository = MockEvaluationRepository()
     run = await repository.create_run(
         project_id=PROJECT_A_ID,
         prompt_version_id=uuid4(),
@@ -139,13 +138,9 @@ async def test_payload_retention_distinguishes_expired_payloads_from_unknown_run
         status="success",
         model="gpt-4.1",
         latency_ms=1,
-        created_at=created_at,
     )
 
-    with pytest.raises(PayloadExpiredError):
-        await repository.get_run_payload(
-            PROJECT_A_ID, run.id, now=created_at + timedelta(hours=1)
-        )
+    assert await repository.get_run_payload(PROJECT_B_ID, run.id) is None
     assert (
         await repository.get_run_payload(
             PROJECT_A_ID, UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")

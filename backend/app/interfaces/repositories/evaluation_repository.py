@@ -138,8 +138,6 @@ class EvaluationRepositoryProtocol(Protocol):
         self,
         project_id: UUID,
         run_id: UUID,
-        *,
-        now: datetime | None = None,
     ) -> RunPayloadRecord | None:
         """Retrieve a run's payload scoped to project_id, or None."""
         ...
