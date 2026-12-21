@@ -8,6 +8,8 @@ from app.core.dependencies import (
     require_project_role,
 )
 from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.models.auth import UserRecord
+from app.models.project import ProjectMemberRecord
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
@@ -19,8 +21,6 @@ from app.schemas.projects import (
     RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
-from app.models.auth import UserRecord
-from app.models.project import ProjectMemberRecord
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -69,13 +69,13 @@ async def update_project(
     "/{project_id}",
     status_code=status.HTTP_200_OK,
     response_model=DeleteProjectResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def delete_project(
     project_id: UUID,
+    member: ProjectMemberRecord = Depends(require_project_role(ProjectRole.OWNER)),
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> DeleteProjectResponse:
-    return await service.delete_project(project_id=project_id)
+    return await service.delete_project(project_id=project_id, actor_id=member.user_id)
 
 
 # --- Project Collaborators ---
@@ -84,38 +84,44 @@ async def delete_project(
 @router.get(
     "/{project_id}/members",
     response_model=ListResponse[ProjectMemberResponse],
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_project_members(
     project_id: UUID,
+    member: ProjectMemberRecord = Depends(
+        require_project_role(ProjectRole.COLLABORATOR)
+    ),
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> ListResponse[ProjectMemberResponse]:
-    return await service.list_members(project_id=project_id)
+    return await service.list_members(project_id=project_id, actor_id=member.user_id)
 
 
 @router.post(
     "/{project_id}/members",
     status_code=status.HTTP_201_CREATED,
     response_model=ProjectMemberResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def add_project_member(
     project_id: UUID,
     body: AddProjectMemberRequest,
+    member: ProjectMemberRecord = Depends(require_project_role(ProjectRole.OWNER)),
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> ProjectMemberResponse:
-    return await service.add_member(project_id=project_id, request=body)
+    return await service.add_member(
+        project_id=project_id, actor_id=member.user_id, request=body
+    )
 
 
 @router.delete(
     "/{project_id}/members/{user_id}",
     status_code=status.HTTP_200_OK,
     response_model=RemoveProjectMemberResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def remove_project_member(
     project_id: UUID,
     user_id: UUID,
+    member: ProjectMemberRecord = Depends(require_project_role(ProjectRole.OWNER)),
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> RemoveProjectMemberResponse:
-    return await service.remove_member(project_id=project_id, target_user_id=user_id)
+    return await service.remove_member(
+        project_id=project_id, actor_id=member.user_id, target_user_id=user_id
+    )

@@ -1,13 +1,13 @@
+import copy
+from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Dict, Any
+from typing import Any
 from uuid import UUID, uuid4
 
 from pwdlib import PasswordHash
 
-from app.models.auth import SessionRecord, UserRecord
 from app.interfaces.repositories.errors import DuplicateEntityError
-from dataclasses import replace
-import copy
+from app.models.auth import SessionRecord, UserRecord
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -21,14 +21,18 @@ class DuplicateUserError(DuplicateEntityError):
 
 
 class MockAuthRepository:
-    """In-memory implementation of the user and session repository interfaces."""
+    """In-memory async implementation of the user and session repository contracts."""
 
     def __init__(self) -> None:
-        self._users_by_id: Dict[UUID, UserRecord] = {}
-        self._users_by_email: Dict[str, UUID] = {}
-        self._sessions_by_id: Dict[UUID, SessionRecord] = {}
-        self._sessions_by_token_hash: Dict[str, UUID] = {}
+        self._users_by_id: dict[UUID, UserRecord] = {}
+        self._users_by_email: dict[str, UUID] = {}
+        self._sessions_by_id: dict[UUID, SessionRecord] = {}
+        self._sessions_by_token_hash: dict[str, UUID] = {}
         self.reset()
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(timezone.utc)
 
     def reset(self) -> None:
         self._users_by_id.clear()
@@ -80,18 +84,19 @@ class MockAuthRepository:
     def _normalize_email(email: str) -> str:
         return email.strip().casefold()
 
-    def get_by_email(self, email: str) -> UserRecord | None:
+    async def get_by_email(self, email: str) -> UserRecord | None:
         user_id = self._users_by_email.get(self._normalize_email(email))
         return self._users_by_id.get(user_id) if user_id else None
 
-    def get_by_id(self, user_id: UUID) -> UserRecord | None:
+    async def get_by_id(self, user_id: UUID) -> UserRecord | None:
         return self._users_by_id.get(user_id)
 
-    def create_user(
+    async def create_user(
         self,
         email: str,
         password_hash: str,
         full_name: str | None = None,
+        created_at: datetime | None = None,
     ) -> UserRecord:
         normalized_email = self._normalize_email(email)
         if normalized_email in self._users_by_email:
@@ -107,33 +112,48 @@ class MockAuthRepository:
             email=normalized_email,
             password_hash=password_hash,
             full_name=full_name,
-            created_at=datetime.now(timezone.utc),
+            created_at=created_at or self._now(),
         )
         self._users_by_id[record.id] = record
         self._users_by_email[normalized_email] = record.id
         return record
 
-    def create_session(
-        self, user_id: UUID, token_hash: str, expires_at: datetime
+    async def create_session(
+        self,
+        user_id: UUID,
+        token_hash: str,
+        expires_at: datetime,
+        created_at: datetime | None = None,
     ) -> SessionRecord:
+        if token_hash in self._sessions_by_token_hash:
+            raise DuplicateEntityError(
+                entity="session",
+                field="token_hash",
+                value=token_hash,
+                constraint="uq_sessions_token_hash",
+            )
         record = SessionRecord(
             id=uuid4(),
             user_id=user_id,
             token_hash=token_hash,
-            created_at=datetime.now(timezone.utc),
+            created_at=created_at or self._now(),
             expires_at=expires_at,
         )
         self._sessions_by_id[record.id] = record
         self._sessions_by_token_hash[token_hash] = record.id
         return record
 
-    def get_by_token_hash(self, token_hash: str) -> SessionRecord | None:
+    async def get_by_token_hash(self, token_hash: str) -> SessionRecord | None:
         session_id = self._sessions_by_token_hash.get(token_hash)
         return self._sessions_by_id.get(session_id) if session_id else None
 
-    def revoke(self, session_id: UUID) -> None:
+    async def revoke(
+        self,
+        session_id: UUID,
+        revoked_at: datetime | None = None,
+    ) -> None:
         session = self._sessions_by_id.get(session_id)
         if session is not None and session.revoked_at is None:
             self._sessions_by_id[session_id] = replace(
-                session, revoked_at=datetime.now(timezone.utc)
+                session, revoked_at=revoked_at or self._now()
             )

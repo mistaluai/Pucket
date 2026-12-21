@@ -43,7 +43,7 @@ def test_duplicate_entity_error_preserves_structured_fields_and_default_message(
 async def test_mock_repositories_attach_structured_metadata_to_duplicate_errors():
     auth_repo = MockAuthRepository()
     with pytest.raises(DuplicateEntityError) as auth_exc:
-        auth_repo.create_user("owner@pucket.dev", "hash")
+        await auth_repo.create_user("owner@pucket.dev", "hash")
     assert auth_exc.value.entity == "user"
     assert auth_exc.value.field == "email"
     assert auth_exc.value.value == "owner@pucket.dev"
@@ -51,7 +51,7 @@ async def test_mock_repositories_attach_structured_metadata_to_duplicate_errors(
 
     project_repo = MockProjectRepository()
     with pytest.raises(DuplicateEntityError) as member_exc:
-        project_repo.add_member(SEED_PROJECT_ID, SEED_OWNER_ID, ProjectRole.OWNER)
+        await project_repo.add_member(SEED_PROJECT_ID, SEED_OWNER_ID, ProjectRole.OWNER)
     assert member_exc.value.entity == "project_member"
     assert member_exc.value.field == "user_id"
 
@@ -61,6 +61,14 @@ async def test_mock_repositories_attach_structured_metadata_to_duplicate_errors(
     assert prompt_exc.value.entity == "prompt"
     assert prompt_exc.value.field == "name"
     assert prompt_exc.value.value == "welcome-email"
+
+    eval_repo = MockEvaluationRepository()
+    with pytest.raises(DuplicateEntityError) as schema_exc:
+        await eval_repo.create_schema(SEED_PROJECT_ID, "quality-review", {})
+    assert schema_exc.value.entity == "evaluation_schema"
+    assert schema_exc.value.field == "name"
+    assert schema_exc.value.value == "quality-review"
+    assert schema_exc.value.constraint == "uq_evaluation_schemas_project_id_name"
 
 
 @pytest.mark.asyncio
@@ -105,8 +113,10 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
 
     with pytest.raises(RuntimeError, match="boom"):
         async with uow:
-            user = uow.auth.create_user("rollback@example.com", "hashed-pw")
-            project = uow.projects.create_project("Temp Project", owner_id=user.id)
+            user = await uow.auth.create_user("rollback@example.com", "hashed-pw")
+            project = await uow.projects.create_project(
+                "Temp Project", owner_id=user.id
+            )
             await uow.prompts.create_prompt(project.id, "partial-prompt")
             v1 = await uow.prompts.create_prompt_version(
                 project_id=project.id,
@@ -119,10 +129,10 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
             await uow.prompts.upsert_label(
                 project.id, "partial-prompt", "production", 1
             )
-            uow.evaluations.create_schema(
+            await uow.evaluations.create_schema(
                 project.id, "temp-schema", {"properties": {"score": {"type": "number"}}}
             )
-            uow.evaluations.create_run(
+            await uow.evaluations.create_run(
                 project_id=project.id,
                 prompt_version_id=v1.id,
                 source="sdk",
@@ -132,10 +142,11 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
             )
             raise RuntimeError("boom")
 
-    assert auth_repo.get_by_email("rollback@example.com") is None
-    assert len(project_repo.list_projects_for_user(SEED_OWNER_ID)) == 1
+    assert await auth_repo.get_by_email("rollback@example.com") is None
+    assert len(await project_repo.list_projects_for_user(SEED_OWNER_ID)) == 1
     assert await prompt_repo.get_prompt(SEED_PROJECT_ID, "welcome-email") is not None
-    assert eval_repo.list_schemas(SEED_PROJECT_ID)[0][0].name == "quality-review"
+    schemas, _ = await eval_repo.list_schemas(SEED_PROJECT_ID)
+    assert schemas[0].name == "quality-review"
 
 
 @pytest.mark.asyncio
@@ -147,7 +158,7 @@ async def test_mock_uow_rolls_back_mutations_to_existing_records_and_nested_dict
     before_labels = await prompt_repo.get_labels_for_prompt(
         SEED_PROJECT_ID, "welcome-email"
     )
-    before_schemas, _ = eval_repo.list_schemas(SEED_PROJECT_ID)
+    before_schemas, _ = await eval_repo.list_schemas(SEED_PROJECT_ID)
     before_schema_id = before_schemas[0].id
     before_name = before_schemas[0].name
 
@@ -157,9 +168,13 @@ async def test_mock_uow_rolls_back_mutations_to_existing_records_and_nested_dict
                 SEED_PROJECT_ID, "welcome-email", "canary", 1
             )
             await uow.prompts.archive_prompt(SEED_PROJECT_ID, "draft-classifier")
-            uow.evaluations.update_schema(before_schema_id, name="renamed-before-fail")
-            uow.evaluations.create_schema_version(
-                before_schema_id, {"properties": {"mutated": {"type": "boolean"}}}
+            await uow.evaluations.update_schema(
+                SEED_PROJECT_ID, before_schema_id, name="renamed-before-fail"
+            )
+            await uow.evaluations.create_schema_version(
+                SEED_PROJECT_ID,
+                before_schema_id,
+                {"properties": {"mutated": {"type": "boolean"}}},
             )
             raise ValueError("abort")
 
@@ -169,7 +184,7 @@ async def test_mock_uow_rolls_back_mutations_to_existing_records_and_nested_dict
     )
     draft = await prompt_repo.get_prompt(SEED_PROJECT_ID, "draft-classifier")
     assert draft is not None and draft.archived is False
-    schema_after = eval_repo.get_schema(before_schema_id)
+    schema_after = await eval_repo.get_schema(SEED_PROJECT_ID, before_schema_id)
     assert schema_after is not None
     assert schema_after.name == before_name
     assert schema_after.latest_version == 1

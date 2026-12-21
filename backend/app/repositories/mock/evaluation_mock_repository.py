@@ -1,20 +1,18 @@
-"""In-memory evaluation schema, run, and payload storage.
-
-This repository intentionally mirrors the boundaries of the planned PostgreSQL
-storage while keeping the API synchronous for the current mock service layer.
-"""
+"""In-memory async evaluation schema, run, and payload storage."""
 
 from __future__ import annotations
 
 import base64
+from collections.abc import Sequence
 import copy
-import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
+import json
+from typing import TYPE_CHECKING, Any, Iterable
 from uuid import UUID, uuid4
-from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 
+from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
 from app.models.evaluation import (
     EvaluationSchemaRecord,
     EvaluationSchemaVersionRecord,
@@ -25,7 +23,7 @@ from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import SEED_WELCOME_V1_ID
 
 if TYPE_CHECKING:
-    from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+    from app.interfaces.repositories.prompt_repository import PromptRepositoryProtocol
 
 SEED_EVALUATION_SCHEMA_ID = UUID("33333333-3333-3333-3333-333333333333")
 SEED_RUN_IDS = (
@@ -40,23 +38,23 @@ class PayloadExpiredError(LookupError):
 
 
 class MockEvaluationRepository:
-    """Shared in-memory repository for evaluation schemas and prompt runs."""
+    """Shared in-memory async repository for evaluation schemas and prompt runs."""
 
     VALID_SOURCES = VALID_RUN_SOURCES
     VALID_STATUSES = VALID_RUN_STATUSES
 
     def __init__(
         self,
-        payload_retention: Optional[timedelta] = None,
-        prompt_repository: Optional["MockPromptRepository"] = None,
+        payload_retention: timedelta | None = None,
+        prompt_repository: PromptRepositoryProtocol | None = None,
     ) -> None:
         self.payload_retention = payload_retention
         self.prompt_repository = prompt_repository
-        self._schemas: Dict[UUID, EvaluationSchemaRecord] = {}
-        self._schema_names: Dict[Tuple[UUID, str], UUID] = {}
-        self._versions: Dict[Tuple[UUID, int], EvaluationSchemaVersionRecord] = {}
-        self._runs: Dict[UUID, RunRecord] = {}
-        self._payloads: Dict[UUID, RunPayloadRecord] = {}
+        self._schemas: dict[UUID, EvaluationSchemaRecord] = {}
+        self._schema_names: dict[tuple[UUID, str], UUID] = {}
+        self._versions: dict[tuple[UUID, int], EvaluationSchemaVersionRecord] = {}
+        self._runs: dict[UUID, RunRecord] = {}
+        self._payloads: dict[UUID, RunPayloadRecord] = {}
         self._seed_data()
 
     @staticmethod
@@ -140,63 +138,25 @@ class MockEvaluationRepository:
         self._runs = restored["runs"]
         self._payloads = restored["payloads"]
 
-    def _seed_data(self) -> None:
-        created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
-        schema = self.create_schema(
-            project_id=SEED_PROJECT_ID,
-            name="quality-review",
-            fields={
-                "type": "object",
-                "properties": {
-                    "accuracy": {"type": "number", "minimum": 0, "maximum": 1}
-                },
-            },
-            schema_id=SEED_EVALUATION_SCHEMA_ID,
-            created_at=created_at,
-        )
-        run_times = (
-            datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc),
-            datetime(2026, 12, 10, 10, 1, tzinfo=timezone.utc),
-            datetime(2026, 12, 10, 10, 2, tzinfo=timezone.utc),
-        )
-        for run_id, run_time, status in zip(
-            SEED_RUN_IDS, run_times, ("success", "error", "timeout")
-        ):
-            self.create_run(
-                project_id=SEED_PROJECT_ID,
-                prompt_version_id=SEED_WELCOME_V1_ID,
-                source="sdk",
-                status=status,
-                model="gpt-4.1",
-                latency_ms=1200,
-                input_tokens=40,
-                output_tokens=80 if status == "success" else 0,
-                cost_micros=900 if status == "success" else 0,
-                evaluation_schema_id=schema.id,
-                evaluation_schema_version=1,
-                eval_scores={"accuracy": 0.92} if status == "success" else None,
-                input_variables={"user_name": "Ada", "company": "Pucket"},
-                raw_output={"text": "Welcome, Ada!"} if status == "success" else None,
-                error_code=None if status == "success" else status.upper(),
-                run_id=run_id,
-                created_at=run_time,
-            )
-
-    def create_schema(
+    def _create_schema_sync(
         self,
         project_id: UUID,
         name: str,
-        fields: Dict[str, Any],
+        fields: dict[str, Any],
         *,
-        schema_id: Optional[UUID] = None,
-        created_at: Optional[datetime] = None,
+        schema_id: UUID | None = None,
+        created_at: datetime | None = None,
     ) -> EvaluationSchemaRecord:
         normalized_name = name.strip()
         if not normalized_name:
             raise ValueError("Schema name cannot be empty.")
         if (project_id, normalized_name) in self._schema_names:
-            raise ValueError(
-                f"Evaluation schema '{normalized_name}' already exists in project '{project_id}'."
+            raise DuplicateEntityError(
+                f"Evaluation schema '{normalized_name}' already exists in project '{project_id}'.",
+                entity="evaluation_schema",
+                field="name",
+                value=normalized_name,
+                constraint="uq_evaluation_schemas_project_id_name",
             )
         timestamp = created_at or self._now()
         record = EvaluationSchemaRecord(
@@ -217,18 +177,156 @@ class MockEvaluationRepository:
         )
         return self._copy_schema(record)
 
-    def get_schema(self, schema_id: UUID) -> Optional[EvaluationSchemaRecord]:
-        record = self._schemas.get(schema_id)
-        return self._copy_schema(record) if record else None
+    def _create_run_sync(
+        self,
+        *,
+        project_id: UUID,
+        prompt_version_id: UUID,
+        source: str,
+        status: str,
+        model: str,
+        latency_ms: int,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cost_micros: int = 0,
+        evaluation_schema_id: UUID | None = None,
+        evaluation_schema_version: int | None = None,
+        api_key_id: UUID | None = None,
+        error_code: str | None = None,
+        eval_scores: dict[str, Any] | None = None,
+        input_variables: dict[str, Any] | None = None,
+        raw_output: Any = None,
+        run_id: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> RunRecord:
+        if source not in self.VALID_SOURCES:
+            raise ValueError(f"Invalid run source '{source}'.")
+        if status not in self.VALID_STATUSES:
+            raise ValueError(f"Invalid run status '{status}'.")
+        if latency_ms < 0 or input_tokens < 0 or output_tokens < 0 or cost_micros < 0:
+            raise ValueError("Run metrics cannot be negative.")
+        if evaluation_schema_id is not None:
+            schema = self._schemas.get(evaluation_schema_id)
+            if schema is None or schema.project_id != project_id:
+                raise KeyError(f"Evaluation schema '{evaluation_schema_id}' not found.")
+            version = evaluation_schema_version or schema.latest_version
+            if (evaluation_schema_id, version) not in self._versions:
+                raise KeyError(f"Evaluation schema version {version} not found.")
+            evaluation_schema_version = version
+        elif evaluation_schema_version is not None:
+            raise ValueError("evaluation_schema_version requires evaluation_schema_id.")
 
-    def list_schemas(
+        timestamp = created_at or self._now()
+        record = RunRecord(
+            id=run_id or uuid4(),
+            created_at=timestamp,
+            project_id=project_id,
+            prompt_version_id=prompt_version_id,
+            evaluation_schema_id=evaluation_schema_id,
+            evaluation_schema_version=evaluation_schema_version,
+            api_key_id=api_key_id,
+            source=source,
+            status=status,
+            error_code=error_code,
+            model=model,
+            latency_ms=latency_ms,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_micros=cost_micros,
+            eval_scores=self._copy(eval_scores),
+        )
+        if record.id in self._runs:
+            raise DuplicateEntityError(
+                f"Run '{record.id}' already exists.",
+                entity="run",
+                field="id",
+                value=str(record.id),
+                constraint="pk_runs",
+            )
+        self._runs[record.id] = record
+        self._payloads[record.id] = RunPayloadRecord(
+            run_id=record.id,
+            created_at=timestamp,
+            input_variables=self._copy(input_variables or {}),
+            raw_output=self._copy(raw_output),
+        )
+        return self._copy_run(record)
+
+    def _seed_data(self) -> None:
+        created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        schema = self._create_schema_sync(
+            project_id=SEED_PROJECT_ID,
+            name="quality-review",
+            fields={
+                "type": "object",
+                "properties": {
+                    "accuracy": {"type": "number", "minimum": 0, "maximum": 1}
+                },
+            },
+            schema_id=SEED_EVALUATION_SCHEMA_ID,
+            created_at=created_at,
+        )
+        run_times = (
+            datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc),
+            datetime(2026, 12, 10, 10, 1, tzinfo=timezone.utc),
+            datetime(2026, 12, 10, 10, 2, tzinfo=timezone.utc),
+        )
+        for run_id, run_time, status in zip(
+            SEED_RUN_IDS, run_times, ("success", "error", "timeout")
+        ):
+            self._create_run_sync(
+                project_id=SEED_PROJECT_ID,
+                prompt_version_id=SEED_WELCOME_V1_ID,
+                source="sdk",
+                status=status,
+                model="gpt-4.1",
+                latency_ms=1200,
+                input_tokens=40,
+                output_tokens=80 if status == "success" else 0,
+                cost_micros=900 if status == "success" else 0,
+                evaluation_schema_id=schema.id,
+                evaluation_schema_version=1,
+                eval_scores={"accuracy": 0.92} if status == "success" else None,
+                input_variables={"user_name": "Ada", "company": "Pucket"},
+                raw_output={"text": "Welcome, Ada!"} if status == "success" else None,
+                error_code=None if status == "success" else status.upper(),
+                run_id=run_id,
+                created_at=run_time,
+            )
+
+    async def create_schema(
+        self,
+        project_id: UUID,
+        name: str,
+        fields: dict[str, Any],
+        *,
+        schema_id: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> EvaluationSchemaRecord:
+        return self._create_schema_sync(
+            project_id,
+            name,
+            fields,
+            schema_id=schema_id,
+            created_at=created_at,
+        )
+
+    async def get_schema(
+        self, project_id: UUID, schema_id: UUID
+    ) -> EvaluationSchemaRecord | None:
+        record = self._schemas.get(schema_id)
+        if record is None or record.project_id != project_id:
+            return None
+        return self._copy_schema(record)
+
+    async def list_schemas(
         self,
         project_id: UUID,
         *,
         include_archived: bool = False,
-        cursor: Optional[str] = None,
+        cursor: str | None = None,
         limit: int = 50,
-    ) -> Tuple[List[EvaluationSchemaRecord], Optional[str]]:
+    ) -> tuple[list[EvaluationSchemaRecord], str | None]:
         if limit < 1 or limit > 100:
             raise ValueError("Schema limit must be between 1 and 100.")
         records = [
@@ -255,15 +353,17 @@ class MockEvaluationRepository:
         )
         return page, next_cursor
 
-    def update_schema(
+    async def update_schema(
         self,
+        project_id: UUID,
         schema_id: UUID,
         *,
-        name: Optional[str] = None,
-        archived_at: Optional[datetime] = None,
-    ) -> Optional[EvaluationSchemaRecord]:
+        name: str | None = None,
+        archived_at: datetime | None = None,
+        updated_at: datetime | None = None,
+    ) -> EvaluationSchemaRecord | None:
         record = self._schemas.get(schema_id)
-        if record is None:
+        if record is None or record.project_id != project_id:
             return None
         new_name = record.name
         new_archived_at = record.archived_at
@@ -274,8 +374,12 @@ class MockEvaluationRepository:
                 raise ValueError("Schema name cannot be empty.")
             existing = self._schema_names.get((record.project_id, normalized_name))
             if existing is not None and existing != schema_id:
-                raise ValueError(
-                    f"Evaluation schema '{normalized_name}' already exists in project '{record.project_id}'."
+                raise DuplicateEntityError(
+                    f"Evaluation schema '{normalized_name}' already exists in project '{record.project_id}'.",
+                    entity="evaluation_schema",
+                    field="name",
+                    value=normalized_name,
+                    constraint="uq_evaluation_schemas_project_id_name",
                 )
             if normalized_name != record.name:
                 self._schema_names.pop((record.project_id, record.name), None)
@@ -290,29 +394,40 @@ class MockEvaluationRepository:
                 record,
                 name=new_name,
                 archived_at=new_archived_at,
-                updated_at=self._now(),
+                updated_at=updated_at or self._now(),
             )
             self._schemas[schema_id] = record
         return self._copy_schema(record)
 
-    def restore_schema(self, schema_id: UUID) -> Optional[EvaluationSchemaRecord]:
+    async def restore_schema(
+        self,
+        project_id: UUID,
+        schema_id: UUID,
+        *,
+        updated_at: datetime | None = None,
+    ) -> EvaluationSchemaRecord | None:
         record = self._schemas.get(schema_id)
-        if record is None:
+        if record is None or record.project_id != project_id:
             return None
         if record.archived_at is not None:
-            record = replace(record, archived_at=None, updated_at=self._now())
+            record = replace(
+                record,
+                archived_at=None,
+                updated_at=updated_at or self._now(),
+            )
             self._schemas[schema_id] = record
         return self._copy_schema(record)
 
-    def create_schema_version(
+    async def create_schema_version(
         self,
+        project_id: UUID,
         schema_id: UUID,
-        fields: Dict[str, Any],
+        fields: dict[str, Any],
         *,
-        created_at: Optional[datetime] = None,
+        created_at: datetime | None = None,
     ) -> EvaluationSchemaVersionRecord:
         schema = self._schemas.get(schema_id)
-        if schema is None:
+        if schema is None or schema.project_id != project_id:
             raise KeyError(f"Evaluation schema '{schema_id}' not found.")
         if schema.archived_at is not None:
             raise ValueError(
@@ -329,15 +444,36 @@ class MockEvaluationRepository:
         )
         return self._copy_version(record)
 
-    def get_schema_version(
-        self, schema_id: UUID, version: int
-    ) -> Optional[EvaluationSchemaVersionRecord]:
+    async def get_schema_version(
+        self, project_id: UUID, schema_id: UUID, version: int
+    ) -> EvaluationSchemaVersionRecord | None:
+        schema = self._schemas.get(schema_id)
+        if schema is None or schema.project_id != project_id:
+            return None
         record = self._versions.get((schema_id, version))
         return self._copy_version(record) if record else None
 
-    def list_schema_versions(
-        self, schema_id: UUID
-    ) -> List[EvaluationSchemaVersionRecord]:
+    async def get_latest_schema_versions(
+        self, project_id: UUID, schema_ids: Sequence[UUID]
+    ) -> dict[UUID, EvaluationSchemaVersionRecord]:
+        if not schema_ids:
+            return {}
+        result: dict[UUID, EvaluationSchemaVersionRecord] = {}
+        for sid in schema_ids:
+            schema = self._schemas.get(sid)
+            if schema is None or schema.project_id != project_id:
+                continue
+            version_record = self._versions.get((sid, schema.latest_version))
+            if version_record is not None:
+                result[sid] = self._copy_version(version_record)
+        return result
+
+    async def list_schema_versions(
+        self, project_id: UUID, schema_id: UUID
+    ) -> list[EvaluationSchemaVersionRecord]:
+        schema = self._schemas.get(schema_id)
+        if schema is None or schema.project_id != project_id:
+            return []
         records = [
             record for (sid, _), record in self._versions.items() if sid == schema_id
         ]
@@ -346,7 +482,7 @@ class MockEvaluationRepository:
             for record in sorted(records, key=lambda item: item.version, reverse=True)
         ]
 
-    def create_run(
+    async def create_run(
         self,
         *,
         project_id: UUID,
@@ -358,79 +494,60 @@ class MockEvaluationRepository:
         input_tokens: int = 0,
         output_tokens: int = 0,
         cost_micros: int = 0,
-        evaluation_schema_id: Optional[UUID] = None,
-        evaluation_schema_version: Optional[int] = None,
-        api_key_id: Optional[UUID] = None,
-        error_code: Optional[str] = None,
-        eval_scores: Optional[Dict[str, Any]] = None,
-        input_variables: Optional[Dict[str, Any]] = None,
+        evaluation_schema_id: UUID | None = None,
+        evaluation_schema_version: int | None = None,
+        api_key_id: UUID | None = None,
+        error_code: str | None = None,
+        eval_scores: dict[str, Any] | None = None,
+        input_variables: dict[str, Any] | None = None,
         raw_output: Any = None,
-        run_id: Optional[UUID] = None,
-        created_at: Optional[datetime] = None,
+        run_id: UUID | None = None,
+        created_at: datetime | None = None,
     ) -> RunRecord:
-        if source not in self.VALID_SOURCES:
-            raise ValueError(f"Invalid run source '{source}'.")
-        if status not in self.VALID_STATUSES:
-            raise ValueError(f"Invalid run status '{status}'.")
-        if latency_ms < 0 or input_tokens < 0 or output_tokens < 0 or cost_micros < 0:
-            raise ValueError("Run metrics cannot be negative.")
-        if evaluation_schema_id is not None:
-            schema = self._schemas.get(evaluation_schema_id)
-            if schema is None:
-                raise KeyError(f"Evaluation schema '{evaluation_schema_id}' not found.")
-            version = evaluation_schema_version or schema.latest_version
-            if (evaluation_schema_id, version) not in self._versions:
-                raise KeyError(f"Evaluation schema version {version} not found.")
-            evaluation_schema_version = version
-        elif evaluation_schema_version is not None:
-            raise ValueError("evaluation_schema_version requires evaluation_schema_id.")
         if self.prompt_repository is not None:
-            prompt_version = self.prompt_repository.get_prompt_version_by_id_sync(
+            prompt_version = await self.prompt_repository.get_prompt_version_by_id(
                 project_id, prompt_version_id
             )
             if prompt_version is None:
                 raise KeyError(
                     f"Prompt version '{prompt_version_id}' not found in project '{project_id}'."
                 )
-
-        timestamp = created_at or self._now()
-        record = RunRecord(
-            id=run_id or uuid4(),
-            created_at=timestamp,
+        return self._create_run_sync(
             project_id=project_id,
             prompt_version_id=prompt_version_id,
-            evaluation_schema_id=evaluation_schema_id,
-            evaluation_schema_version=evaluation_schema_version,
-            api_key_id=api_key_id,
             source=source,
             status=status,
-            error_code=error_code,
             model=model,
             latency_ms=latency_ms,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_micros=cost_micros,
-            eval_scores=self._copy(eval_scores),
+            evaluation_schema_id=evaluation_schema_id,
+            evaluation_schema_version=evaluation_schema_version,
+            api_key_id=api_key_id,
+            error_code=error_code,
+            eval_scores=eval_scores,
+            input_variables=input_variables,
+            raw_output=raw_output,
+            run_id=run_id,
+            created_at=created_at,
         )
-        if record.id in self._runs:
-            raise ValueError(f"Run '{record.id}' already exists.")
-        self._runs[record.id] = record
-        self._payloads[record.id] = RunPayloadRecord(
-            run_id=record.id,
-            created_at=timestamp,
-            input_variables=self._copy(input_variables or {}),
-            raw_output=self._copy(raw_output),
-        )
+
+    async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
+        record = self._runs.get(run_id)
+        if record is None or record.project_id != project_id:
+            return None
         return self._copy_run(record)
 
-    def get_run(self, run_id: UUID) -> Optional[RunRecord]:
-        record = self._runs.get(run_id)
-        return self._copy_run(record) if record else None
-
-    def get_run_payload(
-        self, run_id: UUID, *, now: Optional[datetime] = None
-    ) -> Optional[RunPayloadRecord]:
-        if run_id not in self._runs:
+    async def get_run_payload(
+        self,
+        project_id: UUID,
+        run_id: UUID,
+        *,
+        now: datetime | None = None,
+    ) -> RunPayloadRecord | None:
+        run = self._runs.get(run_id)
+        if run is None or run.project_id != project_id:
             return None
         payload = self._payloads.get(run_id)
         if payload is None:
@@ -447,7 +564,7 @@ class MockEvaluationRepository:
         return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
     @staticmethod
-    def _decode_cursor(cursor: str) -> Tuple[datetime, UUID]:
+    def _decode_cursor(cursor: str) -> tuple[datetime, UUID]:
         try:
             padded = cursor + "=" * (-len(cursor) % 4)
             created_at, run_id = json.loads(base64.urlsafe_b64decode(padded).decode())
@@ -458,19 +575,19 @@ class MockEvaluationRepository:
         except (ValueError, TypeError) as exc:
             raise ValueError("Invalid pagination cursor.") from exc
 
-    def list_runs(
+    async def list_runs(
         self,
         project_id: UUID,
         *,
-        prompt_name: Optional[str] = None,
-        prompt_version_id: Optional[UUID] = None,
-        status: Optional[str] = None,
-        source: Optional[str] = None,
-        model: Optional[str] = None,
-        evaluation_schema_id: Optional[UUID] = None,
-        cursor: Optional[str] = None,
+        prompt_name: str | None = None,
+        prompt_version_id: UUID | None = None,
+        status: str | None = None,
+        source: str | None = None,
+        model: str | None = None,
+        evaluation_schema_id: UUID | None = None,
+        cursor: str | None = None,
         limit: int = 50,
-    ) -> Tuple[List[RunRecord], Optional[str]]:
+    ) -> tuple[list[RunRecord], str | None]:
         if limit < 1 or limit > 100:
             raise ValueError("Run limit must be between 1 and 100.")
         if status is not None and status not in self.VALID_STATUSES:
@@ -484,20 +601,6 @@ class MockEvaluationRepository:
             records = (
                 run for run in records if run.prompt_version_id == prompt_version_id
             )
-        if prompt_name is not None and self.prompt_repository is not None:
-            records = (
-                run
-                for run in records
-                if (
-                    (
-                        prompt_version := self.prompt_repository.get_prompt_version_by_id_sync(
-                            project_id, run.prompt_version_id
-                        )
-                    )
-                    is not None
-                    and prompt_version.prompt_name == prompt_name
-                )
-            )
         if status is not None:
             records = (run for run in records if run.status == status)
         if source is not None:
@@ -510,8 +613,21 @@ class MockEvaluationRepository:
                 for run in records
                 if run.evaluation_schema_id == evaluation_schema_id
             )
+        matched = list(records)
+        if prompt_name is not None and self.prompt_repository is not None:
+            filtered: list[RunRecord] = []
+            for run in matched:
+                prompt_version = await self.prompt_repository.get_prompt_version_by_id(
+                    project_id, run.prompt_version_id
+                )
+                if (
+                    prompt_version is not None
+                    and prompt_version.prompt_name == prompt_name
+                ):
+                    filtered.append(run)
+            matched = filtered
         sorted_records = sorted(
-            records, key=lambda run: (run.created_at, str(run.id)), reverse=True
+            matched, key=lambda run: (run.created_at, str(run.id)), reverse=True
         )
         if cursor:
             cursor_time, cursor_id = self._decode_cursor(cursor)

@@ -1,12 +1,13 @@
+import asyncio
+from concurrent.futures import Executor, ThreadPoolExecutor
 from datetime import timedelta
 import hashlib
 import secrets
-import asyncio
-from app.interfaces.repositories.auth_repository import (
-    SessionRepositoryProtocol,
-    UserRepositoryProtocol,
-)
+from typing import Any, Callable, TypeVar
+from weakref import WeakKeyDictionary
+
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.security.auth_security import (
     ClockProtocol,
     PasswordHasherProtocol,
@@ -14,21 +15,15 @@ from app.interfaces.security.auth_security import (
 )
 from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
-from app.schemas.auth import (
-    TokenResponse,
-    UserResponse,
-)
-from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
-from app.services.validators import normalize_email, validate_email
+from app.models.auth import UserRecord
 from app.models.constants import (
+    ARGON2_MAX_CONCURRENCY,
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
-    ARGON2_MAX_CONCURRENCY,
 )
-from concurrent.futures import Executor, ThreadPoolExecutor
-from typing import Any, Callable, TypeVar
-from weakref import WeakKeyDictionary
-from app.models.auth import UserRecord
+from app.schemas.auth import TokenResponse, UserResponse
+from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
+from app.services.validators import normalize_email, validate_email
 
 _T = TypeVar("_T")
 _DUMMY_HASH_BY_HASHER: WeakKeyDictionary[object, str] = WeakKeyDictionary()
@@ -46,12 +41,11 @@ def _get_default_hasher_executor() -> ThreadPoolExecutor:
 
 
 class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
-    """Authentication service independent of the persistence implementation."""
+    """Authentication service coordinating auth persistence through UnitOfWork."""
 
     def __init__(
         self,
-        users: UserRepositoryProtocol,
-        sessions: SessionRepositoryProtocol,
+        uow: UnitOfWorkProtocol,
         password_hasher: PasswordHasherProtocol,
         token_generator: TokenGeneratorProtocol,
         clock: ClockProtocol,
@@ -59,8 +53,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         dummy_password_hash: str | None = None,
         hasher_executor: Executor | None = None,
     ) -> None:
-        self._users = users
-        self._sessions = sessions
+        self._uow = uow
         self._password_hasher = password_hasher
         self._token_generator = token_generator
         self._clock = clock
@@ -150,17 +143,23 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         normalized_email = validate_email(email)
         validated_password = self._validate_password(password)
         normalized_full_name = self._normalize_full_name(full_name)
-        if self._users.get_by_email(normalized_email) is not None:
+
+        async with self._uow:
+            existing_user = await self._uow.auth.get_by_email(normalized_email)
+        if existing_user is not None:
             raise ConflictError("Email already registered")
+
         password_hash = await self._run_hasher(
             self._password_hasher.hash, validated_password
         )
         try:
-            user = self._users.create_user(
-                email=normalized_email,
-                password_hash=password_hash,
-                full_name=normalized_full_name,
-            )
+            async with self._uow:
+                user = await self._uow.auth.create_user(
+                    email=normalized_email,
+                    password_hash=password_hash,
+                    full_name=normalized_full_name,
+                    created_at=self._clock.now(),
+                )
         except DuplicateEntityError as exc:
             raise ConflictError("Email already registered") from exc
         return self._public_user(user)
@@ -169,7 +168,11 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         validated_password = self._validate_login_password(password)
         if not isinstance(email, str):
             raise BadRequestError("Email must be a string")
-        user = self._users.get_by_email(normalize_email(email))
+        normalized_email = normalize_email(email)
+
+        async with self._uow:
+            user = await self._uow.auth.get_by_email(normalized_email)
+
         password_hash = (
             user.password_hash
             if user is not None
@@ -184,24 +187,32 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             raise UnauthorizedError("Invalid email or password")
 
         token = self._token_generator.generate()
-        self._sessions.create_session(
-            user_id=user.id,
-            token_hash=self._token_hash(token),
-            expires_at=self._clock.now() + self._access_token_ttl,
-        )
+        now = self._clock.now()
+        async with self._uow:
+            await self._uow.auth.create_session(
+                user_id=user.id,
+                token_hash=self._token_hash(token),
+                expires_at=now + self._access_token_ttl,
+                created_at=now,
+            )
         return TokenResponse(access_token=token, token_type="bearer")
 
     async def resolve_token(self, token: str) -> UserRecord:
         if not isinstance(token, str) or not token.strip():
             raise UnauthorizedError("Invalid or expired token")
-        session = self._sessions.get_by_token_hash(self._token_hash(token))
-        if (
-            session is None
-            or session.revoked_at is not None
-            or session.expires_at <= self._clock.now()
-        ):
-            raise UnauthorizedError("Invalid or expired token")
-        user = self._users.get_by_id(session.user_id)
+        token_hash = self._token_hash(token)
+        now = self._clock.now()
+
+        async with self._uow:
+            session = await self._uow.auth.get_by_token_hash(token_hash)
+            if (
+                session is None
+                or session.revoked_at is not None
+                or session.expires_at <= now
+            ):
+                raise UnauthorizedError("Invalid or expired token")
+            user = await self._uow.auth.get_by_id(session.user_id)
+
         if user is None or not user.is_active:
             raise UnauthorizedError("Invalid or expired token")
         return user

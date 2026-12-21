@@ -14,77 +14,83 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def test_seeded_users_are_available_after_initialization():
+@pytest.mark.asyncio
+async def test_seeded_users_are_available_after_initialization():
     repository = MockAuthRepository()
 
-    user = repository.get_by_id(SEED_OWNER_ID)
+    user = await repository.get_by_id(SEED_OWNER_ID)
 
     assert user is not None
     assert user.email == "owner@pucket.dev"
     assert user.password_hash != "password123"
 
 
-def test_create_user_normalizes_email():
+@pytest.mark.asyncio
+async def test_create_user_normalizes_email():
     repository = MockAuthRepository()
 
-    user = repository.create_user(
+    user = await repository.create_user(
         email="  NewUser@Example.COM ",
         password_hash="hashed-password",
         full_name="New User",
     )
 
     assert user.email == "newuser@example.com"
-    assert repository.get_by_email("NEWUSER@EXAMPLE.COM") == user
+    assert await repository.get_by_email("NEWUSER@EXAMPLE.COM") == user
 
 
-def test_create_user_rejects_duplicate_normalized_email():
+@pytest.mark.asyncio
+async def test_create_user_rejects_duplicate_normalized_email():
     repository = MockAuthRepository()
-    repository.create_user(
+    await repository.create_user(
         email="duplicate@example.com",
         password_hash="hashed-password",
     )
 
     with pytest.raises(DuplicateUserError):
-        repository.create_user(
+        await repository.create_user(
             email=" DUPLICATE@EXAMPLE.COM ",
             password_hash="another-hash",
         )
 
 
-def test_session_lookup_uses_token_hash_and_does_not_store_raw_token():
+@pytest.mark.asyncio
+async def test_session_lookup_uses_token_hash_and_does_not_store_raw_token():
     repository = MockAuthRepository()
     token = "opaque-access-token"
     token_hash = _token_hash(token)
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
 
-    session = repository.create_session(SEED_OWNER_ID, token_hash, expires_at)
+    session = await repository.create_session(SEED_OWNER_ID, token_hash, expires_at)
 
-    assert repository.get_by_token_hash(token_hash) == session
+    assert await repository.get_by_token_hash(token_hash) == session
     assert token not in repository._sessions_by_token_hash
 
 
-def test_revoke_marks_session_revoked():
+@pytest.mark.asyncio
+async def test_revoke_marks_session_revoked():
     repository = MockAuthRepository()
-    session = repository.create_session(
+    session = await repository.create_session(
         SEED_OWNER_ID,
         _token_hash("revoke-me"),
         datetime.now(timezone.utc) + timedelta(minutes=30),
     )
 
-    repository.revoke(session.id)
+    await repository.revoke(session.id)
 
-    revoked = repository.get_by_token_hash(session.token_hash)
+    revoked = await repository.get_by_token_hash(session.token_hash)
     assert revoked is not None
     assert revoked.revoked_at is not None
 
 
-def test_reset_removes_users_and_sessions_created_during_test():
+@pytest.mark.asyncio
+async def test_reset_removes_users_and_sessions_created_during_test():
     repository = MockAuthRepository()
-    user = repository.create_user(
+    user = await repository.create_user(
         email="temporary@example.com",
         password_hash="hashed-password",
     )
-    repository.create_session(
+    await repository.create_session(
         user.id,
         _token_hash("temporary-token"),
         datetime.now(timezone.utc) + timedelta(minutes=30),
@@ -92,6 +98,6 @@ def test_reset_removes_users_and_sessions_created_during_test():
 
     repository.reset()
 
-    assert repository.get_by_email("temporary@example.com") is None
-    assert repository.get_by_token_hash(_token_hash("temporary-token")) is None
-    assert repository.get_by_id(SEED_OWNER_ID) is not None
+    assert await repository.get_by_email("temporary@example.com") is None
+    assert await repository.get_by_token_hash(_token_hash("temporary-token")) is None
+    assert await repository.get_by_id(SEED_OWNER_ID) is not None

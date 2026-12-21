@@ -1,19 +1,21 @@
-from unittest.mock import AsyncMock
+import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
-import asyncio
-import pytest
-from fastapi import status
+from unittest.mock import AsyncMock
 
-from app.main import app
-from app.services.errors import ConflictError, UnauthorizedError
+from fastapi import status
+import pytest
+
 from app.core.dependencies import get_auth_service
+from app.main import app
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
+from app.repositories.mock.unit_of_work import MockUnitOfWork
+from app.schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
+from app.schemas.projects import AddProjectMemberRequest
 from app.security.password_hasher import PasswordHasher
 from app.security.token_generator import TokenGenerator
-from app.schemas.projects import AddProjectMemberRequest
 from app.services.auth_service import AuthService
-from app.schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
+from app.services.errors import ConflictError, UnauthorizedError
 
 
 class FakeClock:
@@ -280,8 +282,7 @@ def test_get_me_rejects_expired_token(client):
     repository = MockAuthRepository()
     clock = FakeClock()
     service = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=PasswordHasher(),
         token_generator=TokenGenerator(),
         clock=clock,
@@ -309,8 +310,7 @@ def test_get_me_rejects_expired_token(client):
 def test_get_me_rejects_revoked_token(client):
     repository = MockAuthRepository()
     service = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=PasswordHasher(),
         token_generator=TokenGenerator(),
         clock=FakeClock(),
@@ -327,9 +327,9 @@ def test_get_me_rejects_revoked_token(client):
     )
     token = login_response.json()["access_token"]
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    session = repository.get_by_token_hash(token_hash)
+    session = asyncio.run(repository.get_by_token_hash(token_hash))
     assert session is not None
-    repository.revoke(session.id)
+    asyncio.run(repository.revoke(session.id))
 
     response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
@@ -368,8 +368,7 @@ def test_get_me_propagates_unauthorized_error_from_service(client):
 def test_protected_route_uses_overridden_auth_service(client):
     repository = MockAuthRepository()
     service = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=PasswordHasher(),
         token_generator=TokenGenerator(),
         clock=FakeClock(),
@@ -409,8 +408,7 @@ def test_login_unknown_email_still_verifies_dummy_hash(client):
     repository = MockAuthRepository()
     hasher = SpyHasher()
     service = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=hasher,
         token_generator=TokenGenerator(),
         clock=FakeClock(),
@@ -453,8 +451,7 @@ def test_password_hashing_and_verification_run_off_event_loop(client):
 
     repository = MockAuthRepository()
     service = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=LoopCheckingHasher(),
         token_generator=TokenGenerator(),
         clock=FakeClock(),

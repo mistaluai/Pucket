@@ -187,16 +187,6 @@ class MockPromptRepository:
         self._prompt_labels[key] = version_number
         return created
 
-    def get_prompt_version_by_id_sync(
-        self, project_id: UUID, version_id: UUID
-    ) -> PromptVersionRecord | None:
-        """Synchronous lookup bridged for MockEvaluationRepository until Slice 4."""
-        for versions in self._versions.values():
-            for version in versions:
-                if version.id == version_id and version.project_id == project_id:
-                    return self._copy_version(version)
-        return None
-
     def _seed_data(self) -> None:
         """Populate shared mock prompts, versions, and labels."""
         project_id = SEED_PROJECT_ID
@@ -426,7 +416,11 @@ class MockPromptRepository:
         version_id: UUID,
     ) -> PromptVersionRecord | None:
         """Retrieve a prompt version by project ID and stable version ID."""
-        return self.get_prompt_version_by_id_sync(project_id, version_id)
+        for versions in self._versions.values():
+            for version in versions:
+                if version.id == version_id and version.project_id == project_id:
+                    return self._copy_version(version)
+        return None
 
     async def get_latest_prompt_version(
         self,
