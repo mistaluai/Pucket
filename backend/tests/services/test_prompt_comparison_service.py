@@ -15,7 +15,7 @@ from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.unit_of_work import MockUnitOfWork
-from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.errors import BadRequestError, NotFoundError
 from app.services.prompt_comparison_service import PromptComparisonService
 
 
@@ -171,6 +171,35 @@ async def test_compare_identical_versions_succeeds_with_no_changes(
 
 
 @pytest.mark.asyncio
+async def test_compare_deduplicates_identical_trimmed_refs_to_single_repo_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+    repo: MockPromptRepository,
+    comparison_service: PromptComparisonService,
+):
+    label_spy = AsyncMock(wraps=repo.get_label_version)
+    version_spy = AsyncMock(wraps=repo.get_prompt_version)
+    monkeypatch.setattr(repo, "get_label_version", label_spy)
+    monkeypatch.setattr(repo, "get_prompt_version", version_spy)
+
+    result = await comparison_service.compare_versions(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        base_ref="  production  ",
+        target_ref="production",
+    )
+
+    assert result.has_changes is False
+    assert result.base.ref == "  production  "
+    assert result.target.ref == "production"
+    assert result.base.resolved_by == "label"
+    assert result.target.resolved_by == "label"
+    assert result.base.version_number == 1
+    assert result.target.version_number == 1
+    label_spy.assert_awaited_once()
+    version_spy.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_compare_allows_archived_prompt(
     comparison_service: PromptComparisonService,
 ):
@@ -256,7 +285,7 @@ async def test_compare_rejects_invalid_direct_service_inputs(
 
 
 @pytest.mark.asyncio
-async def test_compare_maps_repository_failures_to_domain_errors(
+async def test_compare_propagates_repository_failures(
     monkeypatch: pytest.MonkeyPatch,
 ):
     repo = MockPromptRepository()
@@ -267,7 +296,7 @@ async def test_compare_maps_repository_failures_to_domain_errors(
     )
     service = PromptComparisonService(MockUnitOfWork(prompts=repo))
 
-    with pytest.raises(ConflictError):
+    with pytest.raises(RepositoryError, match="storage unavailable"):
         await service.compare_versions(SEED_PROJECT_ID, "code-reviewer", "1", "2")
 
 
@@ -287,7 +316,7 @@ async def test_compare_rejects_version_from_wrong_prompt_scope(
     monkeypatch.setattr(repo, "get_prompt_version", wrong_scope_version)
     service = PromptComparisonService(MockUnitOfWork(prompts=repo))
 
-    with pytest.raises(BadRequestError):
+    with pytest.raises(RuntimeError, match="does not belong"):
         await service.compare_versions(SEED_PROJECT_ID, "code-reviewer", "1", "2")
 
 
