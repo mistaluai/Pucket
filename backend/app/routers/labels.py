@@ -1,13 +1,13 @@
-from core.dependencies import get_prompt_label_service, require_project_role
+from app.core.dependencies import get_prompt_label_service, require_project_role
 from fastapi import APIRouter, Depends, status
-from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from schemas.labels import (
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.schemas.labels import (
     AssignPromptLabelRequest,
     AssignPromptLabelResponse,
     DeletePromptLabelResponse,
 )
-from schemas.projects import ProjectRole
-from schemas.prompts import SlugPath
+from app.schemas.projects import ProjectRole
+from app.routers.params import LabelPath, SlugPath
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/labels",
@@ -26,7 +26,7 @@ router = APIRouter(
 async def assign_prompt_label(
     project_id: str,
     prompt_name: SlugPath,
-    label_value: SlugPath,
+    label_value: LabelPath,
     request: AssignPromptLabelRequest,
     service: PromptLabelServiceProtocol = Depends(get_prompt_label_service),
 ) -> AssignPromptLabelResponse:
@@ -48,7 +48,7 @@ async def assign_prompt_label(
 async def delete_prompt_label(
     project_id: str,
     prompt_name: SlugPath,
-    label_value: SlugPath,
+    label_value: LabelPath,
     service: PromptLabelServiceProtocol = Depends(get_prompt_label_service),
 ) -> DeletePromptLabelResponse:
     return await service.delete_label(

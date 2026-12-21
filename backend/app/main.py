@@ -1,19 +1,28 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import logging
 
-from core.config import Settings
+import math
+from typing import Any
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+
+from app.core.config import Settings
+from app.core.middleware import RequestBodySizeLimitMiddleware
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from routers.auth import router as auth_router
-from routers.labels import router as labels_router
-from routers.projects import router as projects_router
-from routers.prompt_version import router as prompt_version_router
-from routers.prompts import router as prompts_router
-from services.errors import (
+from app.routers.auth import router as auth_router
+from app.routers.evaluations import router as evaluations_router
+from app.routers.labels import router as labels_router
+from app.routers.projects import router as projects_router
+from app.routers.prompt_version import router as prompt_version_router
+from app.routers.prompts import router as prompts_router
+from app.services.errors import (
+    BadRequestError,
     ConflictError,
     ForbiddenError,
+    GoneError,
     NotFoundError,
     UnauthorizedError,
 )
@@ -22,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown lifecycle."""
     logger.info("Starting %s", application.title)
     application.state.started = True
@@ -45,11 +54,34 @@ def configure_cors(application: FastAPI, settings: Settings | None = None) -> No
     )
 
 
+def _sanitize_non_finite_floats(value: Any) -> Any:
+    """Replace NaN/Infinity floats so 422 JSON responses remain RFC 8259 compliant."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_non_finite_floats(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_non_finite_floats(item) for item in value]
+    return value
+
+
 def register_exception_handlers(application: FastAPI) -> None:
     """Register global handlers mapping domain errors to HTTP status codes."""
+
+    async def _validation_handler(_request: Request, exc: Exception) -> JSONResponse:
+        errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+        sanitized = _sanitize_non_finite_floats(jsonable_encoder(errors))
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": sanitized},
+        )
+
+    application.add_exception_handler(RequestValidationError, _validation_handler)
     error_status_map = (
+        (BadRequestError, status.HTTP_400_BAD_REQUEST),
         (NotFoundError, status.HTTP_404_NOT_FOUND),
         (ConflictError, status.HTTP_409_CONFLICT),
+        (GoneError, status.HTTP_410_GONE),
         (UnauthorizedError, status.HTTP_401_UNAUTHORIZED),
         (ForbiddenError, status.HTTP_403_FORBIDDEN),
     )
@@ -76,6 +108,7 @@ def register_routes(application: FastAPI) -> None:
     application.include_router(prompts_router)
     application.include_router(prompt_version_router)
     application.include_router(labels_router)
+    application.include_router(evaluations_router)
     application.include_router(auth_router)
 
 
@@ -88,6 +121,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
+    application.add_middleware(
+        RequestBodySizeLimitMiddleware,
+        max_body_bytes=resolved_settings.max_request_body_bytes,
+    )
     configure_cors(application, resolved_settings)
     register_exception_handlers(application)
     register_routes(application)

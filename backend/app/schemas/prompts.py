@@ -1,14 +1,30 @@
 from datetime import datetime
 from typing import Annotated, Any, Dict, List
 
-from fastapi import Path
-from pydantic import BaseModel, Field, PositiveInt
+from pydantic import AfterValidator, BaseModel, Field, PositiveInt, field_validator
 
-SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
-LabelName = Annotated[str, Field(min_length=1, max_length=100, pattern=SLUG_PATTERN)]
-SlugPath = Annotated[
+from app.models.constants import (
+    MAX_CONFIG_BYTES,
+    MAX_TEMPLATE_LENGTH,
+    RESERVED_LABEL_NAMES,
+    SLUG_MAX_LENGTH,
+    SLUG_PATTERN,
+)
+from app.schemas.hygiene import reject_nul_bytes, validate_json_value
+
+
+def reject_reserved_label_name(value: str) -> str:
+    if value in RESERVED_LABEL_NAMES or (value.isascii() and value.isdigit()):
+        raise ValueError(
+            "Label name cannot be a reserved name ('latest') or numeric-only."
+        )
+    return value
+
+
+LabelName = Annotated[
     str,
-    Path(..., min_length=1, max_length=100, pattern=SLUG_PATTERN),
+    Field(min_length=1, max_length=SLUG_MAX_LENGTH, pattern=SLUG_PATTERN),
+    AfterValidator(reject_reserved_label_name),
 ]
 
 
@@ -16,16 +32,36 @@ class CreatePromptRequest(BaseModel):
     name: str = Field(
         ...,
         min_length=1,
-        max_length=100,
+        max_length=SLUG_MAX_LENGTH,
         pattern=SLUG_PATTERN,
         examples=["code-reviewer"],
     )
-    template: str = Field(..., min_length=1, examples=["Review this diff: {{diff}}"])
+    template: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_TEMPLATE_LENGTH,
+        examples=["Review this diff: {{diff}}"],
+    )
     config: Dict[str, Any] = Field(default_factory=dict)
     labels: List[LabelName] = Field(default_factory=list)
 
+    @field_validator("template")
+    @classmethod
+    def reject_blank_template(cls, value: str) -> str:
+        reject_nul_bytes(value, "Prompt template")
+        if not value.strip():
+            raise ValueError("Prompt template cannot be blank")
+        return value
 
-class PromptVersionResponse(BaseModel):
+    @field_validator("config")
+    @classmethod
+    def validate_config(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return validate_json_value(
+            value, field_name="Prompt config", max_bytes=MAX_CONFIG_BYTES
+        )
+
+
+class PromptVersionSnapshot(BaseModel):
     version: PositiveInt
     template: str
     config: Dict[str, Any] = Field(default_factory=dict)
@@ -39,7 +75,7 @@ class PromptResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     labels: Dict[LabelName, PositiveInt] = Field(default_factory=dict)
-    versions: List[PromptVersionResponse]
+    versions: List[PromptVersionSnapshot]
 
 
 class PromptSummaryResponse(BaseModel):

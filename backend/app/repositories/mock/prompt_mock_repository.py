@@ -3,9 +3,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from uuid import uuid4
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 
 @dataclass
@@ -36,6 +37,10 @@ class PromptVersionRecord:
     change_summary: Optional[str] = None
     created_by: Optional[str] = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class DuplicatePromptError(DuplicateEntityError):
+    """Raised when a prompt with the same name already exists in a project."""
 
 
 class MockPromptRepository:
@@ -204,7 +209,7 @@ class MockPromptRepository:
         """Create and store a new prompt record scoped to a project."""
         key = (project_id, name)
         if key in self._prompt_index:
-            raise ValueError(
+            raise DuplicatePromptError(
                 f"Prompt '{name}' already exists in project '{project_id}'."
             )
 
@@ -263,10 +268,11 @@ class MockPromptRepository:
             return None
 
         record = self._prompts[prompt_id]
-        timestamp = archived_at or self._now()
-        record.archived = True
-        record.archived_at = record.archived_at or timestamp
-        record.updated_at = timestamp
+        if not record.archived:
+            timestamp = archived_at or self._now()
+            record.archived = True
+            record.archived_at = record.archived_at or timestamp
+            record.updated_at = timestamp
         return self._copy_prompt(record)
 
     def create_prompt_version(
@@ -323,6 +329,16 @@ class MockPromptRepository:
         for version in self._versions[prompt_id]:
             if version.version_number == version_number:
                 return self._copy_version(version)
+        return None
+
+    def get_prompt_version_by_id(
+        self, version_id: str
+    ) -> Optional[PromptVersionRecord]:
+        """Retrieve a prompt version by its stable version ID."""
+        for versions in self._versions.values():
+            for version in versions:
+                if version.id == version_id:
+                    return self._copy_version(version)
         return None
 
     def list_prompt_versions(

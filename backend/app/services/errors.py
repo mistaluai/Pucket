@@ -12,3 +12,11 @@ class UnauthorizedError(Exception):
 
 class ForbiddenError(Exception):
     """Raised when an authenticated user lacks permission for an action."""
+
+
+class BadRequestError(Exception):
+    """Raised when a request contains invalid domain arguments (e.g. malformed cursor)."""
+
+
+class GoneError(Exception):
+    """Raised when a previously available resource has expired (e.g. run payload)."""

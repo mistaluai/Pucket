@@ -1,43 +1,42 @@
-from dataclasses import dataclass
 from datetime import datetime, timezone
-import hashlib
-from typing import Dict, Optional
+from typing import Dict
 from uuid import UUID, uuid4
+
+from pwdlib import PasswordHash
+
+from app.schemas.auth import SessionRecord, UserRecord
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
 
+_password_hasher = PasswordHash.recommended()
+_DEFAULT_SEED_PASSWORD_HASH = _password_hasher.hash("password123")
 
-@dataclass(frozen=True)
-class UserRecord:
-    """In-memory representation of a registered user."""
 
-    id: UUID
-    email: str
-    password_hash: str
-    full_name: Optional[str]
-    created_at: datetime
+class DuplicateUserError(DuplicateEntityError):
+    """Raised when a repository cannot create a duplicate email."""
 
 
 class MockAuthRepository:
-    """Shared in-memory mock repository for users and active access tokens."""
+    """In-memory implementation of the user and session repository interfaces."""
 
     def __init__(self) -> None:
         self._users_by_id: Dict[UUID, UserRecord] = {}
         self._users_by_email: Dict[str, UUID] = {}
-        self._tokens: Dict[str, UUID] = {}
-        self._seed_data()
+        self._sessions_by_id: Dict[UUID, SessionRecord] = {}
+        self._sessions_by_token_hash: Dict[str, UUID] = {}
+        self.reset()
 
     def reset(self) -> None:
-        """Restore the repository to its initial seeded state."""
         self._users_by_id.clear()
         self._users_by_email.clear()
-        self._tokens.clear()
+        self._sessions_by_id.clear()
+        self._sessions_by_token_hash.clear()
         self._seed_data()
 
     def _seed_data(self) -> None:
-        """Populate default users linked to seeded projects."""
-        default_hash = hashlib.sha256("password123".encode("utf-8")).hexdigest()
+        default_hash = _DEFAULT_SEED_PASSWORD_HASH
         seeded_users = (
             UserRecord(
                 id=SEED_OWNER_ID,
@@ -58,17 +57,26 @@ class MockAuthRepository:
             self._users_by_id[user.id] = user
             self._users_by_email[user.email] = user.id
 
+    @staticmethod
+    def _normalize_email(email: str) -> str:
+        return email.strip().casefold()
+
+    def get_by_email(self, email: str) -> UserRecord | None:
+        user_id = self._users_by_email.get(self._normalize_email(email))
+        return self._users_by_id.get(user_id) if user_id else None
+
+    def get_by_id(self, user_id: UUID) -> UserRecord | None:
+        return self._users_by_id.get(user_id)
+
     def create_user(
         self,
         email: str,
         password_hash: str,
-        full_name: Optional[str] = None,
+        full_name: str | None = None,
     ) -> UserRecord:
-        """Create and store a new user record."""
-        normalized_email = email.strip().lower()
+        normalized_email = self._normalize_email(email)
         if normalized_email in self._users_by_email:
-            raise ValueError(f"User with email '{normalized_email}' already exists.")
-
+            raise DuplicateUserError(normalized_email)
         record = UserRecord(
             id=uuid4(),
             email=normalized_email,
@@ -80,26 +88,27 @@ class MockAuthRepository:
         self._users_by_email[normalized_email] = record.id
         return record
 
-    def get_user_by_email(self, email: str) -> Optional[UserRecord]:
-        """Retrieve a user by normalized email."""
-        user_id = self._users_by_email.get(email.strip().lower())
-        if user_id is None:
-            return None
-        return self._users_by_id.get(user_id)
+    def create_session(
+        self, user_id: UUID, token_hash: str, expires_at: datetime
+    ) -> SessionRecord:
+        record = SessionRecord(
+            id=uuid4(),
+            user_id=user_id,
+            token_hash=token_hash,
+            created_at=datetime.now(timezone.utc),
+            expires_at=expires_at,
+        )
+        self._sessions_by_id[record.id] = record
+        self._sessions_by_token_hash[token_hash] = record.id
+        return record
 
-    def get_user_by_id(self, user_id: UUID) -> Optional[UserRecord]:
-        """Retrieve a user by ID."""
-        return self._users_by_id.get(user_id)
+    def get_by_token_hash(self, token_hash: str) -> SessionRecord | None:
+        session_id = self._sessions_by_token_hash.get(token_hash)
+        return self._sessions_by_id.get(session_id) if session_id else None
 
-    def create_token(self, user_id: UUID) -> str:
-        """Issue and store a new mock bearer token for a user."""
-        token = f"mock-token-{uuid4()}"
-        self._tokens[token] = user_id
-        return token
-
-    def get_user_by_token(self, token: str) -> Optional[UserRecord]:
-        """Resolve an access token to its owning user."""
-        user_id = self._tokens.get(token)
-        if user_id is None:
-            return None
-        return self._users_by_id.get(user_id)
+    def revoke(self, session_id: UUID) -> None:
+        session = self._sessions_by_id.get(session_id)
+        if session is not None and session.revoked_at is None:
+            self._sessions_by_id[session_id] = session.model_copy(
+                update={"revoked_at": datetime.now(timezone.utc)}
+            )

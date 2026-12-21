@@ -1,17 +1,18 @@
+from datetime import datetime, timezone
 import pytest
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_prompt_repository,
     get_prompt_service,
     get_prompt_version_service,
 )
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from schemas.prompt_version import CreatePromptVersionRequest
-from services.errors import ConflictError, NotFoundError
-from services.mock.prompt_mock import PromptService
-from services.mock.prompt_version_mock import PromptVersionService
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.schemas.prompt_version import CreatePromptVersionRequest
+from app.services.errors import ConflictError, NotFoundError
+from app.services.prompt_service import PromptService
+from app.services.prompt_version_service import PromptVersionService
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 
 @pytest.fixture()
@@ -311,3 +312,24 @@ async def test_archive_prompt_preserves_version_history_and_respects_active_labe
     # Prompt with active label cannot be archived
     with pytest.raises(ConflictError):
         await prompt_svc.archive_prompt(SEED_PROJECT_ID, "welcome-email")
+
+
+def test_archive_prompt_is_idempotent_and_preserves_timestamps(
+    repo: MockPromptRepository,
+):
+    first_ts = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    second_ts = datetime(2026, 12, 10, 13, 0, tzinfo=timezone.utc)
+
+    first = repo.archive_prompt(
+        SEED_PROJECT_ID, "draft-classifier", archived_at=first_ts
+    )
+    assert first is not None
+    assert first.archived_at == first_ts
+    assert first.updated_at == first_ts
+
+    second = repo.archive_prompt(
+        SEED_PROJECT_ID, "draft-classifier", archived_at=second_ts
+    )
+    assert second is not None
+    assert second.archived_at == first_ts
+    assert second.updated_at == first_ts

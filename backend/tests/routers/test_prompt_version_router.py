@@ -2,14 +2,14 @@ from unittest.mock import AsyncMock
 
 from fastapi import status
 
-from main import app
-from routers.prompt_version import get_prompt_version_service
-from services.errors import NotFoundError
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.main import app
+from app.routers.prompt_version import get_prompt_version_service
+from app.services.errors import NotFoundError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 import pytest
-from core.dependencies import get_prompt_comparison_service
+from app.core.dependencies import get_prompt_comparison_service
 
 
 def test_cross_endpoint_prompt_and_version_lifecycle(
@@ -249,6 +249,41 @@ def test_version_endpoints_invalid_slug_returns_422(client, owner_headers):
     assert bad_prompt_create.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+@pytest.mark.parametrize("blank_template", ["", "   ", "\n\t  "])
+def test_create_version_blank_template_returns_422(
+    client, owner_headers, blank_template
+):
+    resp = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions",
+        json={"template": blank_template},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_create_version_preserves_template_surrounding_whitespace(
+    client, owner_headers
+):
+    resp = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions",
+        json={"template": "  Review this diff: {{diff}}\n"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_201_CREATED
+    assert resp.json()["template"] == "  Review this diff: {{diff}}\n"
+
+
+@pytest.mark.parametrize("reserved_label", ["latest", "0", "1", "01", "42"])
+def test_get_version_by_label_reserved_or_numeric_returns_422(
+    client, owner_headers, reserved_label
+):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/labels/{reserved_label}",
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
 # --- GET /projects/{project_id}/prompts/{prompt_name}/versions/compare ---
 
 
@@ -331,6 +366,11 @@ def test_compare_missing_refs_or_prompt_returns_404(client, owner_headers, param
         {"target": "2"},
         {"base": "", "target": "2"},
         {"base": "1", "target": ""},
+        {"base": "   ", "target": "2"},
+        {"base": "1", "target": "\t\n"},
+        {"base": "1" * 101, "target": "2"},
+        {"base": "1" * 5000, "target": "2"},
+        {"base": "production\x00", "target": "2"},
     ],
 )
 def test_compare_missing_or_empty_query_params_return_422(
@@ -401,3 +441,15 @@ def test_compare_enforces_auth_and_rbac(client, collab_headers):
         client.get(url, params=params, headers=outsider_headers).status_code
         == status.HTTP_403_FORBIDDEN
     )
+
+
+@pytest.mark.parametrize("leading_zero", ["00", "01", "002"])
+def test_compare_leading_zero_numeric_ref_returns_400(
+    client, owner_headers, leading_zero
+):
+    resp = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params={"base": leading_zero, "target": "2"},
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST

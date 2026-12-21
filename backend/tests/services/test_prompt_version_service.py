@@ -1,0 +1,309 @@
+import pytest
+
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.schemas.prompt_version import CreatePromptVersionRequest
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.prompt_version_service import PromptVersionService
+from typing import Any
+from unittest.mock import MagicMock
+from datetime import datetime, timezone
+from app.interfaces.repositories.errors import DuplicateEntityError
+
+
+@pytest.fixture()
+def service() -> PromptVersionService:
+    return PromptVersionService(MockPromptRepository())
+
+
+@pytest.mark.asyncio
+async def test_create_version_returns_immutable_version_response(
+    service: PromptVersionService,
+):
+    request = CreatePromptVersionRequest(
+        template="Improved welcome: {{user_name}}",
+        config={"temperature": 0.2},
+        change_summary="Improve greeting",
+    )
+
+    response = await service.create_version(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        request=request,
+        created_by="user-1",
+    )
+
+    assert response.version_number == 2
+    assert response.template == request.template
+    assert response.config == request.config
+    assert response.change_summary == request.change_summary
+    assert response.created_by == "user-1"
+
+
+@pytest.mark.asyncio
+async def test_create_version_rejects_archived_prompt(
+    service: PromptVersionService,
+):
+    with pytest.raises(ConflictError):
+        await service.create_version(
+            project_id=SEED_PROJECT_ID,
+            prompt_name="old-archived-prompt",
+            request=CreatePromptVersionRequest(template="Should fail"),
+            created_by="user-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_direct_inputs_are_validated(service: PromptVersionService):
+    with pytest.raises(BadRequestError):
+        await service.get_version(SEED_PROJECT_ID, "welcome-email", 0)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(SEED_PROJECT_ID, "welcome-email", page=0)
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            "Invalid_Label",
+        )
+
+
+@pytest.mark.asyncio
+async def test_missing_label_and_version_are_not_found(
+    service: PromptVersionService,
+):
+    with pytest.raises(NotFoundError):
+        await service.get_version(SEED_PROJECT_ID, "welcome-email", 99)
+
+    with pytest.raises(NotFoundError):
+        await service.get_version_by_label(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            "staging",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_versions_preserves_newest_first_pagination(
+    service: PromptVersionService,
+):
+    await service.create_version(
+        SEED_PROJECT_ID,
+        "code-reviewer",
+        CreatePromptVersionRequest(template="v3"),
+        created_by="user-1",
+    )
+
+    response = await service.list_versions(
+        SEED_PROJECT_ID,
+        "code-reviewer",
+        page=1,
+        page_size=2,
+    )
+
+    assert [item.version_number for item in response.items] == [3, 2]
+    assert response.pagination.total_items == 3
+    assert response.pagination.total_pages == 2
+
+
+@pytest.mark.asyncio
+async def test_slug_over_max_length_is_rejected(service: PromptVersionService):
+    too_long = "a" * 101
+
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            SEED_PROJECT_ID,
+            too_long,
+            CreatePromptVersionRequest(template="Hello"),
+            created_by="user-1",
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.get_version(SEED_PROJECT_ID, too_long, 1)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(SEED_PROJECT_ID, too_long)
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(SEED_PROJECT_ID, too_long, "production")
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(SEED_PROJECT_ID, "welcome-email", too_long)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+async def test_blank_project_id_and_created_by_are_rejected(
+    service: PromptVersionService, blank: str
+):
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            blank,
+            "welcome-email",
+            CreatePromptVersionRequest(template="Hello"),
+            created_by="user-1",
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            CreatePromptVersionRequest(template="Hello"),
+            created_by=blank,
+        )
+
+    with pytest.raises(BadRequestError):
+        await service.get_version(blank, "welcome-email", 1)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(blank, "welcome-email")
+
+    with pytest.raises(BadRequestError):
+        await service.get_version_by_label(blank, "welcome-email", "production")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_value", [True, False, "1"])
+async def test_version_number_and_pagination_reject_bool_and_non_int(
+    service: PromptVersionService, bad_value: Any
+):
+    with pytest.raises(BadRequestError):
+        await service.get_version(SEED_PROJECT_ID, "welcome-email", bad_value)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(SEED_PROJECT_ID, "welcome-email", page=bad_value)
+
+    with pytest.raises(BadRequestError):
+        await service.list_versions(
+            SEED_PROJECT_ID, "welcome-email", page_size=bad_value
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_version_rejects_blank_template_and_preserves_whitespace(
+    service: PromptVersionService,
+):
+    blank_request = CreatePromptVersionRequest.model_construct(
+        template="   \n\t  ",
+        config={},
+        change_summary=None,
+    )
+    with pytest.raises(BadRequestError):
+        await service.create_version(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            blank_request,
+            created_by="user-1",
+        )
+
+    created = await service.create_version(
+        SEED_PROJECT_ID,
+        "welcome-email",
+        CreatePromptVersionRequest(template="  Hello {{user_name}}  "),
+        created_by="user-1",
+    )
+    assert created.template == "  Hello {{user_name}}  "
+
+
+@pytest.mark.asyncio
+async def test_get_version_by_label_checks_prompt_only_once():
+    repo = MagicMock(wraps=MockPromptRepository())
+    svc = PromptVersionService(repo)
+
+    response = await svc.get_version_by_label(
+        SEED_PROJECT_ID,
+        "welcome-email",
+        "production",
+    )
+
+    assert response.version_number == 1
+    assert response.prompt_name == "welcome-email"
+    repo.get_prompt.assert_called_once_with(SEED_PROJECT_ID, "welcome-email")
+    repo.get_labels_for_prompt.assert_called_once_with(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+    )
+    repo.get_prompt_version.assert_called_once_with(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        version_number=1,
+    )
+
+
+class FakeClock:
+    def __init__(self, current: datetime) -> None:
+        self.current = current
+
+    def now(self) -> datetime:
+        return self.current
+
+
+@pytest.mark.asyncio
+async def test_create_version_uses_injected_clock():
+    created_time = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+    repo = MockPromptRepository()
+    svc = PromptVersionService(repo, clock=FakeClock(created_time))
+
+    response = await svc.create_version(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="welcome-email",
+        request=CreatePromptVersionRequest(template="Clocked v2"),
+        created_by="user-1",
+    )
+
+    assert response.created_at == created_time
+    prompt = repo.get_prompt(SEED_PROJECT_ID, "welcome-email")
+    assert prompt is not None
+    assert prompt.updated_at == created_time
+
+
+@pytest.mark.asyncio
+async def test_create_version_maps_duplicate_repository_error_to_conflict():
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.create_prompt_version.side_effect = DuplicateEntityError(
+        "duplicate version number"
+    )
+    svc = PromptVersionService(repo)
+
+    with pytest.raises(ConflictError, match="Version conflict"):
+        await svc.create_version(
+            project_id=SEED_PROJECT_ID,
+            prompt_name="welcome-email",
+            request=CreatePromptVersionRequest(template="Concurrent v2"),
+            created_by="user-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_version_does_not_mask_generic_value_error_as_conflict():
+    repo = MagicMock(wraps=MockPromptRepository())
+    repo.create_prompt_version.side_effect = ValueError("unexpected repo bug")
+    svc = PromptVersionService(repo)
+
+    with pytest.raises(ValueError, match="unexpected repo bug"):
+        await svc.create_version(
+            project_id=SEED_PROJECT_ID,
+            prompt_name="welcome-email",
+            request=CreatePromptVersionRequest(template="Buggy v2"),
+            created_by="user-1",
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reserved_label", ["latest", "0", "1", "01", "42"])
+async def test_get_version_by_label_rejects_reserved_or_numeric_labels(
+    reserved_label: str,
+):
+    repo = MagicMock(wraps=MockPromptRepository())
+    svc = PromptVersionService(repo)
+
+    with pytest.raises(BadRequestError):
+        await svc.get_version_by_label(
+            SEED_PROJECT_ID,
+            "welcome-email",
+            reserved_label,
+        )
+
+    repo.get_prompt.assert_not_called()
+    repo.get_labels_for_prompt.assert_not_called()

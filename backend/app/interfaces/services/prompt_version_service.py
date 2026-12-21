@@ -1,7 +1,7 @@
 from typing import Protocol
 
-from schemas.common import PaginatedResponse
-from schemas.prompt_version import (
+from app.schemas.common import PaginatedResponse
+from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
     PromptVersionResponse,
     PromptVersionSummary,

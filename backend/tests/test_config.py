@@ -1,9 +1,16 @@
-from core.config import Settings, get_settings
+from app.core.config import Settings, get_settings
+from app.models.constants import MAX_REQUEST_BODY_BYTES
 
 
 def test_settings_defaults(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    for var in ("APP_NAME", "ENVIRONMENT", "DEBUG", "CORS_ORIGINS"):
+    for var in (
+        "APP_NAME",
+        "ENVIRONMENT",
+        "DEBUG",
+        "CORS_ORIGINS",
+        "MAX_REQUEST_BODY_BYTES",
+    ):
         monkeypatch.delenv(var, raising=False)
 
     settings = Settings()
@@ -12,6 +19,7 @@ def test_settings_defaults(monkeypatch, tmp_path):
     assert settings.environment == "development"
     assert settings.debug is False
     assert settings.cors_origins == ["*"]
+    assert settings.max_request_body_bytes == MAX_REQUEST_BODY_BYTES
 
 
 def test_settings_reads_env_and_dotenv(monkeypatch, tmp_path):

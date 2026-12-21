@@ -1,11 +1,28 @@
 from unittest.mock import AsyncMock
-
+from datetime import datetime, timedelta, timezone
+import hashlib
+import asyncio
 import pytest
 from fastapi import status
 
-from main import app
-from services.errors import ConflictError, UnauthorizedError
-from core.dependencies import get_auth_service
+from app.main import app
+from app.services.errors import ConflictError, UnauthorizedError
+from app.core.dependencies import get_auth_service
+from app.repositories.mock.auth_mock_repository import MockAuthRepository
+from app.security.password_hasher import PasswordHasher
+from app.security.token_generator import TokenGenerator
+from app.schemas.projects import AddProjectMemberRequest
+from app.services.auth_service import AuthService
+from app.schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.current = datetime.now(timezone.utc)
+
+    def now(self) -> datetime:
+        return self.current
+
 
 # --- POST /auth/register ---
 
@@ -41,6 +58,30 @@ def test_register_optional_full_name_defaults_to_none(client):
     assert response.json()["full_name"] is None
 
 
+def test_email_is_trimmed_and_case_normalized_for_register_and_login(client):
+    register_response = client.post(
+        "/auth/register",
+        json={
+            "email": "  MixedCase@Example.COM  ",
+            "password": "securepassword123",
+        },
+    )
+
+    assert register_response.status_code == status.HTTP_201_CREATED
+    assert register_response.json()["email"] == "mixedcase@example.com"
+
+    login_response = client.post(
+        "/auth/login",
+        json={
+            "email": " MIXEDCASE@EXAMPLE.COM ",
+            "password": "securepassword123",
+        },
+    )
+
+    assert login_response.status_code == status.HTTP_200_OK
+    assert login_response.json()["token_type"] == "bearer"
+
+
 def test_register_duplicate_email_returns_409(client):
     payload = {
         "email": "dup@example.com",
@@ -71,6 +112,61 @@ def test_register_duplicate_email_returns_409(client):
 def test_register_validation_errors_return_422(client, payload):
     response = client.post("/auth/register", json=payload)
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "plainaddress",
+        "missing-domain@",
+        "@missing-local-part.com",
+        "missing-dot@example",
+        "two@@example.com",
+        "has whitespace@example.com",
+    ],
+)
+def test_register_rejects_invalid_email_formats(client, email):
+    response = client.post(
+        "/auth/register",
+        json={"email": email, "password": "securepassword123"},
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_register_accepts_password_at_minimum_length(client):
+    response = client.post(
+        "/auth/register",
+        json={"email": "minimum@example.com", "password": "12345678"},
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+
+
+def test_password_is_not_trimmed_or_normalized(client):
+    password = "  securepassword123  "
+    client.post(
+        "/auth/register",
+        json={"email": "whitespace-password@example.com", "password": password},
+    )
+
+    exact_password_response = client.post(
+        "/auth/login",
+        json={
+            "email": "whitespace-password@example.com",
+            "password": password,
+        },
+    )
+    trimmed_password_response = client.post(
+        "/auth/login",
+        json={
+            "email": "whitespace-password@example.com",
+            "password": password.strip(),
+        },
+    )
+
+    assert exact_password_response.status_code == status.HTTP_200_OK
+    assert trimmed_password_response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 # --- POST /auth/login ---
@@ -180,6 +276,67 @@ def test_get_me_invalid_token_returns_401(client):
     assert response.json() == {"detail": "Invalid or expired token"}
 
 
+def test_get_me_rejects_expired_token(client):
+    repository = MockAuthRepository()
+    clock = FakeClock()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=PasswordHasher(),
+        token_generator=TokenGenerator(),
+        clock=clock,
+        access_token_ttl=timedelta(minutes=5),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    client.post(
+        "/auth/register",
+        json={"email": "expired@example.com", "password": "securepassword123"},
+    )
+    login_response = client.post(
+        "/auth/login",
+        json={"email": "expired@example.com", "password": "securepassword123"},
+    )
+    token = login_response.json()["access_token"]
+
+    clock.current += timedelta(minutes=5, seconds=1)
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json() == {"detail": "Invalid or expired token"}
+
+
+def test_get_me_rejects_revoked_token(client):
+    repository = MockAuthRepository()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=PasswordHasher(),
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    client.post(
+        "/auth/register",
+        json={"email": "revoked@example.com", "password": "securepassword123"},
+    )
+    login_response = client.post(
+        "/auth/login",
+        json={"email": "revoked@example.com", "password": "securepassword123"},
+    )
+    token = login_response.json()["access_token"]
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    session = repository.get_by_token_hash(token_hash)
+    assert session is not None
+    repository.revoke(session.id)
+
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json() == {"detail": "Invalid or expired token"}
+
+
 # --- Service Error Mapping via Dependency Override ---
 
 
@@ -206,3 +363,164 @@ def test_get_me_propagates_unauthorized_error_from_service(client):
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
     assert response.json() == {"detail": "Token revoked"}
+
+
+def test_protected_route_uses_overridden_auth_service(client):
+    repository = MockAuthRepository()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=PasswordHasher(),
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    client.post(
+        "/auth/register",
+        json={"email": "override@example.com", "password": "securepassword123"},
+    )
+    login_response = client.post(
+        "/auth/login",
+        json={"email": "override@example.com", "password": "securepassword123"},
+    )
+    token = login_response.json()["access_token"]
+
+    response = client.get("/projects", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"items": []}
+
+
+def test_login_unknown_email_still_verifies_dummy_hash(client):
+    class SpyHasher:
+        def __init__(self) -> None:
+            self.hash_calls = 0
+            self.verify_calls = 0
+
+        def hash(self, password: str) -> str:
+            self.hash_calls += 1
+            return "dummy-hash"
+
+        def verify(self, password: str, password_hash: str) -> bool:
+            self.verify_calls += 1
+            return False
+
+    repository = MockAuthRepository()
+    hasher = SpyHasher()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=hasher,
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    first = client.post(
+        "/auth/login",
+        json={"email": "missing1@example.com", "password": "wrongpassword"},
+    )
+    second = client.post(
+        "/auth/login",
+        json={"email": "missing2@example.com", "password": "wrongpassword"},
+    )
+
+    assert first.status_code == status.HTTP_401_UNAUTHORIZED
+    assert second.status_code == status.HTTP_401_UNAUTHORIZED
+    assert hasher.hash_calls == 1
+    assert hasher.verify_calls == 2
+
+
+def test_password_hashing_and_verification_run_off_event_loop(client):
+    events: list[tuple[str, bool]] = []
+
+    def _has_running_loop() -> bool:
+        try:
+            asyncio.get_running_loop()
+            return True
+        except RuntimeError:
+            return False
+
+    class LoopCheckingHasher:
+        def hash(self, password: str) -> str:
+            events.append(("hash", _has_running_loop()))
+            return f"hashed:{password}"
+
+        def verify(self, password: str, password_hash: str) -> bool:
+            events.append(("verify", _has_running_loop()))
+            return password_hash == f"hashed:{password}"
+
+    repository = MockAuthRepository()
+    service = AuthService(
+        users=repository,
+        sessions=repository,
+        password_hasher=LoopCheckingHasher(),
+        token_generator=TokenGenerator(),
+        clock=FakeClock(),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+
+    reg = client.post(
+        "/auth/register",
+        json={"email": "thread@example.com", "password": "securepassword123"},
+    )
+    ok_login = client.post(
+        "/auth/login",
+        json={"email": "thread@example.com", "password": "securepassword123"},
+    )
+    missing_login = client.post(
+        "/auth/login",
+        json={"email": "nobody@example.com", "password": "securepassword123"},
+    )
+
+    assert reg.status_code == status.HTTP_201_CREATED
+    assert ok_login.status_code == status.HTTP_200_OK
+    assert missing_login.status_code == status.HTTP_401_UNAUTHORIZED
+    assert events == [
+        ("hash", False),
+        ("verify", False),
+        ("hash", False),
+        ("verify", False),
+    ]
+
+
+def test_register_and_login_enforce_max_password_length(client):
+    exact_max = "a" * MAX_PASSWORD_LENGTH
+    oversized = "a" * (MAX_PASSWORD_LENGTH + 1)
+
+    reg_ok = client.post(
+        "/auth/register",
+        json={"email": "max-len@example.com", "password": exact_max},
+    )
+    login_ok = client.post(
+        "/auth/login",
+        json={"email": "max-len@example.com", "password": exact_max},
+    )
+    reg_too_long = client.post(
+        "/auth/register",
+        json={"email": "too-long@example.com", "password": oversized},
+    )
+    login_too_long = client.post(
+        "/auth/login",
+        json={"email": "max-len@example.com", "password": oversized},
+    )
+
+    assert reg_ok.status_code == status.HTTP_201_CREATED
+    assert login_ok.status_code == status.HTTP_200_OK
+    assert reg_too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert login_too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_auth_and_project_email_schemas_use_casefold():
+    raw_email = "  Straße@Example.COM  "
+
+    assert (
+        RegisterRequest(email=raw_email, password="securepassword123").email
+        == "strasse@example.com"
+    )
+    assert (
+        LoginRequest(email=raw_email, password="securepassword123").email
+        == "strasse@example.com"
+    )
+    assert AddProjectMemberRequest(email=raw_email).email == "strasse@example.com"

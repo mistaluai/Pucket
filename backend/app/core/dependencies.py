@@ -3,42 +3,61 @@ from typing import Callable
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from interfaces.services.auth_service import AuthServiceProtocol
-from interfaces.services.project_service import ProjectServiceProtocol
-from interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from interfaces.services.prompt_service import PromptServiceProtocol
-from interfaces.services.prompt_version_service import PromptVersionServiceProtocol
-from interfaces.services.prompt_comparison_service import (
+from app.interfaces.services.auth_service import AuthServiceProtocol
+from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
+from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.interfaces.services.prompt_service import PromptServiceProtocol
+from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
+from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
-from repositories.mock.project_mock_repository import (
+from app.repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
+from app.repositories.mock.project_mock_repository import (
     MockProjectRepository,
     ProjectMemberRecord,
 )
-from repositories.mock.prompt_mock_repository import MockPromptRepository
-from schemas.projects import ProjectRole, ROLE_RANK
-from services.errors import ForbiddenError, NotFoundError, UnauthorizedError
-from services.mock.auth_mock import AuthService
-from services.mock.project_mock import ProjectService
-from services.mock.prompt_label_mock import PromptLabelService
-from services.mock.prompt_mock import PromptService
-from services.mock.prompt_version_mock import PromptVersionService
-from services.mock.prompt_comparison_mock import PromptComparisonService
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
+from app.schemas.projects import ProjectRole, ROLE_RANK
+from app.services.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from app.security.clock import SystemClock
+from app.security.password_hasher import PasswordHasher
+from app.security.token_generator import TokenGenerator
+from app.services.auth_service import AuthService
+from app.services.project_service import ProjectService
+from app.services.prompt_label_service import PromptLabelService
+from app.services.prompt_service import PromptService
+from app.services.prompt_version_service import PromptVersionService
+from app.services.prompt_comparison_service import PromptComparisonService
+
+from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.services.evaluation_service import EvaluationService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 _mock_auth_repository = MockAuthRepository()
-_auth_service = AuthService(_mock_auth_repository)
+_auth_service = AuthService(
+    users=_mock_auth_repository,
+    sessions=_mock_auth_repository,
+    password_hasher=PasswordHasher(),
+    token_generator=TokenGenerator(),
+    clock=SystemClock(),
+)
 
 _mock_project_repository = MockProjectRepository()
 _project_service = ProjectService(_mock_project_repository, _mock_auth_repository)
 
 _mock_prompt_repository = MockPromptRepository()
+_mock_evaluation_repository = MockEvaluationRepository(
+    prompt_repository=_mock_prompt_repository
+)
 _prompt_service = PromptService(_mock_prompt_repository)
 _prompt_version_service = PromptVersionService(_mock_prompt_repository)
 _prompt_label_service = PromptLabelService(_mock_prompt_repository)
 _prompt_comparison_service = PromptComparisonService(_mock_prompt_repository)
+
+_evaluation_service = EvaluationService(_mock_evaluation_repository)
 
 
 def get_auth_repository() -> MockAuthRepository:
@@ -49,6 +68,12 @@ def get_auth_repository() -> MockAuthRepository:
 def get_auth_service() -> AuthServiceProtocol:
     """Return the shared AuthService instance."""
     return _auth_service
+
+
+def get_auth_token_resolver(
+    auth_service: AuthTokenResolverProtocol = Depends(get_auth_service),
+) -> AuthTokenResolverProtocol:
+    return auth_service
 
 
 def get_project_repository() -> MockProjectRepository:
@@ -64,6 +89,11 @@ def get_project_service() -> ProjectServiceProtocol:
 def get_prompt_repository() -> MockPromptRepository:
     """Return the shared in-memory prompt repository instance."""
     return _mock_prompt_repository
+
+
+def get_evaluation_repository() -> MockEvaluationRepository:
+    """Return the shared in-memory evaluation repository instance."""
+    return _mock_evaluation_repository
 
 
 def get_prompt_service() -> PromptServiceProtocol:
@@ -86,18 +116,20 @@ def get_prompt_comparison_service() -> PromptComparisonServiceProtocol:
     return _prompt_comparison_service
 
 
+def get_evaluation_service() -> EvaluationServiceProtocol:
+    """Return the shared EvaluationService instance."""
+    return _evaluation_service
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-    auth_repo: MockAuthRepository = Depends(get_auth_repository),
+    auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
 ) -> UserRecord:
     """Resolve the currently authenticated user from the Bearer token."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise UnauthorizedError("Missing or invalid authorization header")
 
-    user = auth_repo.get_user_by_token(credentials.credentials)
-    if user is None:
-        raise UnauthorizedError("Invalid or expired token")
-    return user
+    return await auth_service.resolve_token(credentials.credentials)
 
 
 def require_project_role(min_role: ProjectRole) -> Callable:

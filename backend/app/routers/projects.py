@@ -2,21 +2,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from core.dependencies import (
+from app.core.dependencies import (
     get_current_user,
     get_project_service,
     require_project_role,
 )
-from interfaces.services.project_service import ProjectServiceProtocol
-from repositories.mock.auth_mock_repository import UserRecord
-from repositories.mock.project_mock_repository import ProjectMemberRecord
-from schemas.common import ListResponse
-from schemas.projects import (
+from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.repositories.mock.auth_mock_repository import UserRecord
+from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.schemas.common import ListResponse
+from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
+    DeleteProjectResponse,
     ProjectMemberResponse,
     ProjectResponse,
     ProjectRole,
+    RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
 
@@ -66,12 +68,13 @@ async def update_project(
 @router.delete(
     "/{project_id}",
     status_code=status.HTTP_200_OK,
+    response_model=DeleteProjectResponse,
     dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def delete_project(
     project_id: str,
     service: ProjectServiceProtocol = Depends(get_project_service),
-) -> dict[str, str]:
+) -> DeleteProjectResponse:
     return await service.delete_project(project_id=project_id)
 
 
@@ -107,11 +110,12 @@ async def add_project_member(
 @router.delete(
     "/{project_id}/members/{user_id}",
     status_code=status.HTTP_200_OK,
+    response_model=RemoveProjectMemberResponse,
     dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def remove_project_member(
     project_id: str,
     user_id: UUID,
     service: ProjectServiceProtocol = Depends(get_project_service),
-) -> dict[str, str]:
+) -> RemoveProjectMemberResponse:
     return await service.remove_member(project_id=project_id, target_user_id=user_id)

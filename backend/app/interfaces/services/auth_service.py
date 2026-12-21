@@ -1,5 +1,5 @@
 from typing import Protocol
-from schemas.auth import UserResponse, TokenResponse
+from app.schemas.auth import UserResponse, TokenResponse
 
 
 class AuthServiceProtocol(Protocol):

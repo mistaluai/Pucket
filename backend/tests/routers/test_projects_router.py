@@ -1,7 +1,9 @@
 from fastapi import status
 
-from repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+
+import pytest
 
 
 def _auth_header(client, email: str, password: str = "password123") -> dict[str, str]:
@@ -238,3 +240,46 @@ def test_manage_project_members_lifecycle_and_rbac(client):
         client.get(f"/projects/{SEED_PROJECT_ID}", headers=new_user_headers).status_code
         == status.HTTP_403_FORBIDDEN
     )
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        {},
+        {"name": None},
+        {"name": None, "description": "Valid description"},
+        {"name": "   "},
+    ],
+)
+def test_update_project_invalid_patch_payload_returns_422(client, bad_payload):
+    owner_headers = _auth_header(client, "owner@pucket.dev")
+    resp = client.patch(
+        f"/projects/{SEED_PROJECT_ID}",
+        json=bad_payload,
+        headers=owner_headers,
+    )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_update_project_can_clear_description_and_preserve_omitted_fields(client):
+    owner_headers = _auth_header(client, "owner@pucket.dev")
+
+    # Name-only patch keeps existing description
+    name_only = client.patch(
+        f"/projects/{SEED_PROJECT_ID}",
+        json={"name": "Pucket Updated"},
+        headers=owner_headers,
+    )
+    assert name_only.status_code == status.HTTP_200_OK
+    assert name_only.json()["name"] == "Pucket Updated"
+    assert name_only.json()["description"] == "Default seeded project"
+
+    # Explicit null clears description without touching name
+    clear_desc = client.patch(
+        f"/projects/{SEED_PROJECT_ID}",
+        json={"description": None},
+        headers=owner_headers,
+    )
+    assert clear_desc.status_code == status.HTTP_200_OK
+    assert clear_desc.json()["name"] == "Pucket Updated"
+    assert clear_desc.json()["description"] is None

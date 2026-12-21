@@ -3,11 +3,11 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import status
 
-from main import app
-from routers.prompts import get_prompt_service
-from services.errors import ConflictError, NotFoundError
-from repositories.mock.auth_mock_repository import SEED_OWNER_ID
-from repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.main import app
+from app.routers.prompts import get_prompt_service
+from app.services.errors import ConflictError, NotFoundError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 # --- POST /projects/{project_id}/prompts ---
 
@@ -100,6 +100,11 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug, owner_headers)
         {"name": "valid-slug", "template": "hi", "labels": [""]},
         {"name": "valid-slug", "template": "hi", "labels": ["Invalid_Label!"]},
         {"name": "valid-slug", "template": "hi", "labels": ["-leading-hyphen"]},
+        {"name": "valid-slug", "template": "   "},  # whitespace-only template
+        {"name": "valid-slug", "template": "\n\t  "},  # newlines/tabs-only template
+        {"name": "valid-slug", "template": "hi", "labels": ["latest"]},
+        {"name": "valid-slug", "template": "hi", "labels": ["1"]},
+        {"name": "valid-slug", "template": "hi", "labels": ["01"]},
     ],
 )
 def test_create_prompt_schema_validation_returns_422(
@@ -112,6 +117,22 @@ def test_create_prompt_schema_validation_returns_422(
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_create_prompt_preserves_template_surrounding_whitespace(
+    client, owner_headers, fresh_project_id
+):
+    payload = {
+        "name": "spaced-prompt",
+        "template": "  Hello {{name}}\n",
+    }
+
+    response = client.post(
+        f"/projects/{fresh_project_id}/prompts", json=payload, headers=owner_headers
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["versions"][0]["template"] == "  Hello {{name}}\n"
 
 
 def test_create_prompt_conflict_returns_409(client, fresh_project_id, owner_headers):

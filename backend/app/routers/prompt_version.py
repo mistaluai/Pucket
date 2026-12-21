@@ -1,28 +1,31 @@
-from core.dependencies import (
+from app.core.dependencies import (
     get_prompt_comparison_service,
     get_prompt_version_service,
     require_project_role,
 )
 from fastapi import APIRouter, Depends, Path, Query, status
 
-from interfaces.services.prompt_version_service import (
+from app.interfaces.services.prompt_version_service import (
     PromptVersionServiceProtocol,
 )
-from interfaces.services.prompt_comparison_service import (
+from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
 
-from schemas.common import PaginatedResponse
-from schemas.prompt_version import (
+from app.schemas.common import PaginatedResponse
+from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
     PromptVersionResponse,
     PromptVersionSummary,
 )
-from repositories.mock.project_mock_repository import ProjectMemberRecord
-from schemas.projects import ProjectRole
-from schemas.prompts import SlugPath
-
-from schemas.prompt_comparison import PromptComparisonResponse
+from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.schemas.projects import ProjectRole
+from app.routers.params import (
+    LabelPath,
+    SlugPath,
+    CompareRefQuery,
+)
+from app.schemas.prompt_comparison import PromptComparisonResponse
 
 router = APIRouter(
     prefix="/projects/{project_id}/prompts/{prompt_name}/versions",
@@ -99,7 +102,7 @@ async def list_prompt_versions(
 async def get_prompt_version_by_label(
     project_id: str,
     prompt_name: SlugPath,
-    label_value: SlugPath,
+    label_value: LabelPath,
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
 ) -> PromptVersionResponse:
 
@@ -124,16 +127,8 @@ async def get_prompt_version_by_label(
 async def compare_prompt_versions(
     project_id: str,
     prompt_name: SlugPath,
-    base: str = Query(
-        ...,
-        min_length=1,
-        description="Base reference: version number, label, or 'latest'",
-    ),
-    target: str = Query(
-        ...,
-        min_length=1,
-        description="Target reference: version number, label, or 'latest'",
-    ),
+    base: CompareRefQuery,
+    target: CompareRefQuery,
     service: PromptComparisonServiceProtocol = Depends(get_prompt_comparison_service),
 ) -> PromptComparisonResponse:
     return await service.compare_versions(

@@ -1,0 +1,16 @@
+info:
+  name: Archive Evaluation Schema
+  type: http
+  seq: 9
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/projects/{{project_id}}/evaluation-schemas/{{evaluation_schema_id}}"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

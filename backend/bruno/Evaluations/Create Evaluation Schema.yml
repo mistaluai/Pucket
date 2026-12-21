@@ -1,0 +1,37 @@
+info:
+  name: Create Evaluation Schema
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/projects/{{project_id}}/evaluation-schemas"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "tone-and-accuracy",
+        "fields": {
+          "type": "object",
+          "properties": {
+            "accuracy": { "type": "number", "minimum": 0, "maximum": 1 },
+            "tone": { "type": "string", "enum": ["formal", "casual"] }
+          }
+        }
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body?.id) {
+          bru.setVar("evaluation_schema_id", res.body.id);
+        }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
