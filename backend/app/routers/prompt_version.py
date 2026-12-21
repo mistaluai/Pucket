@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from app.core.dependencies import (
     get_prompt_comparison_service,
     get_prompt_version_service,
@@ -18,7 +20,7 @@ from app.schemas.prompt_version import (
     PromptVersionResponse,
     PromptVersionSummary,
 )
-from app.repositories.mock.project_mock_repository import ProjectMemberRecord
+from app.models.project import ProjectMemberRecord
 from app.schemas.projects import ProjectRole
 from app.routers.params import (
     LabelPath,
@@ -41,7 +43,7 @@ router = APIRouter(
     description="Creates a new immutable version of an existing prompt.",
 )
 async def create_prompt_version(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     request: CreatePromptVersionRequest,
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
@@ -54,7 +56,8 @@ async def create_prompt_version(
         project_id=project_id,
         prompt_name=prompt_name,
         request=request,
-        created_by=str(member.user_id),
+        created_by=member.user_id,
+        created_by_type="user",
     )
 
 
@@ -67,7 +70,7 @@ async def create_prompt_version(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_prompt_versions(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     page: int = Query(
         default=1,
@@ -100,7 +103,7 @@ async def list_prompt_versions(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def get_prompt_version_by_label(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     label_value: LabelPath,
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),
@@ -125,7 +128,7 @@ async def get_prompt_version_by_label(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def compare_prompt_versions(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     base: CompareRefQuery,
     target: CompareRefQuery,
@@ -148,7 +151,7 @@ async def compare_prompt_versions(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def get_prompt_version(
-    project_id: str,
+    project_id: UUID,
     prompt_name: SlugPath,
     version_number: int = Path(
         ...,

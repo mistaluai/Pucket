@@ -1,4 +1,5 @@
 from typing import Protocol
+from uuid import UUID
 
 from app.schemas.labels import (
     AssignPromptLabelRequest,
@@ -12,7 +13,7 @@ class PromptLabelServiceProtocol(Protocol):
 
     async def assign_label(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         label_value: str,
         request: AssignPromptLabelRequest,
@@ -27,7 +28,7 @@ class PromptLabelServiceProtocol(Protocol):
 
     async def delete_label(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         label_value: str,
     ) -> DeletePromptLabelResponse:

@@ -7,10 +7,14 @@ from app.repositories.mock.prompt_mock_repository import (
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_service import PromptService
 
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
+from uuid import UUID
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+
+PROJECT_A_ID = UUID("77777777-7777-7777-7777-777777777701")
 
 
 @pytest.fixture()
@@ -21,10 +25,10 @@ def service() -> PromptService:
 @pytest.mark.asyncio
 async def test_create_validates_and_deduplicates_labels(service: PromptService):
     response = await service.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="summary-prompt",
         template="Summarize {{text}}",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
         labels=["staging", "production", "staging"],
     )
 
@@ -36,46 +40,46 @@ async def test_create_validates_and_deduplicates_labels(service: PromptService):
 async def test_invalid_create_does_not_mutate_repository(service: PromptService):
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="invalid_name",
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
-    listed = await service.list_prompts("project-a")
+    listed = await service.list_prompts(PROJECT_A_ID)
     assert listed.pagination.total_items == 0
 
 
 @pytest.mark.asyncio
 async def test_direct_service_pagination_is_validated(service: PromptService):
     with pytest.raises(BadRequestError):
-        await service.list_prompts("project-a", page=0)
+        await service.list_prompts(PROJECT_A_ID, page=0)
 
     with pytest.raises(BadRequestError):
-        await service.list_prompts("project-a", page_size=101)
+        await service.list_prompts(PROJECT_A_ID, page_size=101)
 
 
 @pytest.mark.asyncio
 async def test_archive_missing_prompt_is_not_found(service: PromptService):
     with pytest.raises(NotFoundError):
-        await service.archive_prompt("project-a", "missing-prompt")
+        await service.archive_prompt(PROJECT_A_ID, "missing-prompt")
 
 
 @pytest.mark.asyncio
 async def test_duplicate_prompt_is_a_conflict(service: PromptService):
     await service.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="duplicate-prompt",
         template="Hello",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
 
     with pytest.raises(ConflictError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="duplicate-prompt",
             template="Hello again",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -87,25 +91,25 @@ async def test_slug_over_max_length_is_rejected_without_mutating_repo(
 
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name=too_long,
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="valid-name",
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
             labels=[too_long],
         )
 
     with pytest.raises(BadRequestError):
-        await service.archive_prompt("project-a", too_long)
+        await service.archive_prompt(PROJECT_A_ID, too_long)
 
-    listed = await service.list_prompts("project-a")
+    listed = await service.list_prompts(PROJECT_A_ID)
     assert listed.pagination.total_items == 0
 
 
@@ -125,37 +129,47 @@ async def test_list_prompts_rejects_bool_and_non_int_pagination(
     service: PromptService, page: Any, page_size: Any
 ):
     with pytest.raises(BadRequestError):
-        await service.list_prompts("project-a", page=page, page_size=page_size)
+        await service.list_prompts(PROJECT_A_ID, page=page, page_size=page_size)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+@pytest.mark.parametrize("bad_id", ["", "   ", "not-a-uuid"])
 async def test_blank_project_id_and_created_by_are_rejected(
-    service: PromptService, blank: str
+    service: PromptService, bad_id: str
 ):
+    invalid_uuid = cast(Any, bad_id)
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id=blank,
+            project_id=invalid_uuid,
             name="valid-name",
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="valid-name",
             template="Hello",
-            created_by=blank,
+            created_by=invalid_uuid,
         )
 
     with pytest.raises(BadRequestError):
-        await service.list_prompts(blank)
+        await service.create_prompt_with_v1(
+            project_id=PROJECT_A_ID,
+            name="valid-name",
+            template="Hello",
+            created_by=SEED_OWNER_ID,
+            created_by_type=cast(Any, "invalid-actor"),
+        )
 
     with pytest.raises(BadRequestError):
-        await service.archive_prompt(blank, "valid-name")
+        await service.list_prompts(invalid_uuid)
 
-    listed = await service.list_prompts("project-a")
+    with pytest.raises(BadRequestError):
+        await service.archive_prompt(invalid_uuid, "valid-name")
+
+    listed = await service.list_prompts(PROJECT_A_ID)
     assert listed.pagination.total_items == 0
 
 
@@ -165,17 +179,17 @@ async def test_template_rejects_whitespace_only_and_preserves_surrounding_spaces
 ):
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="blank-template",
             template="   \n\t  ",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
     created = await service.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="spaced-template",
         template="  Hello {{name}}  ",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
     assert created.versions[0].template == "  Hello {{name}}  "
 
@@ -186,19 +200,19 @@ async def test_archive_prompt_checks_active_labels_in_single_repo_call():
     svc = PromptService(repo)
 
     await svc.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="labeled-prompt",
         template="Hello",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
         labels=["production"],
     )
     repo.reset_mock()
 
     with pytest.raises(ConflictError, match="production"):
-        await svc.archive_prompt("project-a", "labeled-prompt")
+        await svc.archive_prompt(PROJECT_A_ID, "labeled-prompt")
 
     repo.has_active_labels.assert_not_called()
-    repo.get_labels_for_prompt.assert_called_once_with("project-a", "labeled-prompt")
+    repo.get_labels_for_prompt.assert_called_once_with(PROJECT_A_ID, "labeled-prompt")
     repo.archive_prompt.assert_not_called()
 
 
@@ -208,10 +222,10 @@ async def test_create_prompt_does_not_requery_labels_after_upsert():
     svc = PromptService(repo)
 
     response = await svc.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="no-requery",
         template="Hello",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
         labels=["staging", "production"],
     )
 
@@ -235,10 +249,10 @@ async def test_prompt_service_uses_injected_clock_for_create_and_archive():
     svc = PromptService(MockPromptRepository(), clock=clock)
 
     created = await svc.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="clocked-prompt",
         template="Hello",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
 
     assert created.created_at == created_time
@@ -246,7 +260,7 @@ async def test_prompt_service_uses_injected_clock_for_create_and_archive():
     assert created.versions[0].created_at == created_time
 
     clock.current = archived_time
-    archived = await svc.archive_prompt("project-a", "clocked-prompt")
+    archived = await svc.archive_prompt(PROJECT_A_ID, "clocked-prompt")
 
     assert archived.archived_at == archived_time
 
@@ -270,10 +284,10 @@ async def test_create_prompt_with_v1_uses_single_clock_snapshot():
     svc = PromptService(MockPromptRepository(), clock=clock)
 
     created = await svc.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="single-clock-call",
         template="Hello",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
     )
 
     assert clock.calls == 1
@@ -300,10 +314,10 @@ async def test_create_prompt_maps_duplicate_repository_error_to_conflict(
 
     with pytest.raises(ConflictError, match="already exists"):
         await svc.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="race-prompt",
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -316,10 +330,10 @@ async def test_create_prompt_does_not_mask_generic_value_error_as_conflict():
 
     with pytest.raises(ValueError, match="unexpected repo bug"):
         await svc.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="bug-prompt",
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -330,14 +344,14 @@ async def test_create_prompt_rejects_reserved_or_numeric_labels(
 ):
     with pytest.raises(BadRequestError):
         await service.create_prompt_with_v1(
-            project_id="project-a",
+            project_id=PROJECT_A_ID,
             name="reserved-label-test",
             template="Hello",
-            created_by="user-1",
+            created_by=SEED_OWNER_ID,
             labels=[reserved_label],
         )
 
-    listed = await service.list_prompts("project-a")
+    listed = await service.list_prompts(PROJECT_A_ID)
     assert listed.pagination.total_items == 0
 
 
@@ -346,10 +360,10 @@ async def test_create_prompt_allows_non_reserved_alphanumeric_labels(
     service: PromptService,
 ):
     response = await service.create_prompt_with_v1(
-        project_id="project-a",
+        project_id=PROJECT_A_ID,
         name="alnum-labels",
         template="Hello",
-        created_by="user-1",
+        created_by=SEED_OWNER_ID,
         labels=["v1", "2026-release", "latest-beta"],
     )
 

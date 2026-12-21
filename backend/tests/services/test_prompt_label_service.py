@@ -5,7 +5,8 @@ from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.schemas.labels import AssignPromptLabelRequest
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_label_service import PromptLabelService
-from typing import Any
+from typing import Any, cast
+from uuid import UUID
 
 
 @pytest.fixture()
@@ -38,7 +39,18 @@ async def test_assign_label_creates_then_updates_label(service: PromptLabelServi
 @pytest.mark.parametrize(
     ("project_id", "prompt_name", "label_value", "assignment_request"),
     [
-        ("", "code-reviewer", "production", AssignPromptLabelRequest(version_number=1)),
+        (
+            cast(Any, ""),
+            "code-reviewer",
+            "production",
+            AssignPromptLabelRequest(version_number=1),
+        ),
+        (
+            cast(Any, "not-a-uuid"),
+            "code-reviewer",
+            "production",
+            AssignPromptLabelRequest(version_number=1),
+        ),
         (
             SEED_PROJECT_ID,
             "Invalid_Name",
@@ -67,7 +79,7 @@ async def test_assign_label_creates_then_updates_label(service: PromptLabelServi
 )
 async def test_assign_label_validates_direct_service_inputs(
     service: PromptLabelService,
-    project_id: str,
+    project_id: UUID,
     prompt_name: str,
     label_value: str,
     assignment_request: AssignPromptLabelRequest,
@@ -139,7 +151,8 @@ async def test_delete_label_removes_existing_label_and_is_not_repeatable(
 @pytest.mark.parametrize(
     ("project_id", "prompt_name", "label_value"),
     [
-        ("", "welcome-email", "production"),
+        (cast(Any, ""), "welcome-email", "production"),
+        (cast(Any, "not-a-uuid"), "welcome-email", "production"),
         (SEED_PROJECT_ID, "Invalid_Name", "production"),
         (SEED_PROJECT_ID, "welcome-email", "latest"),
         (SEED_PROJECT_ID, "welcome-email", "01"),
@@ -147,7 +160,7 @@ async def test_delete_label_removes_existing_label_and_is_not_repeatable(
 )
 async def test_delete_label_validates_direct_service_inputs(
     service: PromptLabelService,
-    project_id: str,
+    project_id: UUID,
     prompt_name: str,
     label_value: str,
 ):

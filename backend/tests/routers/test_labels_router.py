@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from fastapi import status
@@ -21,7 +22,7 @@ def test_assign_label_creates_and_updates_pointer(client, owner_headers):
     assert create_resp.status_code == status.HTTP_200_OK
     assert create_resp.json() == {
         "status": "assigned",
-        "project_id": SEED_PROJECT_ID,
+        "project_id": str(SEED_PROJECT_ID),
         "prompt_name": "code-reviewer",
         "label_value": "production",
         "version_number": 1,
@@ -35,7 +36,7 @@ def test_assign_label_creates_and_updates_pointer(client, owner_headers):
     assert update_resp.status_code == status.HTTP_200_OK
     assert update_resp.json() == {
         "status": "updated",
-        "project_id": SEED_PROJECT_ID,
+        "project_id": str(SEED_PROJECT_ID),
         "prompt_name": "code-reviewer",
         "label_value": "production",
         "version_number": 2,
@@ -153,7 +154,7 @@ def test_delete_label_removes_pointer_and_allows_archiving(client, owner_headers
     assert delete_resp.status_code == status.HTTP_200_OK
     assert delete_resp.json() == {
         "status": "deleted",
-        "project_id": SEED_PROJECT_ID,
+        "project_id": str(SEED_PROJECT_ID),
         "prompt_name": "welcome-email",
         "label_value": "production",
     }
@@ -276,7 +277,7 @@ def test_label_routes_enforce_auth_and_rbac(client, collab_headers):
     # Missing project -> 404
     assert (
         client.put(
-            "/projects/does-not-exist/prompts/code-reviewer/labels/staging",
+            f"/projects/{uuid4()}/prompts/code-reviewer/labels/staging",
             json={"version_number": 1},
             headers=collab_headers,
         ).status_code

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import UUID
 import pytest
 
 from app.core.dependencies import (
@@ -13,6 +14,11 @@ from app.services.errors import ConflictError, NotFoundError
 from app.services.prompt_service import PromptService
 from app.services.prompt_version_service import PromptVersionService
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+
+PROJ_ALPHA_ID = UUID("77777777-7777-7777-7777-777777777710")
+PROJ_MISSING_ID = UUID("77777777-7777-7777-7777-777777777711")
+PROJ_A_ID = UUID("77777777-7777-7777-7777-777777777712")
+PROJ_B_ID = UUID("77777777-7777-7777-7777-777777777713")
 
 
 @pytest.fixture()
@@ -82,23 +88,23 @@ async def test_prompt_created_via_prompt_service_is_visible_to_version_service(
     prompt_svc, version_svc = services
 
     created = await prompt_svc.create_prompt_with_v1(
-        project_id="proj-alpha",
+        project_id=PROJ_ALPHA_ID,
         name="summarizer",
         template="Summarize: {{text}}",
         config={"model": "gpt-4.1", "temperature": 0.2},
         labels=["staging"],
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
 
     assert created.versions[0].version == 1
 
-    v1 = await version_svc.get_version("proj-alpha", "summarizer", 1)
+    v1 = await version_svc.get_version(PROJ_ALPHA_ID, "summarizer", 1)
     assert v1.prompt_name == "summarizer"
     assert v1.version_number == 1
     assert v1.template == "Summarize: {{text}}"
     assert v1.config == {"model": "gpt-4.1", "temperature": 0.2}
 
-    history = await version_svc.list_versions("proj-alpha", "summarizer")
+    history = await version_svc.list_versions(PROJ_ALPHA_ID, "summarizer")
     assert history.pagination.total_items == 1
     assert [item.version_number for item in history.items] == [1]
 
@@ -110,26 +116,26 @@ async def test_version_created_via_version_service_updates_prompt_latest_version
     prompt_svc, version_svc = services
 
     await prompt_svc.create_prompt_with_v1(
-        project_id="proj-alpha",
+        project_id=PROJ_ALPHA_ID,
         name="translator",
         template="Translate to French: {{text}}",
         config={"temperature": 0.1},
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
 
     v2 = await version_svc.create_version(
-        project_id="proj-alpha",
+        project_id=PROJ_ALPHA_ID,
         prompt_name="translator",
         request=CreatePromptVersionRequest(
             template="Translate to Spanish: {{text}}",
             config={"temperature": 0.2},
             change_summary="Switch target language",
         ),
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
     assert v2.version_number == 2
 
-    listed = await prompt_svc.list_prompts("proj-alpha")
+    listed = await prompt_svc.list_prompts(PROJ_ALPHA_ID)
     assert listed.pagination.total_items == 1
     assert listed.items[0].name == "translator"
     assert listed.items[0].latest_version == 2
@@ -144,46 +150,46 @@ async def test_version_auto_increment_and_earlier_versions_immutable(services):
 
     initial_config = {"model": "gpt-4.1", "temperature": 0.5}
     await prompt_svc.create_prompt_with_v1(
-        project_id="proj-alpha",
+        project_id=PROJ_ALPHA_ID,
         name="qa-bot",
         template="Answer v1: {{q}}",
         config=initial_config,
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
     # Mutating caller dict must not mutate stored v1
     initial_config["temperature"] = 0.99
 
     v2 = await version_svc.create_version(
-        "proj-alpha",
+        PROJ_ALPHA_ID,
         "qa-bot",
         CreatePromptVersionRequest(
             template="Answer v2: {{q}}",
             config={"model": "gpt-4.1", "temperature": 0.3},
             change_summary="Lowered temperature",
         ),
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
     v3 = await version_svc.create_version(
-        "proj-alpha",
+        PROJ_ALPHA_ID,
         "qa-bot",
         CreatePromptVersionRequest(
             template="Answer v3: {{q}}",
             config={"model": "gpt-4.1", "temperature": 0.1},
             change_summary="Final tuning",
         ),
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
 
     assert v2.version_number == 2
     assert v3.version_number == 3
 
-    fetched_v1 = await version_svc.get_version("proj-alpha", "qa-bot", 1)
+    fetched_v1 = await version_svc.get_version(PROJ_ALPHA_ID, "qa-bot", 1)
     assert fetched_v1.template == "Answer v1: {{q}}"
     assert fetched_v1.config == {"model": "gpt-4.1", "temperature": 0.5}
 
     # Mutating returned response config must not affect subsequent reads
     fetched_v1.config["temperature"] = 1.5
-    refetched_v1 = await version_svc.get_version("proj-alpha", "qa-bot", 1)
+    refetched_v1 = await version_svc.get_version(PROJ_ALPHA_ID, "qa-bot", 1)
     assert refetched_v1.config["temperature"] == 0.5
 
 
@@ -192,26 +198,26 @@ async def test_list_versions_descending_and_paginated(services):
     prompt_svc, version_svc = services
 
     await prompt_svc.create_prompt_with_v1(
-        "proj-alpha", "multi-v", "Template v1", created_by=str(SEED_OWNER_ID)
+        PROJ_ALPHA_ID, "multi-v", "Template v1", created_by=SEED_OWNER_ID
     )
     for idx in range(2, 6):
         await version_svc.create_version(
-            "proj-alpha",
+            PROJ_ALPHA_ID,
             "multi-v",
             CreatePromptVersionRequest(
                 template=f"Template v{idx}", change_summary=f"v{idx}"
             ),
-            created_by=str(SEED_OWNER_ID),
+            created_by=SEED_OWNER_ID,
         )
 
     page1 = await version_svc.list_versions(
-        "proj-alpha", "multi-v", page=1, page_size=2
+        PROJ_ALPHA_ID, "multi-v", page=1, page_size=2
     )
     page2 = await version_svc.list_versions(
-        "proj-alpha", "multi-v", page=2, page_size=2
+        PROJ_ALPHA_ID, "multi-v", page=2, page_size=2
     )
     page3 = await version_svc.list_versions(
-        "proj-alpha", "multi-v", page=3, page_size=2
+        PROJ_ALPHA_ID, "multi-v", page=3, page_size=2
     )
 
     assert [i.version_number for i in page1.items] == [5, 4]
@@ -228,17 +234,17 @@ async def test_missing_prompt_or_version_raises_not_found(services):
 
     with pytest.raises(NotFoundError):
         await version_svc.create_version(
-            "proj-missing",
+            PROJ_MISSING_ID,
             "does-not-exist",
             CreatePromptVersionRequest(template="Hello"),
-            created_by=str(SEED_OWNER_ID),
+            created_by=SEED_OWNER_ID,
         )
 
     with pytest.raises(NotFoundError):
-        await version_svc.get_version("proj-missing", "does-not-exist", 1)
+        await version_svc.get_version(PROJ_MISSING_ID, "does-not-exist", 1)
 
     with pytest.raises(NotFoundError):
-        await version_svc.list_versions("proj-missing", "does-not-exist")
+        await version_svc.list_versions(PROJ_MISSING_ID, "does-not-exist")
 
     with pytest.raises(NotFoundError):
         await version_svc.get_version(SEED_PROJECT_ID, "code-reviewer", 99)
@@ -252,27 +258,27 @@ async def test_duplicate_prompt_name_scoped_per_project(services):
     prompt_svc, _ = services
 
     await prompt_svc.create_prompt_with_v1(
-        "proj-a",
+        PROJ_A_ID,
         "shared-name",
         "Template A",
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
     # Same name in different project is allowed
     other = await prompt_svc.create_prompt_with_v1(
-        "proj-b",
+        PROJ_B_ID,
         "shared-name",
         "Template B",
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
-    assert other.project_id == "proj-b"
+    assert other.project_id == PROJ_B_ID
 
     # Duplicate in same project raises ConflictError
     with pytest.raises(ConflictError):
         await prompt_svc.create_prompt_with_v1(
-            "proj-a",
+            PROJ_A_ID,
             "shared-name",
             "Duplicate",
-            created_by=str(SEED_OWNER_ID),
+            created_by=SEED_OWNER_ID,
         )
 
 
@@ -283,30 +289,30 @@ async def test_archive_prompt_preserves_version_history_and_respects_active_labe
     prompt_svc, version_svc = services
 
     await prompt_svc.create_prompt_with_v1(
-        "proj-a", "ephemeral", "v1 template", created_by=str(SEED_OWNER_ID)
+        PROJ_A_ID, "ephemeral", "v1 template", created_by=SEED_OWNER_ID
     )
     await version_svc.create_version(
-        "proj-a",
+        PROJ_A_ID,
         "ephemeral",
         CreatePromptVersionRequest(template="v2 template", change_summary="v2"),
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
     )
 
-    archived = await prompt_svc.archive_prompt("proj-a", "ephemeral")
+    archived = await prompt_svc.archive_prompt(PROJ_A_ID, "ephemeral")
     assert archived.status == "archived"
 
     # Excluded by default, included when include_archived=True
-    active_list = await prompt_svc.list_prompts("proj-a", include_archived=False)
+    active_list = await prompt_svc.list_prompts(PROJ_A_ID, include_archived=False)
     assert active_list.pagination.total_items == 0
     assert active_list.pagination.total_pages == 0
 
-    all_list = await prompt_svc.list_prompts("proj-a", include_archived=True)
+    all_list = await prompt_svc.list_prompts(PROJ_A_ID, include_archived=True)
     assert all_list.pagination.total_items == 1
     assert all_list.items[0].archived is True
     assert all_list.items[0].latest_version == 2
 
     # Version history remains intact
-    history = await version_svc.list_versions("proj-a", "ephemeral")
+    history = await version_svc.list_versions(PROJ_A_ID, "ephemeral")
     assert [v.version_number for v in history.items] == [2, 1]
 
     # Prompt with active label cannot be archived

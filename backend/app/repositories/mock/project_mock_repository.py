@@ -1,43 +1,15 @@
-from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Any
 from uuid import UUID, uuid4
-
+import copy
 from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
-from app.schemas.projects import ProjectRole
 from app.interfaces.repositories.errors import DuplicateEntityError
-from enum import Enum
 
-SEED_PROJECT_ID = "project-123"
+from dataclasses import replace
+from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
+from app.models.sentinel import UNSET, UnsetType
 
-
-class _Unset(Enum):
-    TOKEN = "UNSET"
-
-
-UNSET: Literal[_Unset.TOKEN] = _Unset.TOKEN
-
-
-@dataclass
-class ProjectRecord:
-    """In-memory representation of a Pucket project."""
-
-    id: str
-    name: str
-    description: Optional[str]
-    owner_id: UUID
-    created_at: datetime
-    updated_at: datetime
-
-
-@dataclass
-class ProjectMemberRecord:
-    """In-memory representation of a user's membership and role in a project."""
-
-    project_id: str
-    user_id: UUID
-    role: ProjectRole
-    joined_at: datetime
+SEED_PROJECT_ID = UUID("55555555-5555-5555-5555-555555555555")
 
 
 class DuplicateMemberError(DuplicateEntityError):
@@ -48,8 +20,8 @@ class MockProjectRepository:
     """Shared in-memory mock repository for projects and RBAC memberships."""
 
     def __init__(self) -> None:
-        self._projects: Dict[str, ProjectRecord] = {}
-        self._members: Dict[Tuple[str, UUID], ProjectMemberRecord] = {}
+        self._projects: Dict[UUID, ProjectRecord] = {}
+        self._members: Dict[Tuple[UUID, UUID], ProjectMemberRecord] = {}
         self._seed_data()
 
     @staticmethod
@@ -81,6 +53,19 @@ class MockProjectRepository:
         self._projects.clear()
         self._members.clear()
         self._seed_data()
+
+    def snapshot_state(self) -> dict[str, Any]:
+        return copy.deepcopy(
+            {
+                "projects": self._projects,
+                "members": self._members,
+            }
+        )
+
+    def restore_state(self, snapshot: dict[str, Any]) -> None:
+        restored = copy.deepcopy(snapshot)
+        self._projects = restored["projects"]
+        self._members = restored["members"]
 
     def _seed_data(self) -> None:
         """Seed default project-123 aligned with MockPromptRepository."""
@@ -115,7 +100,7 @@ class MockProjectRepository:
     ) -> ProjectRecord:
         """Create a new project and assign its creator as OWNER."""
         now = self._now()
-        project_id = str(uuid4())
+        project_id = uuid4()
         record = ProjectRecord(
             id=project_id,
             name=name,
@@ -133,7 +118,7 @@ class MockProjectRepository:
         )
         return self._copy_project(record)
 
-    def get_project(self, project_id: str) -> Optional[ProjectRecord]:
+    def get_project(self, project_id: UUID) -> Optional[ProjectRecord]:
         """Retrieve a project by ID."""
         record = self._projects.get(project_id)
         return self._copy_project(record) if record else None
@@ -151,27 +136,35 @@ class MockProjectRepository:
 
     def update_project(
         self,
-        project_id: str,
+        project_id: UUID,
         name: Optional[str] = None,
-        description: Optional[str] | Literal[_Unset.TOKEN] = UNSET,
+        description: Optional[str] | UnsetType = UNSET,
     ) -> Optional[ProjectRecord]:
         """Update mutable fields of an existing project."""
         record = self._projects.get(project_id)
         if record is None:
             return None
 
+        new_name = record.name
+        new_description = record.description
         changed = False
         if name is not None and name != record.name:
-            record.name = name
+            new_name = name
             changed = True
-        if not isinstance(description, _Unset) and description != record.description:
-            record.description = description
+        if not isinstance(description, UnsetType) and description != record.description:
+            new_description = description
             changed = True
         if changed:
-            record.updated_at = self._now()
+            record = replace(
+                record,
+                name=new_name,
+                description=new_description,
+                updated_at=self._now(),
+            )
+            self._projects[project_id] = record
         return self._copy_project(record)
 
-    def delete_project(self, project_id: str) -> bool:
+    def delete_project(self, project_id: UUID) -> bool:
         """Delete a project and all its membership records."""
         if project_id not in self._projects:
             return False
@@ -183,20 +176,25 @@ class MockProjectRepository:
         return True
 
     def get_member(
-        self, project_id: str, user_id: UUID
+        self, project_id: UUID, user_id: UUID
     ) -> Optional[ProjectMemberRecord]:
         """Retrieve a specific member record in a project."""
         member = self._members.get((project_id, user_id))
         return self._copy_member(member) if member else None
 
     def add_member(
-        self, project_id: str, user_id: UUID, role: ProjectRole
+        self, project_id: UUID, user_id: UUID, role: ProjectRole
     ) -> ProjectMemberRecord:
         """Add a user as a member of a project."""
         key = (project_id, user_id)
         if key in self._members:
-            raise DuplicateMemberError("User is already a member of this project.")
-
+            raise DuplicateMemberError(
+                "User is already a member of this project.",
+                entity="project_member",
+                field="user_id",
+                value=str(user_id),
+                constraint="uq_project_members_project_id_user_id",
+            )
         member = ProjectMemberRecord(
             project_id=project_id,
             user_id=user_id,
@@ -206,7 +204,7 @@ class MockProjectRepository:
         self._members[key] = member
         return self._copy_member(member)
 
-    def list_members(self, project_id: str) -> List[ProjectMemberRecord]:
+    def list_members(self, project_id: UUID) -> List[ProjectMemberRecord]:
         """List all members belonging to a project."""
         members = [
             self._copy_member(member)
@@ -216,6 +214,6 @@ class MockProjectRepository:
         members.sort(key=lambda m: m.joined_at)
         return members
 
-    def remove_member(self, project_id: str, user_id: UUID) -> bool:
+    def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
         """Remove a user from a project."""
         return self._members.pop((project_id, user_id), None) is not None

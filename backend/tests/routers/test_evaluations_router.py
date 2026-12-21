@@ -11,6 +11,10 @@ from app.repositories.mock.evaluation_mock_repository import (
     SEED_RUN_IDS,
 )
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import (
+    SEED_REVIEWER_V2_ID,
+    SEED_WELCOME_V1_ID,
+)
 from app.services.errors import BadRequestError, GoneError, NotFoundError
 
 # --- Evaluation Schemas Endpoints ---
@@ -169,7 +173,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
     create_resp = client.post(
         base_url,
         json={
-            "prompt_version_id": "version-002",
+            "prompt_version_id": str(SEED_REVIEWER_V2_ID),
             "source": "playground",
             "status": "success",
             "model": "gpt-4.1",
@@ -208,7 +212,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
     [
         # evaluation_schema_version without evaluation_schema_id
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",
@@ -217,7 +221,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
         },
         # Invalid enum values
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "cli",
             "status": "success",
             "model": "gpt-4.1",
@@ -225,7 +229,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
         },
         # Negative latency
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",
@@ -233,7 +237,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
         },
         # eval_scores without evaluation_schema_id
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",
@@ -242,7 +246,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
         },
         # error_code set on success run
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",
@@ -251,7 +255,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
         },
         # blank eval_scores key
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",
@@ -261,7 +265,7 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
         },
         # whitespace-only eval_scores key
         {
-            "prompt_version_id": "version-welcome-001",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "source": "sdk",
             "status": "success",
             "model": "gpt-4.1",
@@ -349,7 +353,7 @@ def test_evaluation_routes_enforce_auth_and_rbac(client, collab_headers):
 
     # Missing project -> 404
     assert (
-        client.get("/projects/does-not-exist/runs", headers=collab_headers).status_code
+        client.get(f"/projects/{uuid4()}/runs", headers=collab_headers).status_code
         == status.HTTP_404_NOT_FOUND
     )
 
@@ -382,7 +386,7 @@ def test_restore_evaluation_schema_lifecycle_and_rbac(
     restore_url = f"{schema_url}/restore"
     runs_url = f"/projects/{SEED_PROJECT_ID}/runs"
     run_payload = {
-        "prompt_version_id": "version-welcome-001",
+        "prompt_version_id": str(SEED_WELCOME_V1_ID),
         "source": "sdk",
         "status": "success",
         "model": "gpt-4.1",
@@ -476,7 +480,7 @@ def test_list_runs_strips_whitespace_in_query_filters(client, owner_headers):
         f"/projects/{SEED_PROJECT_ID}/runs",
         params={
             "prompt_name": "  welcome-email  ",
-            "prompt_version_id": "  version-welcome-001  ",
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
             "model": "  gpt-4.1  ",
             "status": "success",
         },

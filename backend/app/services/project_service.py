@@ -3,11 +3,7 @@ from uuid import UUID
 
 from app.interfaces.repositories.auth_repository import UserRepositoryProtocol
 from app.interfaces.services.project_service import ProjectServiceProtocol
-from app.repositories.mock.project_mock_repository import (
-    MockProjectRepository,
-    ProjectRecord,
-    UNSET,
-)
+from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
@@ -25,8 +21,14 @@ from app.services.errors import (
     ForbiddenError,
     NotFoundError,
 )
-from app.services.validators import validate_email, validate_non_blank_str
+from app.services.validators import (
+    validate_email,
+    validate_non_blank_str,
+    validate_uuid,
+)
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.project import ProjectRecord
+from app.models.sentinel import UNSET
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500
@@ -97,8 +99,8 @@ class ProjectService(ProjectServiceProtocol):
             items=[self._to_project_response(proj, role) for proj, role in pairs]
         )
 
-    async def get_project(self, project_id: str, user_id: UUID) -> ProjectResponse:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+    async def get_project(self, project_id: UUID, user_id: UUID) -> ProjectResponse:
+        project_id = validate_uuid(project_id, "Project ID")
         project = self._project_repo.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
@@ -110,9 +112,9 @@ class ProjectService(ProjectServiceProtocol):
         return self._to_project_response(project, member.role)
 
     async def update_project(
-        self, project_id: str, user_id: UUID, request: UpdateProjectRequest
+        self, project_id: UUID, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         fields_set = request.model_fields_set
         if not fields_set:
             raise BadRequestError(
@@ -152,16 +154,16 @@ class ProjectService(ProjectServiceProtocol):
 
         return self._to_project_response(updated, member.role)
 
-    async def delete_project(self, project_id: str) -> DeleteProjectResponse:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+    async def delete_project(self, project_id: UUID) -> DeleteProjectResponse:
+        project_id = validate_uuid(project_id, "Project ID")
         if not self._project_repo.delete_project(project_id):
             raise NotFoundError(f"Project '{project_id}' not found.")
         return DeleteProjectResponse(project_id=project_id)
 
     async def list_members(
-        self, project_id: str
+        self, project_id: UUID
     ) -> ListResponse[ProjectMemberResponse]:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         if self._project_repo.get_project(project_id) is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
 
@@ -181,9 +183,9 @@ class ProjectService(ProjectServiceProtocol):
         return ListResponse(items=items)
 
     async def add_member(
-        self, project_id: str, request: AddProjectMemberRequest
+        self, project_id: UUID, request: AddProjectMemberRequest
     ) -> ProjectMemberResponse:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         email = validate_email(request.email)
 
         if self._project_repo.get_project(project_id) is None:
@@ -214,9 +216,9 @@ class ProjectService(ProjectServiceProtocol):
         )
 
     async def remove_member(
-        self, project_id: str, target_user_id: UUID
+        self, project_id: UUID, target_user_id: UUID
     ) -> RemoveProjectMemberResponse:
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         project = self._project_repo.get_project(project_id)
         if project is None:
             raise NotFoundError(f"Project '{project_id}' not found.")

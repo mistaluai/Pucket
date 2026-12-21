@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from fastapi import status
@@ -275,7 +276,7 @@ def test_archive_prompt_success(client, owner_headers):
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
     assert data["status"] == "archived"
-    assert data["project_id"] == SEED_PROJECT_ID
+    assert data["project_id"] == str(SEED_PROJECT_ID)
     assert data["prompt_name"] == "draft-classifier"
     assert isinstance(data["archived_at"], str) and len(data["archived_at"]) > 0
 
@@ -371,7 +372,8 @@ def test_router_delegates_and_maps_service_errors_via_dependency_override(
         template="hi",
         config={},
         labels=[],
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
 
     # 2. List delegation
@@ -476,9 +478,7 @@ def test_prompts_routes_enforce_auth_and_membership(client, collab_headers):
     assert collab_resp.status_code == status.HTTP_200_OK
 
     # 3. Missing project -> 404 Not Found
-    missing_resp = client.get(
-        "/projects/does-not-exist/prompts", headers=collab_headers
-    )
+    missing_resp = client.get(f"/projects/{uuid4()}/prompts", headers=collab_headers)
     assert missing_resp.status_code == status.HTTP_404_NOT_FOUND
 
     # 4. Authenticated non-member -> 403 Forbidden across all prompt endpoints

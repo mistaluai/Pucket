@@ -16,7 +16,6 @@ from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
 from app.schemas.auth import (
     TokenResponse,
-    UserRecord,
     UserResponse,
 )
 from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
@@ -29,6 +28,7 @@ from app.models.constants import (
 from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Any, Callable, TypeVar
 from weakref import WeakKeyDictionary
+from app.models.auth import UserRecord
 
 _T = TypeVar("_T")
 _DUMMY_HASH_BY_HASHER: WeakKeyDictionary[object, str] = WeakKeyDictionary()

@@ -1,0 +1,23 @@
+from types import TracebackType
+from typing import Protocol, Self
+
+
+class UnitOfWorkProtocol(Protocol):
+    """Transaction boundary contract for storage-agnostic repositories.
+
+    Non-reentrant: callers must not nest ``async with uow:`` blocks.
+    Repository attributes are extended incrementally as each async slice lands.
+    """
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
+
+    async def commit(self) -> None: ...
+
+    async def rollback(self) -> None: ...

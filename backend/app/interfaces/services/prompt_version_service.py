@@ -1,5 +1,7 @@
 from typing import Protocol
+from uuid import UUID
 
+from app.models.constants import ActorType
 from app.schemas.common import PaginatedResponse
 from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
@@ -12,10 +14,11 @@ class PromptVersionServiceProtocol(Protocol):
 
     async def create_version(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         request: CreatePromptVersionRequest,
-        created_by: str,
+        created_by: UUID,
+        created_by_type: ActorType = "user",
     ) -> PromptVersionResponse:
         """
         Create a new immutable version of an existing prompt.
@@ -25,7 +28,7 @@ class PromptVersionServiceProtocol(Protocol):
 
     async def list_versions(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         page: int = 1,
         page_size: int = 20,
@@ -36,7 +39,7 @@ class PromptVersionServiceProtocol(Protocol):
 
     async def get_version(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         version_number: int,
     ) -> PromptVersionResponse:
@@ -46,7 +49,7 @@ class PromptVersionServiceProtocol(Protocol):
 
     async def get_version_by_label(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         label_value: str,
     ) -> PromptVersionResponse:

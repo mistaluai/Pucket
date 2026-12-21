@@ -38,7 +38,7 @@ router = APIRouter(
     description="Creates a new evaluation schema with its initial version (v1).",
 )
 async def create_evaluation_schema(
-    project_id: str,
+    project_id: UUID,
     body: CreateEvaluationSchemaRequest,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> EvaluationSchemaResponse:
@@ -53,7 +53,7 @@ async def create_evaluation_schema(
     description="Returns cursor-paginated evaluation schemas for a project.",
 )
 async def list_evaluation_schemas(
-    project_id: str,
+    project_id: UUID,
     include_archived: bool = Query(default=False),
     cursor: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
@@ -75,7 +75,7 @@ async def list_evaluation_schemas(
     description="Retrieves an evaluation schema along with its latest fields definition.",
 )
 async def get_evaluation_schema(
-    project_id: str,
+    project_id: UUID,
     schema_id: UUID,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> EvaluationSchemaResponse:
@@ -93,7 +93,7 @@ async def get_evaluation_schema(
     ),
 )
 async def update_evaluation_schema(
-    project_id: str,
+    project_id: UUID,
     schema_id: UUID,
     body: UpdateEvaluationSchemaRequest,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
@@ -113,7 +113,7 @@ async def update_evaluation_schema(
     description="Soft-deletes an evaluation schema so historical runs stay intact.",
 )
 async def archive_evaluation_schema(
-    project_id: str,
+    project_id: UUID,
     schema_id: UUID,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> ArchiveEvaluationSchemaResponse:
@@ -131,7 +131,7 @@ async def archive_evaluation_schema(
     ),
 )
 async def restore_evaluation_schema(
-    project_id: str,
+    project_id: UUID,
     schema_id: UUID,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> EvaluationSchemaResponse:
@@ -149,7 +149,7 @@ async def restore_evaluation_schema(
     description="Records a prompt execution's metrics, optional eval scores, and payload.",
 )
 async def create_run(
-    project_id: str,
+    project_id: UUID,
     body: CreateRunRequest,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> RunResponse:
@@ -164,9 +164,9 @@ async def create_run(
     description="Returns cursor-paginated prompt runs with optional filters.",
 )
 async def list_runs(
-    project_id: str,
+    project_id: UUID,
     prompt_name: OptionalNonBlankQuery = None,
-    prompt_version_id: OptionalNonBlankQuery = None,
+    prompt_version_id: Optional[UUID] = Query(default=None),
     status: Optional[RunStatus] = Query(default=None),
     source: Optional[RunSource] = Query(default=None),
     model: OptionalNonBlankQuery = None,
@@ -196,7 +196,7 @@ async def list_runs(
     description="Retrieves slim run metrics and evaluation scores without the heavy payload.",
 )
 async def get_run(
-    project_id: str,
+    project_id: UUID,
     run_id: UUID,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> RunResponse:
@@ -214,7 +214,7 @@ async def get_run(
     ),
 )
 async def get_run_payload(
-    project_id: str,
+    project_id: UUID,
     run_id: UUID,
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> RunPayloadResponse:

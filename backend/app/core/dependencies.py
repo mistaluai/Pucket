@@ -1,4 +1,5 @@
 from typing import Callable
+from uuid import UUID
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -12,14 +13,10 @@ from app.interfaces.services.prompt_version_service import PromptVersionServiceP
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from app.repositories.mock.auth_mock_repository import MockAuthRepository, UserRecord
-from app.repositories.mock.project_mock_repository import (
-    MockProjectRepository,
-    ProjectMemberRecord,
-)
+from app.repositories.mock.auth_mock_repository import MockAuthRepository
+from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
-from app.schemas.projects import ProjectRole, ROLE_RANK
 from app.services.errors import ForbiddenError, NotFoundError, UnauthorizedError
 from app.security.clock import SystemClock
 from app.security.password_hasher import PasswordHasher
@@ -33,6 +30,9 @@ from app.services.prompt_comparison_service import PromptComparisonService
 
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
 from app.services.evaluation_service import EvaluationService
+
+from app.models.auth import UserRecord
+from app.models.project import ProjectMemberRecord, ProjectRole, ROLE_RANK
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -136,7 +136,7 @@ def require_project_role(min_role: ProjectRole) -> Callable:
     """Dependency factory enforcing project existence and minimum RBAC role."""
 
     async def _dependency(
-        project_id: str,
+        project_id: UUID,
         current_user: UserRecord = Depends(get_current_user),
         project_repo: MockProjectRepository = Depends(get_project_repository),
     ) -> ProjectMemberRecord:

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.schemas.auth import SessionRecord, UserRecord
+from app.models.auth import SessionRecord, UserRecord
 
 
 class UserRepositoryProtocol(Protocol):

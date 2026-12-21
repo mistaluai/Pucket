@@ -8,8 +8,6 @@ from app.core.dependencies import (
     require_project_role,
 )
 from app.interfaces.services.project_service import ProjectServiceProtocol
-from app.repositories.mock.auth_mock_repository import UserRecord
-from app.repositories.mock.project_mock_repository import ProjectMemberRecord
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
@@ -21,6 +19,8 @@ from app.schemas.projects import (
     RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
+from app.models.auth import UserRecord
+from app.models.project import ProjectMemberRecord
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -44,7 +44,7 @@ async def list_my_projects(
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 async def get_project(
-    project_id: str,
+    project_id: UUID,
     member: ProjectMemberRecord = Depends(
         require_project_role(ProjectRole.COLLABORATOR)
     ),
@@ -55,7 +55,7 @@ async def get_project(
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
 async def update_project(
-    project_id: str,
+    project_id: UUID,
     body: UpdateProjectRequest,
     member: ProjectMemberRecord = Depends(require_project_role(ProjectRole.OWNER)),
     service: ProjectServiceProtocol = Depends(get_project_service),
@@ -72,7 +72,7 @@ async def update_project(
     dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def delete_project(
-    project_id: str,
+    project_id: UUID,
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> DeleteProjectResponse:
     return await service.delete_project(project_id=project_id)
@@ -87,7 +87,7 @@ async def delete_project(
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_project_members(
-    project_id: str,
+    project_id: UUID,
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> ListResponse[ProjectMemberResponse]:
     return await service.list_members(project_id=project_id)
@@ -100,7 +100,7 @@ async def list_project_members(
     dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def add_project_member(
-    project_id: str,
+    project_id: UUID,
     body: AddProjectMemberRequest,
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> ProjectMemberResponse:
@@ -114,7 +114,7 @@ async def add_project_member(
     dependencies=[Depends(require_project_role(ProjectRole.OWNER))],
 )
 async def remove_project_member(
-    project_id: str,
+    project_id: UUID,
     user_id: UUID,
     service: ProjectServiceProtocol = Depends(get_project_service),
 ) -> RemoveProjectMemberResponse:

@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 from fastapi import status
 
@@ -41,6 +42,7 @@ def test_cross_endpoint_prompt_and_version_lifecycle(
     assert v2_resp.status_code == status.HTTP_201_CREATED
     assert v2_resp.json()["version_number"] == 2
     assert v2_resp.json()["created_by"] == str(SEED_OWNER_ID)
+    assert v2_resp.json()["created_by_type"] == "user"
 
     v3_resp = client.post(
         f"/projects/{fresh_project_id}/prompts/release-notes/versions",
@@ -303,12 +305,13 @@ def test_compare_versions_by_number_label_and_latest(client, owner_headers):
     )
     assert resp.status_code == status.HTTP_200_OK
     data = resp.json()
-    assert data["project_id"] == SEED_PROJECT_ID
+    assert data["project_id"] == str(SEED_PROJECT_ID)
     assert data["prompt_name"] == "code-reviewer"
     assert data["has_changes"] is True
     assert data["base"]["ref"] == "production"
     assert data["base"]["resolved_by"] == "label"
     assert data["base"]["version_number"] == 1
+    assert data["base"]["created_by_type"] == "user"
     assert data["target"]["ref"] == "latest"
     assert data["target"]["resolved_by"] == "latest"
     assert data["target"]["version_number"] == 2
@@ -420,7 +423,7 @@ def test_compare_enforces_auth_and_rbac(client, collab_headers):
     # Missing project -> 404
     assert (
         client.get(
-            "/projects/does-not-exist/prompts/code-reviewer/versions/compare",
+            f"/projects/{uuid4()}/prompts/code-reviewer/versions/compare",
             params=params,
             headers=collab_headers,
         ).status_code

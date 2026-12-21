@@ -1,3 +1,4 @@
+from typing import Any, cast
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -34,6 +35,7 @@ from app.services.errors import (
 )
 from app.services.project_service import ProjectService
 from app.interfaces.repositories.errors import DuplicateEntityError
+from dataclasses import replace
 
 
 @pytest.fixture()
@@ -92,7 +94,7 @@ async def test_get_project_rejects_non_member_and_missing_project(
     service: ProjectService,
 ):
     with pytest.raises(NotFoundError):
-        await service.get_project("missing-project", SEED_OWNER_ID)
+        await service.get_project(uuid4(), SEED_OWNER_ID)
 
     with pytest.raises(ForbiddenError):
         await service.get_project(SEED_PROJECT_ID, uuid4())
@@ -185,14 +187,14 @@ async def test_update_project_missing_project_raises_not_found(
 ):
     with pytest.raises(NotFoundError):
         await service.update_project(
-            project_id="missing-project",
+            project_id=uuid4(),
             user_id=SEED_OWNER_ID,
             request=UpdateProjectRequest(name="Nope"),
         )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+@pytest.mark.parametrize("blank", ["", "   ", "not-a-uuid"])
 async def test_blank_project_id_is_rejected_before_repo_calls(
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
@@ -200,26 +202,29 @@ async def test_blank_project_id_is_rejected_before_repo_calls(
 ):
     repo_spy = MagicMock(wraps=project_repo)
     svc = ProjectService(repo_spy, auth_repo)
+    bad_project_id = cast(Any, blank)
 
     with pytest.raises(BadRequestError):
-        await svc.get_project(blank, SEED_OWNER_ID)
+        await svc.get_project(bad_project_id, SEED_OWNER_ID)
 
     with pytest.raises(BadRequestError):
         await svc.update_project(
-            blank, SEED_OWNER_ID, UpdateProjectRequest(name="Valid")
+            bad_project_id, SEED_OWNER_ID, UpdateProjectRequest(name="Valid")
         )
 
     with pytest.raises(BadRequestError):
-        await svc.delete_project(blank)
+        await svc.delete_project(bad_project_id)
 
     with pytest.raises(BadRequestError):
-        await svc.list_members(blank)
+        await svc.list_members(bad_project_id)
 
     with pytest.raises(BadRequestError):
-        await svc.add_member(blank, AddProjectMemberRequest(email="collab@pucket.dev"))
+        await svc.add_member(
+            bad_project_id, AddProjectMemberRequest(email="collab@pucket.dev")
+        )
 
     with pytest.raises(BadRequestError):
-        await svc.remove_member(blank, SEED_COLLAB_ID)
+        await svc.remove_member(bad_project_id, SEED_COLLAB_ID)
 
     repo_spy.get_project.assert_not_called()
     repo_spy.delete_project.assert_not_called()
@@ -298,11 +303,14 @@ async def test_add_member_rejects_inactive_user_without_mutating(
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ):
-    inactive_user = auth_repo.create_user(
-        email="inactive@example.com",
-        password_hash="hashed-password",
-        full_name="Inactive User",
-    ).model_copy(update={"is_active": False})
+    inactive_user = replace(
+        auth_repo.create_user(
+            email="inactive@example.com",
+            password_hash="hashed-password",
+            full_name="Inactive User",
+        ),
+        is_active=False,
+    )
     users_spy = MagicMock(wraps=auth_repo)
     users_spy.get_by_email.return_value = inactive_user
     repo_spy = MagicMock(wraps=project_repo)

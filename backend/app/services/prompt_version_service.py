@@ -1,10 +1,9 @@
 from typing import Any
+from uuid import UUID
+
+from app.models.constants import ActorType
 from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
-from app.repositories.mock.prompt_mock_repository import (
-    MockPromptRepository,
-    PromptRecord,
-    PromptVersionRecord,
-)
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.schemas.common import PaginatedResponse, build_pagination
 from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
@@ -16,16 +15,19 @@ from app.services.errors import BadRequestError, ConflictError, NotFoundError
 
 
 from app.services.validators import (
+    validate_actor_type,
     validate_non_blank_str,
     validate_pagination,
     validate_positive_int,
     validate_slug,
     validate_label,
+    validate_uuid,
 )
 
 from app.interfaces.security.auth_security import ClockProtocol
 from app.security.clock import SystemClock
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.prompt import PromptRecord, PromptVersionRecord
 
 
 class PromptVersionService(PromptVersionServiceProtocol):
@@ -60,7 +62,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
         return template, config, change_summary
 
-    def _require_prompt(self, project_id: str, prompt_name: str) -> PromptRecord:
+    def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
         prompt = self._repository.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
@@ -70,7 +72,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
     def _get_version_record(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         version_number: int,
     ) -> PromptVersionRecord:
@@ -96,6 +98,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
             config=version.config,
             change_summary=version.change_summary,
             created_by=version.created_by,
+            created_by_type=version.created_by_type,
             created_at=version.created_at,
         )
 
@@ -106,20 +109,23 @@ class PromptVersionService(PromptVersionServiceProtocol):
             version_number=version.version_number,
             change_summary=version.change_summary,
             created_by=version.created_by,
+            created_by_type=version.created_by_type,
             created_at=version.created_at,
         )
 
     async def create_version(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         request: CreatePromptVersionRequest,
-        created_by: str,
+        created_by: UUID,
+        created_by_type: ActorType = "user",
     ) -> PromptVersionResponse:
         """Create a new immutable prompt version."""
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
-        created_by = validate_non_blank_str(created_by, "Created by")
+        created_by = validate_uuid(created_by, "Created by")
+        created_by_type = validate_actor_type(created_by_type)
         template, config, change_summary = self._validate_create_request(request)
         prompt = self._require_prompt(project_id, prompt_name)
         if prompt.archived:
@@ -135,6 +141,7 @@ class PromptVersionService(PromptVersionServiceProtocol):
                 config=config,
                 change_summary=change_summary,
                 created_by=created_by,
+                created_by_type=created_by_type,
                 created_at=self._clock.now(),
             )
         except KeyError as exc:
@@ -150,12 +157,12 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
     async def get_version(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         version_number: int,
     ) -> PromptVersionResponse:
         """Retrieve a specific prompt version."""
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         version_number = validate_positive_int(version_number, "Version number")
         self._require_prompt(project_id, prompt_name)
@@ -165,13 +172,13 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
     async def list_versions(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         page: int = 1,
         page_size: int = 20,
     ) -> PaginatedResponse[PromptVersionSummary]:
         """Retrieve paginated prompt version history."""
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         validate_pagination(page, page_size)
         self._require_prompt(project_id, prompt_name)
@@ -190,12 +197,12 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
     async def get_version_by_label(
         self,
-        project_id: str,
+        project_id: UUID,
         prompt_name: str,
         label_value: str,
     ) -> PromptVersionResponse:
         """Retrieve a prompt version through its associated label."""
-        project_id = validate_non_blank_str(project_id, "Project ID")
+        project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         label_value = validate_label(label_value)
         self._require_prompt(project_id, prompt_name)

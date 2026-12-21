@@ -11,7 +11,9 @@ from app.services.errors import NotFoundError
 from app.services.errors import BadRequestError, ConflictError
 from app.services.prompt_comparison_service import PromptComparisonService
 from app.interfaces.repositories.errors import RepositoryError
+from typing import Any, cast
 from unittest.mock import MagicMock
+from uuid import UUID, uuid4
 
 
 @pytest.fixture()
@@ -44,7 +46,8 @@ async def test_compare_by_version_numbers_template_and_config_diffs(
         template="Line 1\nOld line 2\nLine 3",
         config={"model": "gpt-4.1", "temperature": 0.5, "legacy": True},
         change_summary="Initial version",
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
     repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
@@ -52,7 +55,8 @@ async def test_compare_by_version_numbers_template_and_config_diffs(
         template="Line 1\nNew line 2\nLine 3\nAdded line 4",
         config={"model": "gpt-4.1", "temperature": 0.2, "max_tokens": 2000},
         change_summary="Updated wording and config",
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
 
     result = await comparison_service.compare_versions(
@@ -70,6 +74,8 @@ async def test_compare_by_version_numbers_template_and_config_diffs(
     assert result.base.resolved_by == "version"
     assert result.base.version_number == 1
     assert result.base.change_summary == "Initial version"
+    assert result.base.created_by == SEED_OWNER_ID
+    assert result.base.created_by_type == "user"
 
     assert result.target.ref == "2"
     assert result.target.resolved_by == "version"
@@ -222,7 +228,8 @@ async def test_compare_missing_prompt_version_label_or_empty_latest_raises_404(
 @pytest.mark.parametrize(
     ("project_id", "prompt_name", "base_ref", "target_ref"),
     [
-        ("", "code-reviewer", "1", "2"),
+        (cast(Any, ""), "code-reviewer", "1", "2"),
+        (cast(Any, "not-a-uuid"), "code-reviewer", "1", "2"),
         (SEED_PROJECT_ID, "Bad_Name", "1", "2"),
         (SEED_PROJECT_ID, "code-reviewer", "", "2"),
         (SEED_PROJECT_ID, "code-reviewer", "1", "   "),
@@ -231,7 +238,7 @@ async def test_compare_missing_prompt_version_label_or_empty_latest_raises_404(
 )
 async def test_compare_rejects_invalid_direct_service_inputs(
     comparison_service: PromptComparisonService,
-    project_id: str,
+    project_id: UUID,
     prompt_name: str,
     base_ref: str,
     target_ref: str,
@@ -263,7 +270,7 @@ async def test_compare_rejects_version_from_wrong_prompt_scope():
             return None
         return version.__class__(
             id=version.id,
-            prompt_id="different-prompt",
+            prompt_id=uuid4(),
             project_id=version.project_id,
             prompt_name=version.prompt_name,
             version_number=version.version_number,
@@ -271,6 +278,7 @@ async def test_compare_rejects_version_from_wrong_prompt_scope():
             config=version.config,
             change_summary=version.change_summary,
             created_by=version.created_by,
+            created_by_type=version.created_by_type,
             created_at=version.created_at,
         )
 
@@ -323,7 +331,8 @@ async def test_compare_config_diff_distinguishes_bool_from_int(
             "cache": False,
             "nested": {"enabled": 0, "flags": [True]},
         },
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
     repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
@@ -334,7 +343,8 @@ async def test_compare_config_diff_distinguishes_bool_from_int(
             "cache": 0,
             "nested": {"enabled": False, "flags": [1]},
         },
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
 
     result = await comparison_service.compare_versions(
@@ -370,14 +380,16 @@ async def test_compare_detects_trailing_newline_and_crlf_as_whitespace_only_chan
         prompt_name="ws-diff",
         template=base_template,
         config={},
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
     repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="ws-diff",
         template=target_template,
         config={},
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
 
     result = await comparison_service.compare_versions(
@@ -403,14 +415,16 @@ async def test_compare_does_not_split_on_unicode_line_separator(
         prompt_name="unicode-sep",
         template="Line 1\u2028Line 2",
         config={},
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
     repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="unicode-sep",
         template="Line 1\nLine 2",
         config={},
-        created_by=str(SEED_OWNER_ID),
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
     )
 
     result = await comparison_service.compare_versions(

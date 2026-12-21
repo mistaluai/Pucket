@@ -85,7 +85,7 @@ class UpdateEvaluationSchemaRequest(BaseModel):
 
 class EvaluationSchemaResponse(BaseModel):
     id: UUID
-    project_id: str
+    project_id: UUID
     name: str
     latest_version: int
     fields: Dict[str, Any] = Field(default_factory=dict)
@@ -96,7 +96,7 @@ class EvaluationSchemaResponse(BaseModel):
 
 class ArchiveEvaluationSchemaResponse(BaseModel):
     status: Literal["archived"] = "archived"
-    project_id: str
+    project_id: UUID
     schema_id: UUID
     archived_at: datetime
 
@@ -105,7 +105,9 @@ class ArchiveEvaluationSchemaResponse(BaseModel):
 
 
 class CreateRunRequest(BaseModel):
-    prompt_version_id: str = Field(..., min_length=1, examples=["version-welcome-001"])
+    prompt_version_id: UUID = Field(
+        ..., examples=["66666666-6666-6666-6666-666666666601"]
+    )
     source: RunSource
     status: RunStatus
     model: str = Field(..., min_length=1, max_length=100, examples=["gpt-4.1"])
@@ -121,7 +123,7 @@ class CreateRunRequest(BaseModel):
     input_variables: Dict[str, Any] = Field(default_factory=dict)
     raw_output: Any = None
 
-    @field_validator("prompt_version_id", "model")
+    @field_validator("model")
     @classmethod
     def strip_non_blank(cls, value: str) -> str:
         reject_nul_bytes(value, "Field")
@@ -183,8 +185,8 @@ class CreateRunRequest(BaseModel):
 class RunResponse(BaseModel):
     id: UUID
     created_at: datetime
-    project_id: str
-    prompt_version_id: str
+    project_id: UUID
+    prompt_version_id: UUID
     evaluation_schema_id: Optional[UUID] = None
     evaluation_schema_version: Optional[int] = None
     api_key_id: Optional[UUID] = None

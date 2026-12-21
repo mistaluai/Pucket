@@ -1,5 +1,4 @@
 from datetime import datetime
-from enum import Enum
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -7,17 +6,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.auth import validate_email_address
 from app.schemas.hygiene import reject_nul_bytes
-
-
-class ProjectRole(str, Enum):
-    OWNER = "owner"
-    COLLABORATOR = "collaborator"
-
-
-ROLE_RANK: dict[ProjectRole, int] = {
-    ProjectRole.COLLABORATOR: 1,
-    ProjectRole.OWNER: 2,
-}
+from app.models.project import ProjectRole as ProjectRole
 
 
 class CreateProjectRequest(BaseModel):
@@ -75,7 +64,7 @@ class UpdateProjectRequest(BaseModel):
 
 
 class ProjectResponse(BaseModel):
-    id: str
+    id: UUID
     name: str
     description: Optional[str] = None
     owner_id: UUID
@@ -103,7 +92,7 @@ class ProjectMemberResponse(BaseModel):
 
 class DeleteProjectResponse(BaseModel):
     status: Literal["deleted"] = "deleted"
-    project_id: str
+    project_id: UUID
 
 
 class RemoveProjectMemberResponse(BaseModel):

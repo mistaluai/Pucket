@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.models.constants import MAX_CONFIG_BYTES, MAX_TEMPLATE_LENGTH
 from app.schemas.hygiene import reject_nul_bytes, validate_json_value
+from app.models.constants import ActorType
+from uuid import UUID
 
 
 class CreatePromptVersionRequest(BaseModel):
@@ -50,19 +52,21 @@ class CreatePromptVersionRequest(BaseModel):
 
 
 class PromptVersionResponse(BaseModel):
-    id: str
+    id: UUID
     prompt_name: str
     version_number: int
     template: str
     created_at: datetime
     config: Dict[str, Any] = Field(default_factory=dict)
     change_summary: Optional[str] = None
-    created_by: Optional[str] = None
+    created_by: Optional[UUID] = None
+    created_by_type: Optional[ActorType] = None
 
 
 class PromptVersionSummary(BaseModel):
-    id: str
+    id: UUID
     version_number: int
     change_summary: Optional[str] = None
-    created_by: Optional[str] = None
+    created_by: Optional[UUID] = None
     created_at: datetime
+    created_by_type: Optional[ActorType] = None
