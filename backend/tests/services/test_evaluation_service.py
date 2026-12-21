@@ -30,6 +30,7 @@ from app.schemas.evaluations import (
 )
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from app.services.evaluation_service import EvaluationService
+from app.core.config import Settings
 
 PROJ_A_ID = UUID("77777777-7777-7777-7777-777777777720")
 OTHER_PROJECT_ID = UUID("77777777-7777-7777-7777-777777777721")
@@ -65,8 +66,9 @@ def test_dependency_injection_wires_per_request_uow_and_shared_clock():
     repo = get_evaluation_repository()
     uow_a = get_unit_of_work()
     uow_b = get_unit_of_work()
-    svc_a = get_evaluation_service(uow=uow_a)
-    svc_b = get_evaluation_service(uow=uow_b)
+    settings = Settings(payload_retention_days=14)
+    svc_a = get_evaluation_service(uow=uow_a, settings=settings)
+    svc_b = get_evaluation_service(uow=uow_b, settings=settings)
 
     assert isinstance(svc_a, EvaluationService)
     assert isinstance(svc_b, EvaluationService)
@@ -76,6 +78,7 @@ def test_dependency_injection_wires_per_request_uow_and_shared_clock():
     assert svc_a._uow.evaluations is repo
     assert svc_b._uow.evaluations is repo
     assert svc_a._clock is svc_b._clock
+    assert svc_a._payload_retention == timedelta(days=14)
 
 
 # --- Evaluation Schemas ---

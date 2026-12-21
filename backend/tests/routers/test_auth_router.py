@@ -356,13 +356,14 @@ def test_register_propagates_conflict_error_from_service(client):
 
 def test_get_me_propagates_unauthorized_error_from_service(client):
     mock_service = AsyncMock()
-    mock_service.get_me.side_effect = UnauthorizedError("Token revoked")
+    mock_service.resolve_token.side_effect = UnauthorizedError("Token revoked")
     app.dependency_overrides[get_auth_service] = lambda: mock_service
 
     response = client.get("/auth/me", headers={"Authorization": "Bearer any-token"})
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
     assert response.json() == {"detail": "Token revoked"}
+    mock_service.resolve_token.assert_awaited_once_with("any-token")
 
 
 def test_protected_route_uses_overridden_auth_service(client):

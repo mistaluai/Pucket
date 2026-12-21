@@ -1,9 +1,12 @@
+import logging
+
 from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import app, create_app
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 
 def test_health_endpoint_returns_ok(client):
@@ -92,3 +95,50 @@ def test_create_app_uses_injected_settings():
             == "https://custom.example.com"
         )
         assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_unhandled_exception_returns_safe_500_and_logs_error(caplog):
+    test_app = create_app()
+
+    @test_app.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("secret-db-connection-string")
+
+    with caplog.at_level(logging.ERROR, logger="app.main"):
+        with TestClient(test_app, raise_server_exceptions=False) as test_client:
+            response = test_client.get("/boom")
+
+    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    assert response.json() == {"detail": "Internal server error"}
+    assert "secret-db-connection-string" not in response.text
+    assert any(
+        "Unhandled error on GET /boom" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_access_denied_logs_warning_without_leaking_token(
+    client, collab_headers, caplog
+):
+    raw_token = "super-secret-invalid-token"
+
+    with caplog.at_level(logging.WARNING, logger="app.main"):
+        unauth = client.get(
+            "/auth/me",
+            headers={"Authorization": f"Bearer {raw_token}"},
+        )
+        forbidden = client.delete(
+            f"/projects/{SEED_PROJECT_ID}",
+            headers=collab_headers,
+        )
+
+    assert unauth.status_code == status.HTTP_401_UNAUTHORIZED
+    assert forbidden.status_code == status.HTTP_403_FORBIDDEN
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("Access denied (401) on GET /auth/me" in msg for msg in messages)
+    assert any(
+        f"Access denied (403) on DELETE /projects/{SEED_PROJECT_ID}" in msg
+        for msg in messages
+    )
+    assert all(raw_token not in msg for msg in messages)

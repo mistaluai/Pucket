@@ -1,17 +1,16 @@
-from app.core.dependencies import get_auth_service
 from fastapi import APIRouter, Depends, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.core.dependencies import get_auth_service, get_current_user
 from app.interfaces.services.auth_service import AuthServiceProtocol
+from app.models.auth import UserRecord
 from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
 )
-from app.services.errors import UnauthorizedError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @router.post(
@@ -41,9 +40,11 @@ async def login(
 
 @router.get("/me", response_model=UserResponse)
 async def get_me(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    service: AuthServiceProtocol = Depends(get_auth_service),
+    current_user: UserRecord = Depends(get_current_user),
 ) -> UserResponse:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise UnauthorizedError("Missing or invalid authorization header")
-    return await service.get_me(token=credentials.credentials)
+    return UserResponse(
+        id=current_user.id,
+        email=current_user.email,
+        full_name=current_user.full_name,
+        created_at=current_user.created_at,
+    )

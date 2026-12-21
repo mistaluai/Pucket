@@ -1,9 +1,10 @@
 from typing import Callable
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core.config import Settings, get_settings
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
@@ -50,6 +51,14 @@ _mock_evaluation_repository = MockEvaluationRepository(
 )
 
 
+def get_app_settings(request: Request) -> Settings:
+    """Return Settings from app.state, falling back to cached defaults."""
+    state_settings = getattr(request.app.state, "settings", None)
+    if isinstance(state_settings, Settings):
+        return state_settings
+    return get_settings()
+
+
 def get_auth_repository() -> MockAuthRepository:
     """Return the shared in-memory auth repository instance."""
     return _mock_auth_repository
@@ -87,6 +96,7 @@ def get_unit_of_work() -> UnitOfWorkProtocol:
 
 def get_auth_service(
     uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+    settings: Settings = Depends(get_app_settings),
 ) -> AuthServiceProtocol:
     """Return an AuthService bound to the request's UnitOfWork."""
     return AuthService(
@@ -94,6 +104,7 @@ def get_auth_service(
         password_hasher=_password_hasher,
         token_generator=_token_generator,
         clock=_system_clock,
+        access_token_ttl=settings.access_token_ttl,
     )
 
 
@@ -141,9 +152,14 @@ def get_prompt_comparison_service(
 
 def get_evaluation_service(
     uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+    settings: Settings = Depends(get_app_settings),
 ) -> EvaluationServiceProtocol:
     """Return an EvaluationService bound to the request's UnitOfWork."""
-    return EvaluationService(uow=uow, clock=_system_clock)
+    return EvaluationService(
+        uow=uow,
+        clock=_system_clock,
+        payload_retention=settings.payload_retention,
+    )
 
 
 async def get_current_user(

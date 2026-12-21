@@ -1,6 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import threading
 import time
 from unittest.mock import AsyncMock
@@ -22,6 +22,7 @@ from app.schemas.auth import MAX_PASSWORD_LENGTH
 from app.security.token_generator import TokenGenerator
 from app.services.auth_service import AuthService
 from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
+from app.core.config import Settings
 
 
 class FakeClock:
@@ -59,8 +60,9 @@ def test_dependency_injection_wires_per_request_uow_and_shared_security_singleto
     repo = get_auth_repository()
     uow_a = get_unit_of_work()
     uow_b = get_unit_of_work()
-    svc_a = get_auth_service(uow=uow_a)
-    svc_b = get_auth_service(uow=uow_b)
+    settings = Settings(access_token_ttl_minutes=45)
+    svc_a = get_auth_service(uow=uow_a, settings=settings)
+    svc_b = get_auth_service(uow=uow_b, settings=settings)
 
     assert isinstance(svc_a, AuthService)
     assert isinstance(svc_b, AuthService)
@@ -72,6 +74,7 @@ def test_dependency_injection_wires_per_request_uow_and_shared_security_singleto
     assert svc_a._password_hasher is svc_b._password_hasher
     assert svc_a._token_generator is svc_b._token_generator
     assert svc_a._clock is svc_b._clock
+    assert svc_a._access_token_ttl == timedelta(minutes=45)
 
 
 @pytest.mark.asyncio
