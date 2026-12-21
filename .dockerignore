@@ -1,0 +1,14 @@
+.git
+.github
+.pytest_cache
+.venv
+__pycache__
+*.py[cod]
+*.egg-info
+.env
+backend/tests
+backend/bruno
+context.txt
+Dockerfile*
+docker-compose*.yml
+README.md
