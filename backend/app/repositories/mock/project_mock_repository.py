@@ -1,13 +1,13 @@
-from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple, Any
-from uuid import UUID, uuid4
 import copy
-from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
-from app.interfaces.repositories.errors import DuplicateEntityError
-
 from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID, uuid4
+
+from app.interfaces.repositories.errors import DuplicateEntityError
 from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
 from app.models.sentinel import UNSET, UnsetType
+from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
 
 SEED_PROJECT_ID = UUID("55555555-5555-5555-5555-555555555555")
 
@@ -17,11 +17,11 @@ class DuplicateMemberError(DuplicateEntityError):
 
 
 class MockProjectRepository:
-    """Shared in-memory mock repository for projects and RBAC memberships."""
+    """Shared in-memory async mock repository for projects and RBAC memberships."""
 
     def __init__(self) -> None:
-        self._projects: Dict[UUID, ProjectRecord] = {}
-        self._members: Dict[Tuple[UUID, UUID], ProjectMemberRecord] = {}
+        self._projects: dict[UUID, ProjectRecord] = {}
+        self._members: dict[tuple[UUID, UUID], ProjectMemberRecord] = {}
         self._seed_data()
 
     @staticmethod
@@ -68,7 +68,7 @@ class MockProjectRepository:
         self._members = restored["members"]
 
     def _seed_data(self) -> None:
-        """Seed default project-123 aligned with MockPromptRepository."""
+        """Seed default project aligned with MockPromptRepository."""
         created_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
         project = ProjectRecord(
             id=SEED_PROJECT_ID,
@@ -92,14 +92,15 @@ class MockProjectRepository:
             joined_at=created_at,
         )
 
-    def create_project(
+    async def create_project(
         self,
         name: str,
         owner_id: UUID,
-        description: Optional[str] = None,
+        description: str | None = None,
+        created_at: datetime | None = None,
     ) -> ProjectRecord:
         """Create a new project and assign its creator as OWNER."""
-        now = self._now()
+        now = created_at or self._now()
         project_id = uuid4()
         record = ProjectRecord(
             id=project_id,
@@ -118,28 +119,29 @@ class MockProjectRepository:
         )
         return self._copy_project(record)
 
-    def get_project(self, project_id: UUID) -> Optional[ProjectRecord]:
+    async def get_project(self, project_id: UUID) -> ProjectRecord | None:
         """Retrieve a project by ID."""
         record = self._projects.get(project_id)
         return self._copy_project(record) if record else None
 
-    def list_projects_for_user(
+    async def list_projects_for_user(
         self, user_id: UUID
-    ) -> List[Tuple[ProjectRecord, ProjectRole]]:
+    ) -> list[tuple[ProjectRecord, ProjectRole]]:
         """Return all projects where the user is a member alongside their role."""
-        results: List[Tuple[ProjectRecord, ProjectRole]] = []
+        results: list[tuple[ProjectRecord, ProjectRole]] = []
         for (pid, uid), member in self._members.items():
             if uid == user_id and pid in self._projects:
                 results.append((self._copy_project(self._projects[pid]), member.role))
-        results.sort(key=lambda item: item[0].created_at)
+        results.sort(key=lambda item: (item[0].created_at, str(item[0].id)))
         return results
 
-    def update_project(
+    async def update_project(
         self,
         project_id: UUID,
-        name: Optional[str] = None,
-        description: Optional[str] | UnsetType = UNSET,
-    ) -> Optional[ProjectRecord]:
+        name: str | None = None,
+        description: str | None | UnsetType = UNSET,
+        updated_at: datetime | None = None,
+    ) -> ProjectRecord | None:
         """Update mutable fields of an existing project."""
         record = self._projects.get(project_id)
         if record is None:
@@ -159,12 +161,12 @@ class MockProjectRepository:
                 record,
                 name=new_name,
                 description=new_description,
-                updated_at=self._now(),
+                updated_at=updated_at or self._now(),
             )
             self._projects[project_id] = record
         return self._copy_project(record)
 
-    def delete_project(self, project_id: UUID) -> bool:
+    async def delete_project(self, project_id: UUID) -> bool:
         """Delete a project and all its membership records."""
         if project_id not in self._projects:
             return False
@@ -175,15 +177,19 @@ class MockProjectRepository:
             del self._members[key]
         return True
 
-    def get_member(
+    async def get_member(
         self, project_id: UUID, user_id: UUID
-    ) -> Optional[ProjectMemberRecord]:
+    ) -> ProjectMemberRecord | None:
         """Retrieve a specific member record in a project."""
         member = self._members.get((project_id, user_id))
         return self._copy_member(member) if member else None
 
-    def add_member(
-        self, project_id: UUID, user_id: UUID, role: ProjectRole
+    async def add_member(
+        self,
+        project_id: UUID,
+        user_id: UUID,
+        role: ProjectRole,
+        joined_at: datetime | None = None,
     ) -> ProjectMemberRecord:
         """Add a user as a member of a project."""
         key = (project_id, user_id)
@@ -199,21 +205,21 @@ class MockProjectRepository:
             project_id=project_id,
             user_id=user_id,
             role=role,
-            joined_at=self._now(),
+            joined_at=joined_at or self._now(),
         )
         self._members[key] = member
         return self._copy_member(member)
 
-    def list_members(self, project_id: UUID) -> List[ProjectMemberRecord]:
+    async def list_members(self, project_id: UUID) -> list[ProjectMemberRecord]:
         """List all members belonging to a project."""
         members = [
             self._copy_member(member)
             for (pid, _), member in self._members.items()
             if pid == project_id
         ]
-        members.sort(key=lambda m: m.joined_at)
+        members.sort(key=lambda m: (m.joined_at, str(m.user_id)))
         return members
 
-    def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
+    async def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
         """Remove a user from a project."""
         return self._members.pop((project_id, user_id), None) is not None

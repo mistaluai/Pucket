@@ -16,7 +16,7 @@ from app.interfaces.services.prompt_label_service import PromptLabelServiceProto
 from app.interfaces.services.prompt_service import PromptServiceProtocol
 from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
 from app.models.auth import UserRecord
-from app.models.project import ProjectMemberRecord, ProjectRole, ROLE_RANK
+from app.models.project import ProjectMemberRecord, ProjectRole
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from app.repositories.mock.project_mock_repository import MockProjectRepository
@@ -26,8 +26,9 @@ from app.security.clock import SystemClock
 from app.security.password_hasher import PasswordHasher
 from app.security.token_generator import TokenGenerator
 from app.services.auth_service import AuthService
-from app.services.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from app.services.errors import UnauthorizedError
 from app.services.evaluation_service import EvaluationService
+from app.services.project_authorizer import ProjectAuthorizer
 from app.services.project_service import ProjectService
 from app.services.prompt_comparison_service import PromptComparisonService
 from app.services.prompt_label_service import PromptLabelService
@@ -39,11 +40,10 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 _password_hasher = PasswordHasher()
 _token_generator = TokenGenerator()
 _system_clock = SystemClock()
+_project_authorizer = ProjectAuthorizer()
 
 _mock_auth_repository = MockAuthRepository()
 _mock_project_repository = MockProjectRepository()
-_project_service = ProjectService(_mock_project_repository, _mock_auth_repository)
-
 _mock_prompt_repository = MockPromptRepository()
 _mock_evaluation_repository = MockEvaluationRepository(
     prompt_repository=_mock_prompt_repository
@@ -62,11 +62,6 @@ def get_project_repository() -> MockProjectRepository:
     return _mock_project_repository
 
 
-def get_project_service() -> ProjectServiceProtocol:
-    """Return the shared ProjectService instance."""
-    return _project_service
-
-
 def get_prompt_repository() -> MockPromptRepository:
     """Return the shared in-memory prompt repository instance."""
     return _mock_prompt_repository
@@ -77,10 +72,16 @@ def get_evaluation_repository() -> MockEvaluationRepository:
     return _mock_evaluation_repository
 
 
+def get_project_authorizer() -> ProjectAuthorizer:
+    """Return the shared ProjectAuthorizer policy instance."""
+    return _project_authorizer
+
+
 def get_unit_of_work() -> UnitOfWorkProtocol:
     """Return a per-request UnitOfWork backed by shared in-memory repositories."""
     return MockUnitOfWork(
         auth=_mock_auth_repository,
+        projects=_mock_project_repository,
         prompts=_mock_prompt_repository,
     )
 
@@ -101,6 +102,14 @@ def get_auth_token_resolver(
     auth_service: AuthTokenResolverProtocol = Depends(get_auth_service),
 ) -> AuthTokenResolverProtocol:
     return auth_service
+
+
+def get_project_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+    authorizer: ProjectAuthorizer = Depends(get_project_authorizer),
+) -> ProjectServiceProtocol:
+    """Return a ProjectService bound to the request's UnitOfWork."""
+    return ProjectService(uow=uow, authorizer=authorizer, clock=_system_clock)
 
 
 def get_prompt_service(
@@ -153,20 +162,15 @@ def require_project_role(min_role: ProjectRole) -> Callable:
     async def _dependency(
         project_id: UUID,
         current_user: UserRecord = Depends(get_current_user),
-        project_repo: MockProjectRepository = Depends(get_project_repository),
+        uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+        authorizer: ProjectAuthorizer = Depends(get_project_authorizer),
     ) -> ProjectMemberRecord:
-        if project_repo.get_project(project_id) is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
-
-        member = project_repo.get_member(project_id, current_user.id)
-        if member is None:
-            raise ForbiddenError("You are not a member of this project.")
-
-        if ROLE_RANK[member.role] < ROLE_RANK[min_role]:
-            raise ForbiddenError(
-                f"Requires '{min_role.value}' role (your role: '{member.role.value}')."
-            )
-
+        _, member = await authorizer.authorize(
+            uow=uow,
+            project_id=project_id,
+            actor_id=current_user.id,
+            min_role=min_role,
+        )
         return member
 
     return _dependency

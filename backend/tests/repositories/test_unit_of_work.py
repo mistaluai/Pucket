@@ -51,7 +51,7 @@ async def test_mock_repositories_attach_structured_metadata_to_duplicate_errors(
 
     project_repo = MockProjectRepository()
     with pytest.raises(DuplicateEntityError) as member_exc:
-        project_repo.add_member(SEED_PROJECT_ID, SEED_OWNER_ID, ProjectRole.OWNER)
+        await project_repo.add_member(SEED_PROJECT_ID, SEED_OWNER_ID, ProjectRole.OWNER)
     assert member_exc.value.entity == "project_member"
     assert member_exc.value.field == "user_id"
 
@@ -106,7 +106,9 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
     with pytest.raises(RuntimeError, match="boom"):
         async with uow:
             user = await uow.auth.create_user("rollback@example.com", "hashed-pw")
-            project = uow.projects.create_project("Temp Project", owner_id=user.id)
+            project = await uow.projects.create_project(
+                "Temp Project", owner_id=user.id
+            )
             await uow.prompts.create_prompt(project.id, "partial-prompt")
             v1 = await uow.prompts.create_prompt_version(
                 project_id=project.id,
@@ -133,7 +135,7 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
             raise RuntimeError("boom")
 
     assert await auth_repo.get_by_email("rollback@example.com") is None
-    assert len(project_repo.list_projects_for_user(SEED_OWNER_ID)) == 1
+    assert len(await project_repo.list_projects_for_user(SEED_OWNER_ID)) == 1
     assert await prompt_repo.get_prompt(SEED_PROJECT_ID, "welcome-email") is not None
     assert eval_repo.list_schemas(SEED_PROJECT_ID)[0][0].name == "quality-review"
 

@@ -1,14 +1,16 @@
 from dataclasses import replace
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
 from app.core.dependencies import (
     get_auth_repository,
+    get_project_authorizer,
     get_project_repository,
     get_project_service,
+    get_unit_of_work,
 )
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.repositories.mock.auth_mock_repository import (
@@ -21,6 +23,7 @@ from app.repositories.mock.project_mock_repository import (
     MockProjectRepository,
     SEED_PROJECT_ID,
 )
+from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
@@ -53,15 +56,26 @@ def service(
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ) -> ProjectService:
-    return ProjectService(project_repo, auth_repo)
+    return ProjectService(MockUnitOfWork(auth=auth_repo, projects=project_repo))
 
 
-def test_dependency_injection_uses_production_project_service():
-    service = get_project_service()
+def test_dependency_injection_wires_per_request_uow_and_shared_authorizer():
+    uow_a = get_unit_of_work()
+    uow_b = get_unit_of_work()
+    authorizer = get_project_authorizer()
+    svc_a = get_project_service(uow=uow_a, authorizer=authorizer)
+    svc_b = get_project_service(uow=uow_b, authorizer=authorizer)
 
-    assert isinstance(service, ProjectService)
-    assert service._project_repo is get_project_repository()
-    assert service._users is get_auth_repository()
+    assert isinstance(svc_a, ProjectService)
+    assert isinstance(svc_b, ProjectService)
+    assert uow_a is not uow_b
+    assert svc_a._uow is uow_a
+    assert svc_b._uow is uow_b
+    assert svc_a._uow.projects is get_project_repository()
+    assert svc_a._uow.auth is get_auth_repository()
+    assert svc_a._authorizer is authorizer
+    assert svc_b._authorizer is authorizer
+    assert svc_a._clock is svc_b._clock
 
 
 @pytest.mark.asyncio
@@ -83,7 +97,7 @@ async def test_create_list_get_and_delete_project(service: ProjectService):
     assert fetched.id == created.id
     assert fetched.role == ProjectRole.OWNER
 
-    deleted = await service.delete_project(created.id)
+    deleted = await service.delete_project(created.id, actor_id=SEED_OWNER_ID)
     assert deleted == DeleteProjectResponse(status="deleted", project_id=created.id)
     with pytest.raises(NotFoundError):
         await service.get_project(created.id, SEED_OWNER_ID)
@@ -101,10 +115,68 @@ async def test_get_project_rejects_non_member_and_missing_project(
 
 
 @pytest.mark.asyncio
+async def test_project_service_enforces_rbac_on_direct_service_calls(
+    service: ProjectService,
+):
+    outsider_id = uuid4()
+    missing_project_id = uuid4()
+
+    # Collaborator can list members, but cannot delete project or mutate members
+    members = await service.list_members(SEED_PROJECT_ID, actor_id=SEED_COLLAB_ID)
+    assert len(members.items) == 2
+
+    with pytest.raises(ForbiddenError):
+        await service.delete_project(SEED_PROJECT_ID, actor_id=SEED_COLLAB_ID)
+    with pytest.raises(ForbiddenError):
+        await service.add_member(
+            SEED_PROJECT_ID,
+            actor_id=SEED_COLLAB_ID,
+            request=AddProjectMemberRequest(email="owner@pucket.dev"),
+        )
+    with pytest.raises(ForbiddenError):
+        await service.remove_member(
+            SEED_PROJECT_ID, actor_id=SEED_COLLAB_ID, target_user_id=SEED_OWNER_ID
+        )
+
+    # Non-member is rejected with 403 across all project-scoped methods
+    with pytest.raises(ForbiddenError):
+        await service.list_members(SEED_PROJECT_ID, actor_id=outsider_id)
+    with pytest.raises(ForbiddenError):
+        await service.delete_project(SEED_PROJECT_ID, actor_id=outsider_id)
+    with pytest.raises(ForbiddenError):
+        await service.add_member(
+            SEED_PROJECT_ID,
+            actor_id=outsider_id,
+            request=AddProjectMemberRequest(email="collab@pucket.dev"),
+        )
+    with pytest.raises(ForbiddenError):
+        await service.remove_member(
+            SEED_PROJECT_ID, actor_id=outsider_id, target_user_id=SEED_COLLAB_ID
+        )
+
+    # Missing project raises 404
+    with pytest.raises(NotFoundError):
+        await service.list_members(missing_project_id, actor_id=SEED_OWNER_ID)
+    with pytest.raises(NotFoundError):
+        await service.delete_project(missing_project_id, actor_id=SEED_OWNER_ID)
+    with pytest.raises(NotFoundError):
+        await service.add_member(
+            missing_project_id,
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest(email="collab@pucket.dev"),
+        )
+    with pytest.raises(NotFoundError):
+        await service.remove_member(
+            missing_project_id, actor_id=SEED_OWNER_ID, target_user_id=SEED_COLLAB_ID
+        )
+
+
+@pytest.mark.asyncio
 async def test_members_lifecycle_uses_user_repository_protocol_methods(
     monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
+    service: ProjectService,
 ):
     new_user = await auth_repo.create_user(
         email="member@example.com",
@@ -115,36 +187,43 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
     get_by_id_spy = AsyncMock(wraps=auth_repo.get_by_id)
     monkeypatch.setattr(auth_repo, "get_by_email", get_by_email_spy)
     monkeypatch.setattr(auth_repo, "get_by_id", get_by_id_spy)
-    svc = ProjectService(project_repo, auth_repo)
 
-    added = await svc.add_member(
+    added = await service.add_member(
         SEED_PROJECT_ID,
-        AddProjectMemberRequest(email="member@example.com"),
+        actor_id=SEED_OWNER_ID,
+        request=AddProjectMemberRequest(email="member@example.com"),
     )
     assert added.user_id == new_user.id
     assert added.role == ProjectRole.COLLABORATOR
     get_by_email_spy.assert_awaited_once_with("member@example.com")
 
-    members = await svc.list_members(SEED_PROJECT_ID)
+    members = await service.list_members(SEED_PROJECT_ID, actor_id=SEED_OWNER_ID)
     assert new_user.id in [member.user_id for member in members.items]
     assert get_by_id_spy.await_count == 3
 
     with pytest.raises(ConflictError):
-        await svc.add_member(
+        await service.add_member(
             SEED_PROJECT_ID,
-            AddProjectMemberRequest(email="member@example.com"),
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest(email="member@example.com"),
         )
 
     with pytest.raises(ForbiddenError):
-        await svc.remove_member(SEED_PROJECT_ID, SEED_OWNER_ID)
+        await service.remove_member(
+            SEED_PROJECT_ID, actor_id=SEED_OWNER_ID, target_user_id=SEED_OWNER_ID
+        )
 
-    removed = await svc.remove_member(SEED_PROJECT_ID, new_user.id)
+    removed = await service.remove_member(
+        SEED_PROJECT_ID, actor_id=SEED_OWNER_ID, target_user_id=new_user.id
+    )
     assert removed == RemoveProjectMemberResponse(status="removed", user_id=new_user.id)
 
     with pytest.raises(NotFoundError):
-        await svc.remove_member(SEED_PROJECT_ID, new_user.id)
+        await service.remove_member(
+            SEED_PROJECT_ID, actor_id=SEED_OWNER_ID, target_user_id=new_user.id
+        )
 
-    assert project_repo.get_member(SEED_PROJECT_ID, SEED_COLLAB_ID) is not None
+    assert await project_repo.get_member(SEED_PROJECT_ID, SEED_COLLAB_ID) is not None
 
 
 @pytest.mark.asyncio
@@ -168,7 +247,7 @@ async def test_update_project_rejects_non_owner_without_mutating(
     service: ProjectService,
     actor_id,
 ):
-    before = project_repo.get_project(SEED_PROJECT_ID)
+    before = await project_repo.get_project(SEED_PROJECT_ID)
     assert before is not None
 
     with pytest.raises(ForbiddenError):
@@ -178,7 +257,7 @@ async def test_update_project_rejects_non_owner_without_mutating(
             request=UpdateProjectRequest(name="Hijacked", description="Bad"),
         )
 
-    after = project_repo.get_project(SEED_PROJECT_ID)
+    after = await project_repo.get_project(SEED_PROJECT_ID)
     assert after is not None
     assert after.name == before.name
     assert after.description == before.description
@@ -200,38 +279,45 @@ async def test_update_project_missing_project_raises_not_found(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("blank", ["", "   ", "not-a-uuid"])
 async def test_blank_project_id_is_rejected_before_repo_calls(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
-    auth_repo: MockAuthRepository,
+    service: ProjectService,
     blank: str,
 ):
-    repo_spy = MagicMock(wraps=project_repo)
-    svc = ProjectService(repo_spy, auth_repo)
+    get_project_spy = AsyncMock(wraps=project_repo.get_project)
+    delete_project_spy = AsyncMock(wraps=project_repo.delete_project)
+    monkeypatch.setattr(project_repo, "get_project", get_project_spy)
+    monkeypatch.setattr(project_repo, "delete_project", delete_project_spy)
     bad_project_id = cast(Any, blank)
 
     with pytest.raises(BadRequestError):
-        await svc.get_project(bad_project_id, SEED_OWNER_ID)
+        await service.get_project(bad_project_id, SEED_OWNER_ID)
 
     with pytest.raises(BadRequestError):
-        await svc.update_project(
+        await service.update_project(
             bad_project_id, SEED_OWNER_ID, UpdateProjectRequest(name="Valid")
         )
 
     with pytest.raises(BadRequestError):
-        await svc.delete_project(bad_project_id)
+        await service.delete_project(bad_project_id, actor_id=SEED_OWNER_ID)
 
     with pytest.raises(BadRequestError):
-        await svc.list_members(bad_project_id)
+        await service.list_members(bad_project_id, actor_id=SEED_OWNER_ID)
 
     with pytest.raises(BadRequestError):
-        await svc.add_member(
-            bad_project_id, AddProjectMemberRequest(email="collab@pucket.dev")
+        await service.add_member(
+            bad_project_id,
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest(email="collab@pucket.dev"),
         )
 
     with pytest.raises(BadRequestError):
-        await svc.remove_member(bad_project_id, SEED_COLLAB_ID)
+        await service.remove_member(
+            bad_project_id, actor_id=SEED_OWNER_ID, target_user_id=SEED_COLLAB_ID
+        )
 
-    repo_spy.get_project.assert_not_called()
-    repo_spy.delete_project.assert_not_called()
+    get_project_spy.assert_not_awaited()
+    delete_project_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -245,16 +331,19 @@ async def test_blank_project_id_is_rejected_before_repo_calls(
     ],
 )
 async def test_create_and_update_project_validate_name_and_description(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
-    auth_repo: MockAuthRepository,
+    service: ProjectService,
     name: str,
     description: str | None,
 ):
-    repo_spy = MagicMock(wraps=project_repo)
-    svc = ProjectService(repo_spy, auth_repo)
+    create_spy = AsyncMock(wraps=project_repo.create_project)
+    update_spy = AsyncMock(wraps=project_repo.update_project)
+    monkeypatch.setattr(project_repo, "create_project", create_spy)
+    monkeypatch.setattr(project_repo, "update_project", update_spy)
 
     with pytest.raises(BadRequestError):
-        await svc.create_project(
+        await service.create_project(
             owner_id=SEED_OWNER_ID,
             request=CreateProjectRequest.model_construct(
                 name=name, description=description
@@ -262,7 +351,7 @@ async def test_create_and_update_project_validate_name_and_description(
         )
 
     with pytest.raises(BadRequestError):
-        await svc.update_project(
+        await service.update_project(
             project_id=SEED_PROJECT_ID,
             user_id=SEED_OWNER_ID,
             request=UpdateProjectRequest.model_construct(
@@ -270,15 +359,15 @@ async def test_create_and_update_project_validate_name_and_description(
             ),
         )
 
-    repo_spy.create_project.assert_not_called()
-    repo_spy.update_project.assert_not_called()
+    create_spy.assert_not_awaited()
+    update_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_add_member_validates_and_normalizes_email_directly(
     monkeypatch: pytest.MonkeyPatch,
-    project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
+    service: ProjectService,
 ):
     new_user = await auth_repo.create_user(
         email="straße@example.com",
@@ -287,18 +376,19 @@ async def test_add_member_validates_and_normalizes_email_directly(
     )
     get_by_email_spy = AsyncMock(wraps=auth_repo.get_by_email)
     monkeypatch.setattr(auth_repo, "get_by_email", get_by_email_spy)
-    svc = ProjectService(project_repo, auth_repo)
 
     with pytest.raises(BadRequestError):
-        await svc.add_member(
+        await service.add_member(
             SEED_PROJECT_ID,
-            AddProjectMemberRequest.model_construct(email="not-an-email"),
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest.model_construct(email="not-an-email"),
         )
     get_by_email_spy.assert_not_awaited()
 
-    added = await svc.add_member(
+    added = await service.add_member(
         SEED_PROJECT_ID,
-        AddProjectMemberRequest.model_construct(email="  Straße@Example.COM  "),
+        actor_id=SEED_OWNER_ID,
+        request=AddProjectMemberRequest.model_construct(email="  Straße@Example.COM  "),
     )
     assert added.user_id == new_user.id
     get_by_email_spy.assert_awaited_once_with("strasse@example.com")
@@ -309,6 +399,7 @@ async def test_add_member_rejects_inactive_user_without_mutating(
     monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
+    service: ProjectService,
 ):
     created_user = await auth_repo.create_user(
         email="inactive@example.com",
@@ -319,16 +410,17 @@ async def test_add_member_rejects_inactive_user_without_mutating(
     monkeypatch.setattr(
         auth_repo, "get_by_email", AsyncMock(return_value=inactive_user)
     )
-    repo_spy = MagicMock(wraps=project_repo)
-    svc = ProjectService(repo_spy, auth_repo)
+    add_member_spy = AsyncMock(wraps=project_repo.add_member)
+    monkeypatch.setattr(project_repo, "add_member", add_member_spy)
 
     with pytest.raises(ConflictError, match="inactive"):
-        await svc.add_member(
+        await service.add_member(
             SEED_PROJECT_ID,
-            AddProjectMemberRequest(email="inactive@example.com"),
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest(email="inactive@example.com"),
         )
 
-    repo_spy.add_member.assert_not_called()
+    add_member_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -340,44 +432,48 @@ async def test_add_member_rejects_inactive_user_without_mutating(
     ],
 )
 async def test_add_member_maps_duplicate_repository_error_to_conflict(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
+    service: ProjectService,
     repo_error: Exception,
 ):
     await auth_repo.create_user(
         email="race-member@example.com",
         password_hash="hashed-password",
     )
-    repo_spy = MagicMock(wraps=project_repo)
-    repo_spy.get_member.return_value = None
-    repo_spy.add_member.side_effect = repo_error
-    svc = ProjectService(repo_spy, auth_repo)
+    monkeypatch.setattr(project_repo, "add_member", AsyncMock(side_effect=repo_error))
 
     with pytest.raises(ConflictError, match="already a member"):
-        await svc.add_member(
+        await service.add_member(
             SEED_PROJECT_ID,
-            AddProjectMemberRequest(email="race-member@example.com"),
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest(email="race-member@example.com"),
         )
 
 
 @pytest.mark.asyncio
 async def test_add_member_does_not_mask_generic_value_error_as_conflict(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
+    service: ProjectService,
 ):
     await auth_repo.create_user(
         email="bug-member@example.com",
         password_hash="hashed-password",
     )
-    repo_spy = MagicMock(wraps=project_repo)
-    repo_spy.get_member.return_value = None
-    repo_spy.add_member.side_effect = ValueError("unexpected repo bug")
-    svc = ProjectService(repo_spy, auth_repo)
+    monkeypatch.setattr(
+        project_repo,
+        "add_member",
+        AsyncMock(side_effect=ValueError("unexpected repo bug")),
+    )
 
     with pytest.raises(ValueError, match="unexpected repo bug"):
-        await svc.add_member(
+        await service.add_member(
             SEED_PROJECT_ID,
-            AddProjectMemberRequest(email="bug-member@example.com"),
+            actor_id=SEED_OWNER_ID,
+            request=AddProjectMemberRequest(email="bug-member@example.com"),
         )
 
 
@@ -409,7 +505,7 @@ async def test_update_project_noop_does_not_bump_updated_at(
     project_repo: MockProjectRepository,
     service: ProjectService,
 ):
-    before = project_repo.get_project(SEED_PROJECT_ID)
+    before = await project_repo.get_project(SEED_PROJECT_ID)
     assert before is not None
 
     unchanged = await service.update_project(
@@ -426,25 +522,28 @@ async def test_update_project_noop_does_not_bump_updated_at(
 
 @pytest.mark.asyncio
 async def test_update_project_rejects_empty_or_null_name_direct_calls(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
-    auth_repo: MockAuthRepository,
+    service: ProjectService,
 ):
-    repo_spy = MagicMock(wraps=project_repo)
-    svc = ProjectService(repo_spy, auth_repo)
+    get_project_spy = AsyncMock(wraps=project_repo.get_project)
+    update_project_spy = AsyncMock(wraps=project_repo.update_project)
+    monkeypatch.setattr(project_repo, "get_project", get_project_spy)
+    monkeypatch.setattr(project_repo, "update_project", update_project_spy)
 
     with pytest.raises(BadRequestError):
-        await svc.update_project(
+        await service.update_project(
             project_id=SEED_PROJECT_ID,
             user_id=SEED_OWNER_ID,
             request=UpdateProjectRequest.model_construct(),
         )
 
     with pytest.raises(BadRequestError):
-        await svc.update_project(
+        await service.update_project(
             project_id=SEED_PROJECT_ID,
             user_id=SEED_OWNER_ID,
             request=UpdateProjectRequest.model_construct(name=None),
         )
 
-    repo_spy.get_project.assert_not_called()
-    repo_spy.update_project.assert_not_called()
+    get_project_spy.assert_not_awaited()
+    update_project_spy.assert_not_awaited()

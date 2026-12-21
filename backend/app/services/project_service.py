@@ -1,12 +1,12 @@
 from typing import List
 from uuid import UUID
 
-from app.interfaces.repositories.auth_repository import UserRepositoryProtocol
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+from app.interfaces.security.auth_security import ClockProtocol
 from app.interfaces.services.project_service import ProjectServiceProtocol
 from app.models.project import ProjectRecord
 from app.models.sentinel import UNSET
-from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
@@ -18,12 +18,14 @@ from app.schemas.projects import (
     RemoveProjectMemberResponse,
     UpdateProjectRequest,
 )
+from app.security.clock import SystemClock
 from app.services.errors import (
     BadRequestError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
 )
+from app.services.project_authorizer import ProjectAuthorizer
 from app.services.validators import (
     validate_email,
     validate_non_blank_str,
@@ -35,15 +37,17 @@ _MAX_PROJECT_DESCRIPTION_LENGTH = 500
 
 
 class ProjectService(ProjectServiceProtocol):
-    """Production project service managing projects and collaborator memberships."""
+    """Production project service coordinating projects and RBAC via UnitOfWork."""
 
     def __init__(
         self,
-        project_repo: MockProjectRepository,
-        users: UserRepositoryProtocol,
+        uow: UnitOfWorkProtocol,
+        authorizer: ProjectAuthorizer | None = None,
+        clock: ClockProtocol | None = None,
     ) -> None:
-        self._project_repo = project_repo
-        self._users = users
+        self._uow = uow
+        self._authorizer = authorizer or ProjectAuthorizer()
+        self._clock: ClockProtocol = clock or SystemClock()
 
     @staticmethod
     def _validate_name(name: str) -> str:
@@ -84,37 +88,46 @@ class ProjectService(ProjectServiceProtocol):
     async def create_project(
         self, owner_id: UUID, request: CreateProjectRequest
     ) -> ProjectResponse:
+        owner_id = validate_uuid(owner_id, "Owner ID")
         name = self._validate_name(request.name)
         description = self._validate_description(request.description)
-        project = self._project_repo.create_project(
-            name=name,
-            owner_id=owner_id,
-            description=description,
-        )
+
+        async with self._uow:
+            project = await self._uow.projects.create_project(
+                name=name,
+                owner_id=owner_id,
+                description=description,
+                created_at=self._clock.now(),
+            )
         return self._to_project_response(project, ProjectRole.OWNER)
 
     async def list_user_projects(self, user_id: UUID) -> ListResponse[ProjectResponse]:
-        pairs = self._project_repo.list_projects_for_user(user_id)
+        user_id = validate_uuid(user_id, "User ID")
+
+        async with self._uow:
+            pairs = await self._uow.projects.list_projects_for_user(user_id)
         return ListResponse(
             items=[self._to_project_response(proj, role) for proj, role in pairs]
         )
 
     async def get_project(self, project_id: UUID, user_id: UUID) -> ProjectResponse:
         project_id = validate_uuid(project_id, "Project ID")
-        project = self._project_repo.get_project(project_id)
-        if project is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
+        user_id = validate_uuid(user_id, "User ID")
 
-        member = self._project_repo.get_member(project_id, user_id)
-        if member is None:
-            raise ForbiddenError("You do not have access to this project.")
-
+        async with self._uow:
+            project, member = await self._authorizer.authorize_in_tx(
+                self._uow.projects,
+                project_id=project_id,
+                actor_id=user_id,
+                min_role=ProjectRole.COLLABORATOR,
+            )
         return self._to_project_response(project, member.role)
 
     async def update_project(
         self, project_id: UUID, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse:
         project_id = validate_uuid(project_id, "Project ID")
+        user_id = validate_uuid(user_id, "User ID")
         fields_set = request.model_fields_set
         if not fields_set:
             raise BadRequestError(
@@ -134,78 +147,104 @@ class ProjectService(ProjectServiceProtocol):
             else UNSET
         )
 
-        project = self._project_repo.get_project(project_id)
-        if project is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
-
-        member = self._project_repo.get_member(project_id, user_id)
-        if member is None:
-            raise ForbiddenError("You do not have access to this project.")
-        if member.role != ProjectRole.OWNER:
-            raise ForbiddenError("Only project owners can update this project.")
-
-        updated = self._project_repo.update_project(
-            project_id=project_id,
-            name=name,
-            description=description,
-        )
-        if updated is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
+        async with self._uow:
+            _, member = await self._authorizer.authorize_in_tx(
+                self._uow.projects,
+                project_id=project_id,
+                actor_id=user_id,
+                min_role=ProjectRole.OWNER,
+            )
+            updated = await self._uow.projects.update_project(
+                project_id=project_id,
+                name=name,
+                description=description,
+                updated_at=self._clock.now(),
+            )
+            if updated is None:
+                raise NotFoundError(f"Project '{project_id}' not found.")
 
         return self._to_project_response(updated, member.role)
 
-    async def delete_project(self, project_id: UUID) -> DeleteProjectResponse:
+    async def delete_project(
+        self, project_id: UUID, actor_id: UUID
+    ) -> DeleteProjectResponse:
         project_id = validate_uuid(project_id, "Project ID")
-        if not self._project_repo.delete_project(project_id):
-            raise NotFoundError(f"Project '{project_id}' not found.")
+        actor_id = validate_uuid(actor_id, "Actor ID")
+
+        async with self._uow:
+            await self._authorizer.authorize_in_tx(
+                self._uow.projects,
+                project_id=project_id,
+                actor_id=actor_id,
+                min_role=ProjectRole.OWNER,
+            )
+            if not await self._uow.projects.delete_project(project_id):
+                raise NotFoundError(f"Project '{project_id}' not found.")
+
         return DeleteProjectResponse(project_id=project_id)
 
     async def list_members(
-        self, project_id: UUID
+        self, project_id: UUID, actor_id: UUID
     ) -> ListResponse[ProjectMemberResponse]:
         project_id = validate_uuid(project_id, "Project ID")
-        if self._project_repo.get_project(project_id) is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
+        actor_id = validate_uuid(actor_id, "Actor ID")
 
-        items: List[ProjectMemberResponse] = []
-        for member in self._project_repo.list_members(project_id):
-            user = await self._users.get_by_id(member.user_id)
-            if user is not None:
-                items.append(
-                    ProjectMemberResponse(
-                        user_id=user.id,
-                        email=user.email,
-                        full_name=user.full_name,
-                        role=member.role,
-                        joined_at=member.joined_at,
+        async with self._uow:
+            await self._authorizer.authorize_in_tx(
+                self._uow.projects,
+                project_id=project_id,
+                actor_id=actor_id,
+                min_role=ProjectRole.COLLABORATOR,
+            )
+            items: List[ProjectMemberResponse] = []
+            for member in await self._uow.projects.list_members(project_id):
+                user = await self._uow.auth.get_by_id(member.user_id)
+                if user is not None:
+                    items.append(
+                        ProjectMemberResponse(
+                            user_id=user.id,
+                            email=user.email,
+                            full_name=user.full_name,
+                            role=member.role,
+                            joined_at=member.joined_at,
+                        )
                     )
-                )
         return ListResponse(items=items)
 
     async def add_member(
-        self, project_id: UUID, request: AddProjectMemberRequest
+        self, project_id: UUID, actor_id: UUID, request: AddProjectMemberRequest
     ) -> ProjectMemberResponse:
         project_id = validate_uuid(project_id, "Project ID")
+        actor_id = validate_uuid(actor_id, "Actor ID")
         email = validate_email(request.email)
 
-        if self._project_repo.get_project(project_id) is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
-
-        user = await self._users.get_by_email(email)
-        if user is None:
-            raise NotFoundError(f"User with email '{email}' not found.")
-        if not user.is_active:
-            raise ConflictError("Cannot add an inactive user to a project.")
-
-        if self._project_repo.get_member(project_id, user.id) is not None:
-            raise ConflictError("User is already a member of this project.")
-
-        try:
-            member = self._project_repo.add_member(
-                project_id, user.id, ProjectRole.COLLABORATOR
+        async with self._uow:
+            await self._authorizer.authorize_in_tx(
+                self._uow.projects,
+                project_id=project_id,
+                actor_id=actor_id,
+                min_role=ProjectRole.OWNER,
             )
-        except DuplicateEntityError as exc:
-            raise ConflictError("User is already a member of this project.") from exc
+            user = await self._uow.auth.get_by_email(email)
+            if user is None:
+                raise NotFoundError(f"User with email '{email}' not found.")
+            if not user.is_active:
+                raise ConflictError("Cannot add an inactive user to a project.")
+
+            if await self._uow.projects.get_member(project_id, user.id) is not None:
+                raise ConflictError("User is already a member of this project.")
+
+            try:
+                member = await self._uow.projects.add_member(
+                    project_id,
+                    user.id,
+                    ProjectRole.COLLABORATOR,
+                    joined_at=self._clock.now(),
+                )
+            except DuplicateEntityError as exc:
+                raise ConflictError(
+                    "User is already a member of this project."
+                ) from exc
 
         return ProjectMemberResponse(
             user_id=user.id,
@@ -216,17 +255,23 @@ class ProjectService(ProjectServiceProtocol):
         )
 
     async def remove_member(
-        self, project_id: UUID, target_user_id: UUID
+        self, project_id: UUID, actor_id: UUID, target_user_id: UUID
     ) -> RemoveProjectMemberResponse:
         project_id = validate_uuid(project_id, "Project ID")
-        project = self._project_repo.get_project(project_id)
-        if project is None:
-            raise NotFoundError(f"Project '{project_id}' not found.")
+        actor_id = validate_uuid(actor_id, "Actor ID")
+        target_user_id = validate_uuid(target_user_id, "Target user ID")
 
-        if target_user_id == project.owner_id:
-            raise ForbiddenError("Cannot remove the project owner.")
+        async with self._uow:
+            project, _ = await self._authorizer.authorize_in_tx(
+                self._uow.projects,
+                project_id=project_id,
+                actor_id=actor_id,
+                min_role=ProjectRole.OWNER,
+            )
+            if target_user_id == project.owner_id:
+                raise ForbiddenError("Cannot remove the project owner.")
 
-        if not self._project_repo.remove_member(project_id, target_user_id):
-            raise NotFoundError("Member not found in this project.")
+            if not await self._uow.projects.remove_member(project_id, target_user_id):
+                raise NotFoundError("Member not found in this project.")
 
         return RemoveProjectMemberResponse(user_id=target_user_id)

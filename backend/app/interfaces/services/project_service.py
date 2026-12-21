@@ -5,11 +5,11 @@ from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
+    DeleteProjectResponse,
     ProjectMemberResponse,
     ProjectResponse,
-    UpdateProjectRequest,
-    DeleteProjectResponse,
     RemoveProjectMemberResponse,
+    UpdateProjectRequest,
 )
 
 
@@ -28,16 +28,18 @@ class ProjectServiceProtocol(Protocol):
         self, project_id: UUID, user_id: UUID, request: UpdateProjectRequest
     ) -> ProjectResponse: ...
 
-    async def delete_project(self, project_id: UUID) -> DeleteProjectResponse: ...
+    async def delete_project(
+        self, project_id: UUID, actor_id: UUID
+    ) -> DeleteProjectResponse: ...
 
     async def list_members(
-        self, project_id: UUID
+        self, project_id: UUID, actor_id: UUID
     ) -> ListResponse[ProjectMemberResponse]: ...
 
     async def add_member(
-        self, project_id: UUID, request: AddProjectMemberRequest
+        self, project_id: UUID, actor_id: UUID, request: AddProjectMemberRequest
     ) -> ProjectMemberResponse: ...
 
     async def remove_member(
-        self, project_id: UUID, target_user_id: UUID
+        self, project_id: UUID, actor_id: UUID, target_user_id: UUID
     ) -> RemoveProjectMemberResponse: ...
