@@ -1,21 +1,27 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
+import threading
+import time
+from unittest.mock import AsyncMock
 
 import pytest
+
+from app.core.dependencies import (
+    get_auth_repository,
+    get_auth_service,
+    get_unit_of_work,
+)
+from app.interfaces.repositories.errors import DuplicateEntityError
 from app.repositories.mock.auth_mock_repository import (
     DuplicateUserError,
     MockAuthRepository,
 )
+from app.repositories.mock.unit_of_work import MockUnitOfWork
+from app.schemas.auth import MAX_PASSWORD_LENGTH
 from app.security.token_generator import TokenGenerator
 from app.services.auth_service import AuthService
 from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
-from app.interfaces.repositories.errors import DuplicateEntityError
-from app.schemas.auth import MAX_PASSWORD_LENGTH
-
-import asyncio
-from concurrent.futures import ThreadPoolExecutor
-import threading
-import time
 
 
 class FakeClock:
@@ -37,19 +43,35 @@ class FakeHasher:
         return password_hash == f"hashed:{password}"
 
 
-def _build_service():
+def _build_service() -> tuple[AuthService, MockAuthRepository, FakeHasher]:
     repository = MockAuthRepository()
-    users = MagicMock(wraps=repository)
-    sessions = MagicMock(wraps=repository)
     hasher = FakeHasher()
     service = AuthService(
-        users=users,
-        sessions=sessions,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=hasher,
         token_generator=TokenGenerator(),
         clock=FakeClock(),
     )
-    return service, repository, users, sessions, hasher
+    return service, repository, hasher
+
+
+def test_dependency_injection_wires_per_request_uow_and_shared_security_singletons():
+    repo = get_auth_repository()
+    uow_a = get_unit_of_work()
+    uow_b = get_unit_of_work()
+    svc_a = get_auth_service(uow=uow_a)
+    svc_b = get_auth_service(uow=uow_b)
+
+    assert isinstance(svc_a, AuthService)
+    assert isinstance(svc_b, AuthService)
+    assert uow_a is not uow_b
+    assert svc_a._uow is uow_a
+    assert svc_b._uow is uow_b
+    assert svc_a._uow.auth is repo
+    assert svc_b._uow.auth is repo
+    assert svc_a._password_hasher is svc_b._password_hasher
+    assert svc_a._token_generator is svc_b._token_generator
+    assert svc_a._clock is svc_b._clock
 
 
 @pytest.mark.asyncio
@@ -64,21 +86,27 @@ def _build_service():
     ],
 )
 async def test_register_rejects_invalid_input_before_repo_or_hashing(
-    email: str, password: str
+    monkeypatch: pytest.MonkeyPatch,
+    email: str,
+    password: str,
 ):
-    service, _, users, _, hasher = _build_service()
+    service, repository, hasher = _build_service()
+    get_by_email_spy = AsyncMock(wraps=repository.get_by_email)
+    create_user_spy = AsyncMock(wraps=repository.create_user)
+    monkeypatch.setattr(repository, "get_by_email", get_by_email_spy)
+    monkeypatch.setattr(repository, "create_user", create_user_spy)
 
     with pytest.raises(BadRequestError):
         await service.register(email=email, password=password, full_name=None)
 
-    users.get_by_email.assert_not_called()
-    users.create_user.assert_not_called()
+    get_by_email_spy.assert_not_awaited()
+    create_user_spy.assert_not_awaited()
     assert hasher.hash_calls == 0
 
 
 @pytest.mark.asyncio
 async def test_register_normalizes_full_name_and_keeps_password_untrimmed():
-    service, repository, _, _, _ = _build_service()
+    service, repository, _ = _build_service()
 
     created = await service.register(
         email="  Direct@Example.COM ",
@@ -93,7 +121,8 @@ async def test_register_normalizes_full_name_and_keeps_password_untrimmed():
 
     assert created.email == "direct@example.com"
     assert created.full_name == "Ziad Nasser"
-    stored = repository.get_by_id(created.id)
+    assert created.created_at == FakeClock().now()
+    stored = await repository.get_by_id(created.id)
     assert stored is not None
     assert stored.password_hash == "hashed:  12345678  "
     assert blank_name.full_name is None
@@ -102,16 +131,19 @@ async def test_register_normalizes_full_name_and_keeps_password_untrimmed():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("blank_token", ["", "   ", "\t\n"])
 async def test_resolve_token_and_get_me_reject_blank_tokens_without_repo_lookup(
+    monkeypatch: pytest.MonkeyPatch,
     blank_token: str,
 ):
-    service, _, _, sessions, _ = _build_service()
+    service, repository, _ = _build_service()
+    get_by_token_hash_spy = AsyncMock(wraps=repository.get_by_token_hash)
+    monkeypatch.setattr(repository, "get_by_token_hash", get_by_token_hash_spy)
 
     with pytest.raises(UnauthorizedError, match="Invalid or expired token"):
         await service.resolve_token(blank_token)
     with pytest.raises(UnauthorizedError, match="Invalid or expired token"):
         await service.get_me(blank_token)
 
-    sessions.get_by_token_hash.assert_not_called()
+    get_by_token_hash_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -123,11 +155,12 @@ async def test_resolve_token_and_get_me_reject_blank_tokens_without_repo_lookup(
     ],
 )
 async def test_register_maps_duplicate_repository_error_to_conflict(
+    monkeypatch: pytest.MonkeyPatch,
     repo_error: Exception,
 ):
-    service, _, users, _, _ = _build_service()
-    users.get_by_email.return_value = None
-    users.create_user.side_effect = repo_error
+    service, repository, _ = _build_service()
+    monkeypatch.setattr(repository, "get_by_email", AsyncMock(return_value=None))
+    monkeypatch.setattr(repository, "create_user", AsyncMock(side_effect=repo_error))
 
     with pytest.raises(ConflictError, match="Email already registered"):
         await service.register(
@@ -138,10 +171,16 @@ async def test_register_maps_duplicate_repository_error_to_conflict(
 
 
 @pytest.mark.asyncio
-async def test_register_does_not_mask_generic_value_error_as_conflict():
-    service, _, users, _, _ = _build_service()
-    users.get_by_email.return_value = None
-    users.create_user.side_effect = ValueError("unexpected repo bug")
+async def test_register_does_not_mask_generic_value_error_as_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    service, repository, _ = _build_service()
+    monkeypatch.setattr(repository, "get_by_email", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        repository,
+        "create_user",
+        AsyncMock(side_effect=ValueError("unexpected repo bug")),
+    )
 
     with pytest.raises(ValueError, match="unexpected repo bug"):
         await service.register(
@@ -153,7 +192,7 @@ async def test_register_does_not_mask_generic_value_error_as_conflict():
 
 @pytest.mark.asyncio
 async def test_register_and_login_accept_password_at_max_length():
-    service, _, _, _, _ = _build_service()
+    service, _, _ = _build_service()
     exact_max = "a" * MAX_PASSWORD_LENGTH
 
     created = await service.register(
@@ -169,8 +208,16 @@ async def test_register_and_login_accept_password_at_max_length():
 
 
 @pytest.mark.asyncio
-async def test_register_and_login_reject_oversized_password_before_hashing():
-    service, _, users, sessions, hasher = _build_service()
+async def test_register_and_login_reject_oversized_password_before_hashing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    service, repository, hasher = _build_service()
+    get_by_email_spy = AsyncMock(wraps=repository.get_by_email)
+    create_user_spy = AsyncMock(wraps=repository.create_user)
+    create_session_spy = AsyncMock(wraps=repository.create_session)
+    monkeypatch.setattr(repository, "get_by_email", get_by_email_spy)
+    monkeypatch.setattr(repository, "create_user", create_user_spy)
+    monkeypatch.setattr(repository, "create_session", create_session_spy)
     oversized = "a" * (MAX_PASSWORD_LENGTH + 1)
 
     with pytest.raises(BadRequestError, match=str(MAX_PASSWORD_LENGTH)):
@@ -182,23 +229,30 @@ async def test_register_and_login_reject_oversized_password_before_hashing():
     with pytest.raises(BadRequestError, match=str(MAX_PASSWORD_LENGTH)):
         await service.login(email="owner@pucket.dev", password=oversized)
 
-    users.get_by_email.assert_not_called()
-    users.create_user.assert_not_called()
-    sessions.create_session.assert_not_called()
+    get_by_email_spy.assert_not_awaited()
+    create_user_spy.assert_not_awaited()
+    create_session_spy.assert_not_awaited()
     assert hasher.hash_calls == 0
     assert hasher.verify_calls == 0
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bad_email", [None, 123, ["user@example.com"]])
-async def test_login_rejects_non_string_email_before_repo_or_hashing(bad_email):
-    service, _, users, sessions, hasher = _build_service()
+async def test_login_rejects_non_string_email_before_repo_or_hashing(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_email,
+):
+    service, repository, hasher = _build_service()
+    get_by_email_spy = AsyncMock(wraps=repository.get_by_email)
+    create_session_spy = AsyncMock(wraps=repository.create_session)
+    monkeypatch.setattr(repository, "get_by_email", get_by_email_spy)
+    monkeypatch.setattr(repository, "create_session", create_session_spy)
 
     with pytest.raises(BadRequestError, match="Email"):
         await service.login(email=bad_email, password="securepassword123")
 
-    users.get_by_email.assert_not_called()
-    sessions.create_session.assert_not_called()
+    get_by_email_spy.assert_not_awaited()
+    create_session_spy.assert_not_awaited()
     assert hasher.hash_calls == 0
     assert hasher.verify_calls == 0
 
@@ -208,15 +262,13 @@ async def test_dummy_password_hash_cache_persists_across_service_instances():
     repository = MockAuthRepository()
     shared_hasher = FakeHasher()
     service_one = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=shared_hasher,
         token_generator=TokenGenerator(),
         clock=FakeClock(),
     )
     service_two = AuthService(
-        users=repository,
-        sessions=repository,
+        uow=MockUnitOfWork(auth=repository),
         password_hasher=shared_hasher,
         token_generator=TokenGenerator(),
         clock=FakeClock(),
@@ -254,18 +306,24 @@ async def test_password_hashing_respects_executor_concurrency_bound():
             return password_hash == f"hashed:{password}"
 
     repository = MockAuthRepository()
+    hasher = SlowTrackingHasher()
+    token_generator = TokenGenerator()
+    clock = FakeClock()
+
     with ThreadPoolExecutor(max_workers=2) as bounded_executor:
-        service = AuthService(
-            users=repository,
-            sessions=repository,
-            password_hasher=SlowTrackingHasher(),
-            token_generator=TokenGenerator(),
-            clock=FakeClock(),
-            hasher_executor=bounded_executor,
-        )
+
+        def _make_request_service() -> AuthService:
+            return AuthService(
+                uow=MockUnitOfWork(auth=repository),
+                password_hasher=hasher,
+                token_generator=token_generator,
+                clock=clock,
+                hasher_executor=bounded_executor,
+            )
+
         await asyncio.gather(
             *(
-                service.register(
+                _make_request_service().register(
                     email=f"user{i}@example.com",
                     password="securepassword123",
                     full_name=None,

@@ -1,5 +1,6 @@
+from dataclasses import replace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -9,6 +10,7 @@ from app.core.dependencies import (
     get_project_repository,
     get_project_service,
 )
+from app.interfaces.repositories.errors import DuplicateEntityError
 from app.repositories.mock.auth_mock_repository import (
     MockAuthRepository,
     SEED_COLLAB_ID,
@@ -34,8 +36,6 @@ from app.services.errors import (
     NotFoundError,
 )
 from app.services.project_service import ProjectService
-from app.interfaces.repositories.errors import DuplicateEntityError
-from dataclasses import replace
 
 
 @pytest.fixture()
@@ -102,16 +102,20 @@ async def test_get_project_rejects_non_member_and_missing_project(
 
 @pytest.mark.asyncio
 async def test_members_lifecycle_uses_user_repository_protocol_methods(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ):
-    new_user = auth_repo.create_user(
+    new_user = await auth_repo.create_user(
         email="member@example.com",
         password_hash="hashed-password",
         full_name="New Member",
     )
-    users_spy = MagicMock(wraps=auth_repo)
-    svc = ProjectService(project_repo, users_spy)
+    get_by_email_spy = AsyncMock(wraps=auth_repo.get_by_email)
+    get_by_id_spy = AsyncMock(wraps=auth_repo.get_by_id)
+    monkeypatch.setattr(auth_repo, "get_by_email", get_by_email_spy)
+    monkeypatch.setattr(auth_repo, "get_by_id", get_by_id_spy)
+    svc = ProjectService(project_repo, auth_repo)
 
     added = await svc.add_member(
         SEED_PROJECT_ID,
@@ -119,11 +123,11 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
     )
     assert added.user_id == new_user.id
     assert added.role == ProjectRole.COLLABORATOR
-    users_spy.get_by_email.assert_called_once_with("member@example.com")
+    get_by_email_spy.assert_awaited_once_with("member@example.com")
 
     members = await svc.list_members(SEED_PROJECT_ID)
     assert new_user.id in [member.user_id for member in members.items]
-    assert users_spy.get_by_id.call_count == 3
+    assert get_by_id_spy.await_count == 3
 
     with pytest.raises(ConflictError):
         await svc.add_member(
@@ -272,49 +276,51 @@ async def test_create_and_update_project_validate_name_and_description(
 
 @pytest.mark.asyncio
 async def test_add_member_validates_and_normalizes_email_directly(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ):
-    new_user = auth_repo.create_user(
+    new_user = await auth_repo.create_user(
         email="straße@example.com",
         password_hash="hashed-password",
         full_name="Direct User",
     )
-    users_spy = MagicMock(wraps=auth_repo)
-    svc = ProjectService(project_repo, users_spy)
+    get_by_email_spy = AsyncMock(wraps=auth_repo.get_by_email)
+    monkeypatch.setattr(auth_repo, "get_by_email", get_by_email_spy)
+    svc = ProjectService(project_repo, auth_repo)
 
     with pytest.raises(BadRequestError):
         await svc.add_member(
             SEED_PROJECT_ID,
             AddProjectMemberRequest.model_construct(email="not-an-email"),
         )
-    users_spy.get_by_email.assert_not_called()
+    get_by_email_spy.assert_not_awaited()
 
     added = await svc.add_member(
         SEED_PROJECT_ID,
         AddProjectMemberRequest.model_construct(email="  Straße@Example.COM  "),
     )
     assert added.user_id == new_user.id
-    users_spy.get_by_email.assert_called_once_with("strasse@example.com")
+    get_by_email_spy.assert_awaited_once_with("strasse@example.com")
 
 
 @pytest.mark.asyncio
 async def test_add_member_rejects_inactive_user_without_mutating(
+    monkeypatch: pytest.MonkeyPatch,
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ):
-    inactive_user = replace(
-        auth_repo.create_user(
-            email="inactive@example.com",
-            password_hash="hashed-password",
-            full_name="Inactive User",
-        ),
-        is_active=False,
+    created_user = await auth_repo.create_user(
+        email="inactive@example.com",
+        password_hash="hashed-password",
+        full_name="Inactive User",
     )
-    users_spy = MagicMock(wraps=auth_repo)
-    users_spy.get_by_email.return_value = inactive_user
+    inactive_user = replace(created_user, is_active=False)
+    monkeypatch.setattr(
+        auth_repo, "get_by_email", AsyncMock(return_value=inactive_user)
+    )
     repo_spy = MagicMock(wraps=project_repo)
-    svc = ProjectService(repo_spy, users_spy)
+    svc = ProjectService(repo_spy, auth_repo)
 
     with pytest.raises(ConflictError, match="inactive"):
         await svc.add_member(
@@ -338,7 +344,7 @@ async def test_add_member_maps_duplicate_repository_error_to_conflict(
     auth_repo: MockAuthRepository,
     repo_error: Exception,
 ):
-    auth_repo.create_user(
+    await auth_repo.create_user(
         email="race-member@example.com",
         password_hash="hashed-password",
     )
@@ -359,7 +365,7 @@ async def test_add_member_does_not_mask_generic_value_error_as_conflict(
     project_repo: MockProjectRepository,
     auth_repo: MockAuthRepository,
 ):
-    auth_repo.create_user(
+    await auth_repo.create_user(
         email="bug-member@example.com",
         password_hash="hashed-password",
     )

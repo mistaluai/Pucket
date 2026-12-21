@@ -43,7 +43,7 @@ def test_duplicate_entity_error_preserves_structured_fields_and_default_message(
 async def test_mock_repositories_attach_structured_metadata_to_duplicate_errors():
     auth_repo = MockAuthRepository()
     with pytest.raises(DuplicateEntityError) as auth_exc:
-        auth_repo.create_user("owner@pucket.dev", "hash")
+        await auth_repo.create_user("owner@pucket.dev", "hash")
     assert auth_exc.value.entity == "user"
     assert auth_exc.value.field == "email"
     assert auth_exc.value.value == "owner@pucket.dev"
@@ -105,7 +105,7 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
 
     with pytest.raises(RuntimeError, match="boom"):
         async with uow:
-            user = uow.auth.create_user("rollback@example.com", "hashed-pw")
+            user = await uow.auth.create_user("rollback@example.com", "hashed-pw")
             project = uow.projects.create_project("Temp Project", owner_id=user.id)
             await uow.prompts.create_prompt(project.id, "partial-prompt")
             v1 = await uow.prompts.create_prompt_version(
@@ -132,7 +132,7 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
             )
             raise RuntimeError("boom")
 
-    assert auth_repo.get_by_email("rollback@example.com") is None
+    assert await auth_repo.get_by_email("rollback@example.com") is None
     assert len(project_repo.list_projects_for_user(SEED_OWNER_ID)) == 1
     assert await prompt_repo.get_prompt(SEED_PROJECT_ID, "welcome-email") is not None
     assert eval_repo.list_schemas(SEED_PROJECT_ID)[0][0].name == "quality-review"

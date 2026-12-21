@@ -2,18 +2,21 @@ from typing import List
 from uuid import UUID
 
 from app.interfaces.repositories.auth_repository import UserRepositoryProtocol
+from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.services.project_service import ProjectServiceProtocol
+from app.models.project import ProjectRecord
+from app.models.sentinel import UNSET
 from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.schemas.common import ListResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
+    DeleteProjectResponse,
     ProjectMemberResponse,
     ProjectResponse,
     ProjectRole,
-    UpdateProjectRequest,
-    DeleteProjectResponse,
     RemoveProjectMemberResponse,
+    UpdateProjectRequest,
 )
 from app.services.errors import (
     BadRequestError,
@@ -26,9 +29,6 @@ from app.services.validators import (
     validate_non_blank_str,
     validate_uuid,
 )
-from app.interfaces.repositories.errors import DuplicateEntityError
-from app.models.project import ProjectRecord
-from app.models.sentinel import UNSET
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500
@@ -169,7 +169,7 @@ class ProjectService(ProjectServiceProtocol):
 
         items: List[ProjectMemberResponse] = []
         for member in self._project_repo.list_members(project_id):
-            user = self._users.get_by_id(member.user_id)
+            user = await self._users.get_by_id(member.user_id)
             if user is not None:
                 items.append(
                     ProjectMemberResponse(
@@ -191,7 +191,7 @@ class ProjectService(ProjectServiceProtocol):
         if self._project_repo.get_project(project_id) is None:
             raise NotFoundError(f"Project '{project_id}' not found.")
 
-        user = self._users.get_by_email(email)
+        user = await self._users.get_by_email(email)
         if user is None:
             raise NotFoundError(f"User with email '{email}' not found.")
         if not user.is_active:

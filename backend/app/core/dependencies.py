@@ -1,53 +1,46 @@
-from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
-from app.repositories.mock.unit_of_work import MockUnitOfWork
-
 from typing import Callable
 from uuid import UUID
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
+from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
 from app.interfaces.services.project_service import ProjectServiceProtocol
-from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
-from app.interfaces.services.prompt_service import PromptServiceProtocol
-from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
+from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
+from app.interfaces.services.prompt_service import PromptServiceProtocol
+from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
+from app.models.auth import UserRecord
+from app.models.project import ProjectMemberRecord, ProjectRole, ROLE_RANK
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
+from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
-from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
-from app.services.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.security.clock import SystemClock
 from app.security.password_hasher import PasswordHasher
 from app.security.token_generator import TokenGenerator
 from app.services.auth_service import AuthService
+from app.services.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from app.services.evaluation_service import EvaluationService
 from app.services.project_service import ProjectService
+from app.services.prompt_comparison_service import PromptComparisonService
 from app.services.prompt_label_service import PromptLabelService
 from app.services.prompt_service import PromptService
 from app.services.prompt_version_service import PromptVersionService
-from app.services.prompt_comparison_service import PromptComparisonService
-
-from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
-from app.services.evaluation_service import EvaluationService
-
-from app.models.auth import UserRecord
-from app.models.project import ProjectMemberRecord, ProjectRole, ROLE_RANK
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
-_mock_auth_repository = MockAuthRepository()
-_auth_service = AuthService(
-    users=_mock_auth_repository,
-    sessions=_mock_auth_repository,
-    password_hasher=PasswordHasher(),
-    token_generator=TokenGenerator(),
-    clock=SystemClock(),
-)
+_password_hasher = PasswordHasher()
+_token_generator = TokenGenerator()
+_system_clock = SystemClock()
 
+_mock_auth_repository = MockAuthRepository()
 _mock_project_repository = MockProjectRepository()
 _project_service = ProjectService(_mock_project_repository, _mock_auth_repository)
 
@@ -62,17 +55,6 @@ _evaluation_service = EvaluationService(_mock_evaluation_repository)
 def get_auth_repository() -> MockAuthRepository:
     """Return the shared in-memory auth repository instance."""
     return _mock_auth_repository
-
-
-def get_auth_service() -> AuthServiceProtocol:
-    """Return the shared AuthService instance."""
-    return _auth_service
-
-
-def get_auth_token_resolver(
-    auth_service: AuthTokenResolverProtocol = Depends(get_auth_service),
-) -> AuthTokenResolverProtocol:
-    return auth_service
 
 
 def get_project_repository() -> MockProjectRepository:
@@ -96,8 +78,29 @@ def get_evaluation_repository() -> MockEvaluationRepository:
 
 
 def get_unit_of_work() -> UnitOfWorkProtocol:
-    """Return a per-request UnitOfWork backed by the shared in-memory prompt repository."""
-    return MockUnitOfWork(prompts=_mock_prompt_repository)
+    """Return a per-request UnitOfWork backed by shared in-memory repositories."""
+    return MockUnitOfWork(
+        auth=_mock_auth_repository,
+        prompts=_mock_prompt_repository,
+    )
+
+
+def get_auth_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> AuthServiceProtocol:
+    """Return an AuthService bound to the request's UnitOfWork."""
+    return AuthService(
+        uow=uow,
+        password_hasher=_password_hasher,
+        token_generator=_token_generator,
+        clock=_system_clock,
+    )
+
+
+def get_auth_token_resolver(
+    auth_service: AuthTokenResolverProtocol = Depends(get_auth_service),
+) -> AuthTokenResolverProtocol:
+    return auth_service
 
 
 def get_prompt_service(
