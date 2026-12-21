@@ -1,17 +1,20 @@
+from typing import Any, cast
+from unittest.mock import AsyncMock
+from uuid import UUID
+
 import pytest
 
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.labels import AssignPromptLabelRequest
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_label_service import PromptLabelService
-from typing import Any, cast
-from uuid import UUID
 
 
 @pytest.fixture()
 def service() -> PromptLabelService:
-    return PromptLabelService(MockPromptRepository())
+    return PromptLabelService(MockUnitOfWork(prompts=MockPromptRepository()))
 
 
 @pytest.mark.asyncio
@@ -33,6 +36,33 @@ async def test_assign_label_creates_then_updates_label(service: PromptLabelServi
     )
     assert updated.status == "updated"
     assert updated.version_number == 2
+
+
+@pytest.mark.asyncio
+async def test_assign_label_uses_atomic_upsert_without_fetching_all_labels(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    get_labels_spy = AsyncMock(wraps=repo.get_labels_for_prompt)
+    monkeypatch.setattr(repo, "get_labels_for_prompt", get_labels_spy)
+    svc = PromptLabelService(MockUnitOfWork(prompts=repo))
+
+    assigned = await svc.assign_label(
+        SEED_PROJECT_ID,
+        "code-reviewer",
+        "production",
+        AssignPromptLabelRequest(version_number=1),
+    )
+    updated = await svc.assign_label(
+        SEED_PROJECT_ID,
+        "code-reviewer",
+        "production",
+        AssignPromptLabelRequest(version_number=2),
+    )
+
+    assert assigned.status == "assigned"
+    assert updated.status == "updated"
+    get_labels_spy.assert_not_awaited()
 
 
 @pytest.mark.asyncio

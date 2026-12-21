@@ -1,3 +1,6 @@
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+from app.repositories.mock.unit_of_work import MockUnitOfWork
+
 from typing import Callable
 from uuid import UUID
 
@@ -52,10 +55,6 @@ _mock_prompt_repository = MockPromptRepository()
 _mock_evaluation_repository = MockEvaluationRepository(
     prompt_repository=_mock_prompt_repository
 )
-_prompt_service = PromptService(_mock_prompt_repository)
-_prompt_version_service = PromptVersionService(_mock_prompt_repository)
-_prompt_label_service = PromptLabelService(_mock_prompt_repository)
-_prompt_comparison_service = PromptComparisonService(_mock_prompt_repository)
 
 _evaluation_service = EvaluationService(_mock_evaluation_repository)
 
@@ -96,24 +95,37 @@ def get_evaluation_repository() -> MockEvaluationRepository:
     return _mock_evaluation_repository
 
 
-def get_prompt_service() -> PromptServiceProtocol:
-    """Return the shared PromptService instance."""
-    return _prompt_service
+def get_unit_of_work() -> UnitOfWorkProtocol:
+    """Return a per-request UnitOfWork backed by the shared in-memory prompt repository."""
+    return MockUnitOfWork(prompts=_mock_prompt_repository)
 
 
-def get_prompt_version_service() -> PromptVersionServiceProtocol:
-    """Return the shared PromptVersionService instance."""
-    return _prompt_version_service
+def get_prompt_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> PromptServiceProtocol:
+    """Return a PromptService bound to the request's UnitOfWork."""
+    return PromptService(uow)
 
 
-def get_prompt_label_service() -> PromptLabelServiceProtocol:
-    """Return the shared PromptLabelService instance."""
-    return _prompt_label_service
+def get_prompt_version_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> PromptVersionServiceProtocol:
+    """Return a PromptVersionService bound to the request's UnitOfWork."""
+    return PromptVersionService(uow)
 
 
-def get_prompt_comparison_service() -> PromptComparisonServiceProtocol:
-    """Return the shared PromptComparisonService instance."""
-    return _prompt_comparison_service
+def get_prompt_label_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> PromptLabelServiceProtocol:
+    """Return a PromptLabelService bound to the request's UnitOfWork."""
+    return PromptLabelService(uow)
+
+
+def get_prompt_comparison_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> PromptComparisonServiceProtocol:
+    """Return a PromptComparisonService bound to the request's UnitOfWork."""
+    return PromptComparisonService(uow)
 
 
 def get_evaluation_service() -> EvaluationServiceProtocol:

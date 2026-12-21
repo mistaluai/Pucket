@@ -1,22 +1,24 @@
+from datetime import datetime, timezone
+from typing import Any, cast
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
 import pytest
 
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
-from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from app.schemas.prompt_version import CreatePromptVersionRequest
-from app.services.errors import BadRequestError, ConflictError, NotFoundError
-from app.services.prompt_version_service import PromptVersionService
-from typing import Any, cast
-from unittest.mock import MagicMock
-from datetime import datetime, timezone
-from uuid import uuid4
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.models.prompt import PromptVersionRecord
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.unit_of_work import MockUnitOfWork
+from app.schemas.prompt_version import CreatePromptVersionRequest
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.prompt_version_service import PromptVersionService
 
 
 @pytest.fixture()
 def service() -> PromptVersionService:
-    return PromptVersionService(MockPromptRepository())
+    return PromptVersionService(MockUnitOfWork(prompts=MockPromptRepository()))
 
 
 @pytest.mark.asyncio
@@ -212,9 +214,17 @@ async def test_create_version_rejects_blank_template_and_preserves_whitespace(
 
 
 @pytest.mark.asyncio
-async def test_get_version_by_label_checks_prompt_only_once():
-    repo = MagicMock(wraps=MockPromptRepository())
-    svc = PromptVersionService(repo)
+async def test_get_version_by_label_checks_prompt_only_once(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    get_prompt_spy = AsyncMock(wraps=repo.get_prompt)
+    get_label_version_spy = AsyncMock(wraps=repo.get_label_version)
+    get_prompt_version_spy = AsyncMock(wraps=repo.get_prompt_version)
+    monkeypatch.setattr(repo, "get_prompt", get_prompt_spy)
+    monkeypatch.setattr(repo, "get_label_version", get_label_version_spy)
+    monkeypatch.setattr(repo, "get_prompt_version", get_prompt_version_spy)
+    svc = PromptVersionService(MockUnitOfWork(prompts=repo))
 
     response = await svc.get_version_by_label(
         SEED_PROJECT_ID,
@@ -224,12 +234,13 @@ async def test_get_version_by_label_checks_prompt_only_once():
 
     assert response.version_number == 1
     assert response.prompt_name == "welcome-email"
-    repo.get_prompt.assert_called_once_with(SEED_PROJECT_ID, "welcome-email")
-    repo.get_labels_for_prompt.assert_called_once_with(
+    get_prompt_spy.assert_awaited_once_with(SEED_PROJECT_ID, "welcome-email")
+    get_label_version_spy.assert_awaited_once_with(
         project_id=SEED_PROJECT_ID,
         prompt_name="welcome-email",
+        label_value="production",
     )
-    repo.get_prompt_version.assert_called_once_with(
+    get_prompt_version_spy.assert_awaited_once_with(
         project_id=SEED_PROJECT_ID,
         prompt_name="welcome-email",
         version_number=1,
@@ -248,7 +259,9 @@ class FakeClock:
 async def test_create_version_uses_injected_clock():
     created_time = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
     repo = MockPromptRepository()
-    svc = PromptVersionService(repo, clock=FakeClock(created_time))
+    svc = PromptVersionService(
+        MockUnitOfWork(prompts=repo), clock=FakeClock(created_time)
+    )
 
     response = await svc.create_version(
         project_id=SEED_PROJECT_ID,
@@ -258,18 +271,22 @@ async def test_create_version_uses_injected_clock():
     )
 
     assert response.created_at == created_time
-    prompt = repo.get_prompt(SEED_PROJECT_ID, "welcome-email")
+    prompt = await repo.get_prompt(SEED_PROJECT_ID, "welcome-email")
     assert prompt is not None
     assert prompt.updated_at == created_time
 
 
 @pytest.mark.asyncio
-async def test_create_version_maps_duplicate_repository_error_to_conflict():
-    repo = MagicMock(wraps=MockPromptRepository())
-    repo.create_prompt_version.side_effect = DuplicateEntityError(
-        "duplicate version number"
+async def test_create_version_maps_duplicate_repository_error_to_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    monkeypatch.setattr(
+        repo,
+        "create_prompt_version",
+        AsyncMock(side_effect=DuplicateEntityError("duplicate version number")),
     )
-    svc = PromptVersionService(repo)
+    svc = PromptVersionService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(ConflictError, match="Version conflict"):
         await svc.create_version(
@@ -281,10 +298,16 @@ async def test_create_version_maps_duplicate_repository_error_to_conflict():
 
 
 @pytest.mark.asyncio
-async def test_create_version_does_not_mask_generic_value_error_as_conflict():
-    repo = MagicMock(wraps=MockPromptRepository())
-    repo.create_prompt_version.side_effect = ValueError("unexpected repo bug")
-    svc = PromptVersionService(repo)
+async def test_create_version_does_not_mask_generic_value_error_as_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    monkeypatch.setattr(
+        repo,
+        "create_prompt_version",
+        AsyncMock(side_effect=ValueError("unexpected repo bug")),
+    )
+    svc = PromptVersionService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(ValueError, match="unexpected repo bug"):
         await svc.create_version(
@@ -298,10 +321,15 @@ async def test_create_version_does_not_mask_generic_value_error_as_conflict():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reserved_label", ["latest", "0", "1", "01", "42"])
 async def test_get_version_by_label_rejects_reserved_or_numeric_labels(
+    monkeypatch: pytest.MonkeyPatch,
     reserved_label: str,
 ):
-    repo = MagicMock(wraps=MockPromptRepository())
-    svc = PromptVersionService(repo)
+    repo = MockPromptRepository()
+    get_prompt_spy = AsyncMock(wraps=repo.get_prompt)
+    get_label_version_spy = AsyncMock(wraps=repo.get_label_version)
+    monkeypatch.setattr(repo, "get_prompt", get_prompt_spy)
+    monkeypatch.setattr(repo, "get_label_version", get_label_version_spy)
+    svc = PromptVersionService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(BadRequestError):
         await svc.get_version_by_label(
@@ -310,8 +338,8 @@ async def test_get_version_by_label_rejects_reserved_or_numeric_labels(
             reserved_label,
         )
 
-    repo.get_prompt.assert_not_called()
-    repo.get_labels_for_prompt.assert_not_called()
+    get_prompt_spy.assert_not_awaited()
+    get_label_version_spy.assert_not_awaited()
 
 
 def test_prompt_version_record_enforces_paired_attribution_invariant():

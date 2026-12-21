@@ -1,19 +1,22 @@
+from dataclasses import replace
+from typing import Any, cast
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
+
 import pytest
 
 from app.core.dependencies import (
     get_prompt_comparison_service,
     get_prompt_repository,
+    get_unit_of_work,
 )
+from app.interfaces.repositories.errors import RepositoryError
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
-from app.services.errors import NotFoundError
-from app.services.errors import BadRequestError, ConflictError
+from app.repositories.mock.unit_of_work import MockUnitOfWork
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_comparison_service import PromptComparisonService
-from app.interfaces.repositories.errors import RepositoryError
-from typing import Any, cast
-from unittest.mock import MagicMock
-from uuid import UUID, uuid4
 
 
 @pytest.fixture()
@@ -23,15 +26,18 @@ def repo() -> MockPromptRepository:
 
 @pytest.fixture()
 def comparison_service(repo: MockPromptRepository) -> PromptComparisonService:
-    return PromptComparisonService(repo)
+    return PromptComparisonService(MockUnitOfWork(prompts=repo))
 
 
-def test_dependency_injection_shares_same_repository_instance():
+def test_dependency_injection_wires_per_request_uow_to_shared_repository():
     repo = get_prompt_repository()
-    service = get_prompt_comparison_service()
+    uow = get_unit_of_work()
+    service = get_prompt_comparison_service(uow=uow)
 
     assert isinstance(service, PromptComparisonService)
-    assert service._repository is repo
+    assert service._uow is uow
+    assert service._uow.prompts is repo
+    assert get_unit_of_work() is not uow
 
 
 @pytest.mark.asyncio
@@ -39,8 +45,8 @@ async def test_compare_by_version_numbers_template_and_config_diffs(
     repo: MockPromptRepository,
     comparison_service: PromptComparisonService,
 ):
-    repo.create_prompt(SEED_PROJECT_ID, "diff-demo")
-    repo.create_prompt_version(
+    await repo.create_prompt(SEED_PROJECT_ID, "diff-demo")
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="diff-demo",
         template="Line 1\nOld line 2\nLine 3",
@@ -49,7 +55,7 @@ async def test_compare_by_version_numbers_template_and_config_diffs(
         created_by=SEED_OWNER_ID,
         created_by_type="user",
     )
-    repo.create_prompt_version(
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="diff-demo",
         template="Line 1\nNew line 2\nLine 3\nAdded line 4",
@@ -115,7 +121,7 @@ async def test_compare_resolves_label_and_latest_and_trims_whitespace(
     repo: MockPromptRepository,
     comparison_service: PromptComparisonService,
 ):
-    repo.upsert_label(SEED_PROJECT_ID, "code-reviewer", "production", 1)
+    await repo.upsert_label(SEED_PROJECT_ID, "code-reviewer", "production", 1)
 
     result = await comparison_service.compare_versions(
         project_id=SEED_PROJECT_ID,
@@ -211,7 +217,7 @@ async def test_compare_missing_prompt_version_label_or_empty_latest_raises_404(
         )
 
     # Prompt with no versions cannot resolve "latest"
-    repo.create_prompt(SEED_PROJECT_ID, "empty-prompt")
+    await repo.create_prompt(SEED_PROJECT_ID, "empty-prompt")
     with pytest.raises(NotFoundError):
         await comparison_service.compare_versions(
             SEED_PROJECT_ID, "empty-prompt", "latest", "latest"
@@ -250,40 +256,36 @@ async def test_compare_rejects_invalid_direct_service_inputs(
 
 
 @pytest.mark.asyncio
-async def test_compare_maps_repository_failures_to_domain_errors():
-    repo = MagicMock(wraps=MockPromptRepository())
-    repo.get_prompt.side_effect = RepositoryError("storage unavailable")
-    service = PromptComparisonService(repo)
+async def test_compare_maps_repository_failures_to_domain_errors(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = MockPromptRepository()
+    monkeypatch.setattr(
+        repo,
+        "get_prompt",
+        AsyncMock(side_effect=RepositoryError("storage unavailable")),
+    )
+    service = PromptComparisonService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(ConflictError):
         await service.compare_versions(SEED_PROJECT_ID, "code-reviewer", "1", "2")
 
 
 @pytest.mark.asyncio
-async def test_compare_rejects_version_from_wrong_prompt_scope():
+async def test_compare_rejects_version_from_wrong_prompt_scope(
+    monkeypatch: pytest.MonkeyPatch,
+):
     repo = MockPromptRepository()
     original = repo.get_prompt_version
 
-    def wrong_scope_version(*args, **kwargs):
-        version = original(*args, **kwargs)
+    async def wrong_scope_version(*args: Any, **kwargs: Any):
+        version = await original(*args, **kwargs)
         if version is None:
             return None
-        return version.__class__(
-            id=version.id,
-            prompt_id=uuid4(),
-            project_id=version.project_id,
-            prompt_name=version.prompt_name,
-            version_number=version.version_number,
-            template=version.template,
-            config=version.config,
-            change_summary=version.change_summary,
-            created_by=version.created_by,
-            created_by_type=version.created_by_type,
-            created_at=version.created_at,
-        )
+        return replace(version, prompt_id=uuid4())
 
-    repo.get_prompt_version = wrong_scope_version
-    service = PromptComparisonService(repo)
+    monkeypatch.setattr(repo, "get_prompt_version", wrong_scope_version)
+    service = PromptComparisonService(MockUnitOfWork(prompts=repo))
 
     with pytest.raises(BadRequestError):
         await service.compare_versions(SEED_PROJECT_ID, "code-reviewer", "1", "2")
@@ -292,7 +294,7 @@ async def test_compare_rejects_version_from_wrong_prompt_scope():
 @pytest.mark.asyncio
 async def test_identical_comparison_is_repeatable_and_does_not_mutate_repository():
     repo = MockPromptRepository()
-    service = PromptComparisonService(repo)
+    service = PromptComparisonService(MockUnitOfWork(prompts=repo))
 
     first = await service.compare_versions(
         SEED_PROJECT_ID, "welcome-email", "production", "1"
@@ -302,7 +304,9 @@ async def test_identical_comparison_is_repeatable_and_does_not_mutate_repository
     )
 
     assert first.model_dump() == second.model_dump()
-    assert repo.get_latest_version_number(SEED_PROJECT_ID, "welcome-email") == 1
+    latest = await repo.get_latest_prompt_version(SEED_PROJECT_ID, "welcome-email")
+    assert latest is not None
+    assert latest.version_number == 1
 
 
 @pytest.mark.asyncio
@@ -321,8 +325,8 @@ async def test_compare_config_diff_distinguishes_bool_from_int(
     repo: MockPromptRepository,
     comparison_service: PromptComparisonService,
 ):
-    repo.create_prompt(SEED_PROJECT_ID, "bool-int-diff")
-    repo.create_prompt_version(
+    await repo.create_prompt(SEED_PROJECT_ID, "bool-int-diff")
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="bool-int-diff",
         template="Same template",
@@ -334,7 +338,7 @@ async def test_compare_config_diff_distinguishes_bool_from_int(
         created_by=SEED_OWNER_ID,
         created_by_type="user",
     )
-    repo.create_prompt_version(
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="bool-int-diff",
         template="Same template",
@@ -374,8 +378,8 @@ async def test_compare_detects_trailing_newline_and_crlf_as_whitespace_only_chan
     base_template: str,
     target_template: str,
 ):
-    repo.create_prompt(SEED_PROJECT_ID, "ws-diff")
-    repo.create_prompt_version(
+    await repo.create_prompt(SEED_PROJECT_ID, "ws-diff")
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="ws-diff",
         template=base_template,
@@ -383,7 +387,7 @@ async def test_compare_detects_trailing_newline_and_crlf_as_whitespace_only_chan
         created_by=SEED_OWNER_ID,
         created_by_type="user",
     )
-    repo.create_prompt_version(
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="ws-diff",
         template=target_template,
@@ -409,8 +413,8 @@ async def test_compare_does_not_split_on_unicode_line_separator(
     repo: MockPromptRepository,
     comparison_service: PromptComparisonService,
 ):
-    repo.create_prompt(SEED_PROJECT_ID, "unicode-sep")
-    repo.create_prompt_version(
+    await repo.create_prompt(SEED_PROJECT_ID, "unicode-sep")
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="unicode-sep",
         template="Line 1\u2028Line 2",
@@ -418,7 +422,7 @@ async def test_compare_does_not_split_on_unicode_line_separator(
         created_by=SEED_OWNER_ID,
         created_by_type="user",
     )
-    repo.create_prompt_version(
+    await repo.create_prompt_version(
         project_id=SEED_PROJECT_ID,
         prompt_name="unicode-sep",
         template="Line 1\nLine 2",

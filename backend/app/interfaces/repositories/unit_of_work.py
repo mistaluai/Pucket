@@ -1,5 +1,6 @@
 from types import TracebackType
 from typing import Protocol, Self
+from app.interfaces.repositories.prompt_repository import PromptRepositoryProtocol
 
 
 class UnitOfWorkProtocol(Protocol):
@@ -9,6 +10,8 @@ class UnitOfWorkProtocol(Protocol):
     Repository attributes are extended incrementally as each async slice lands.
     """
 
+    @property
+    def prompts(self) -> PromptRepositoryProtocol: ...
     async def __aenter__(self) -> Self: ...
 
     async def __aexit__(

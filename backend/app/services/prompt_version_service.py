@@ -1,44 +1,40 @@
 from typing import Any
 from uuid import UUID
 
-from app.models.constants import ActorType
+from app.interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+from app.interfaces.security.auth_security import ClockProtocol
 from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.models.constants import ActorType
+from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.schemas.common import PaginatedResponse, build_pagination
 from app.schemas.prompt_version import (
     CreatePromptVersionRequest,
     PromptVersionResponse,
     PromptVersionSummary,
 )
-
+from app.security.clock import SystemClock
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
-
-
 from app.services.validators import (
     validate_actor_type,
+    validate_label,
     validate_non_blank_str,
     validate_pagination,
     validate_positive_int,
     validate_slug,
-    validate_label,
     validate_uuid,
 )
 
-from app.interfaces.security.auth_security import ClockProtocol
-from app.security.clock import SystemClock
-from app.interfaces.repositories.errors import DuplicateEntityError
-from app.models.prompt import PromptRecord, PromptVersionRecord
-
 
 class PromptVersionService(PromptVersionServiceProtocol):
-    """Production prompt-version service using the current repository."""
+    """Storage-agnostic prompt-version service coordinating operations via UnitOfWork."""
 
     def __init__(
         self,
-        repository: MockPromptRepository,
+        uow: UnitOfWorkProtocol,
         clock: ClockProtocol | None = None,
     ) -> None:
-        self._repository = repository
+        self._uow = uow
         self._clock: ClockProtocol = clock or SystemClock()
 
     @staticmethod
@@ -62,21 +58,21 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
         return template, config, change_summary
 
-    def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
-        prompt = self._repository.get_prompt(project_id, prompt_name)
+    async def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
+        prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
             )
         return prompt
 
-    def _get_version_record(
+    async def _get_version_record(
         self,
         project_id: UUID,
         prompt_name: str,
         version_number: int,
     ) -> PromptVersionRecord:
-        version = self._repository.get_prompt_version(
+        version = await self._uow.prompts.get_prompt_version(
             project_id=project_id,
             prompt_name=prompt_name,
             version_number=version_number,
@@ -127,32 +123,35 @@ class PromptVersionService(PromptVersionServiceProtocol):
         created_by = validate_uuid(created_by, "Created by")
         created_by_type = validate_actor_type(created_by_type)
         template, config, change_summary = self._validate_create_request(request)
-        prompt = self._require_prompt(project_id, prompt_name)
-        if prompt.archived:
-            raise ConflictError(
-                f"Cannot add versions to archived prompt '{prompt_name}'."
-            )
 
-        try:
-            new_version = self._repository.create_prompt_version(
-                project_id=project_id,
-                prompt_name=prompt_name,
-                template=template,
-                config=config,
-                change_summary=change_summary,
-                created_by=created_by,
-                created_by_type=created_by_type,
-                created_at=self._clock.now(),
-            )
-        except KeyError as exc:
-            raise NotFoundError(
-                f"Prompt '{prompt_name}' not found in project '{project_id}'."
-            ) from exc
-        except DuplicateEntityError as exc:
-            raise ConflictError(
-                f"Version conflict while creating a new version for prompt "
-                f"'{prompt_name}' in project '{project_id}'. Please retry."
-            ) from exc
+        async with self._uow:
+            prompt = await self._require_prompt(project_id, prompt_name)
+            if prompt.archived:
+                raise ConflictError(
+                    f"Cannot add versions to archived prompt '{prompt_name}'."
+                )
+
+            try:
+                new_version = await self._uow.prompts.create_prompt_version(
+                    project_id=project_id,
+                    prompt_name=prompt_name,
+                    template=template,
+                    config=config,
+                    change_summary=change_summary,
+                    created_by=created_by,
+                    created_by_type=created_by_type,
+                    created_at=self._clock.now(),
+                )
+            except KeyError as exc:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                ) from exc
+            except DuplicateEntityError as exc:
+                raise ConflictError(
+                    f"Version conflict while creating a new version for prompt "
+                    f"'{prompt_name}' in project '{project_id}'. Please retry."
+                ) from exc
+
         return self._to_version_response(new_version)
 
     async def get_version(
@@ -165,9 +164,13 @@ class PromptVersionService(PromptVersionServiceProtocol):
         project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         version_number = validate_positive_int(version_number, "Version number")
-        self._require_prompt(project_id, prompt_name)
 
-        version = self._get_version_record(project_id, prompt_name, version_number)
+        async with self._uow:
+            await self._require_prompt(project_id, prompt_name)
+            version = await self._get_version_record(
+                project_id, prompt_name, version_number
+            )
+
         return self._to_version_response(version)
 
     async def list_versions(
@@ -181,14 +184,15 @@ class PromptVersionService(PromptVersionServiceProtocol):
         project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         validate_pagination(page, page_size)
-        self._require_prompt(project_id, prompt_name)
 
-        versions, total_items = self._repository.list_prompt_versions(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            page=page,
-            page_size=page_size,
-        )
+        async with self._uow:
+            await self._require_prompt(project_id, prompt_name)
+            versions, total_items = await self._uow.prompts.list_prompt_versions(
+                project_id=project_id,
+                prompt_name=prompt_name,
+                page=page,
+                page_size=page_size,
+            )
 
         return PaginatedResponse(
             items=[self._to_version_summary(version) for version in versions],
@@ -205,18 +209,23 @@ class PromptVersionService(PromptVersionServiceProtocol):
         project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
         label_value = validate_label(label_value)
-        self._require_prompt(project_id, prompt_name)
 
-        labels = self._repository.get_labels_for_prompt(
-            project_id=project_id,
-            prompt_name=prompt_name,
-        )
-        version_number = labels.get(label_value)
-        if version_number is None:
-            raise NotFoundError(
-                f"Label '{label_value}' not found for prompt '{prompt_name}' "
-                f"in project '{project_id}'."
+        async with self._uow:
+            await self._require_prompt(project_id, prompt_name)
+
+            version_number = await self._uow.prompts.get_label_version(
+                project_id=project_id,
+                prompt_name=prompt_name,
+                label_value=label_value,
+            )
+            if version_number is None:
+                raise NotFoundError(
+                    f"Label '{label_value}' not found for prompt '{prompt_name}' "
+                    f"in project '{project_id}'."
+                )
+
+            version = await self._get_version_record(
+                project_id, prompt_name, version_number
             )
 
-        version = self._get_version_record(project_id, prompt_name, version_number)
         return self._to_version_response(version)

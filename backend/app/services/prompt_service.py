@@ -1,12 +1,12 @@
 from typing import Any, Dict, List
 from uuid import UUID
 
+from app.interfaces.repositories.errors import DuplicateEntityError
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.security.auth_security import ClockProtocol
-from app.models.constants import ActorType
-from app.security.clock import SystemClock
-
 from app.interfaces.services.prompt_service import PromptServiceProtocol
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.models.constants import ActorType
+from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.schemas.common import PaginatedResponse, build_pagination
 from app.schemas.prompts import (
     ArchivePromptResponse,
@@ -14,6 +14,7 @@ from app.schemas.prompts import (
     PromptSummaryResponse,
     PromptVersionSnapshot,
 )
+from app.security.clock import SystemClock
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.validators import (
     validate_actor_type,
@@ -23,24 +24,17 @@ from app.services.validators import (
     validate_slug,
     validate_uuid,
 )
-from app.interfaces.repositories.errors import DuplicateEntityError
-from app.models.prompt import PromptRecord, PromptVersionRecord
 
 
 class PromptService(PromptServiceProtocol):
-    """Production prompt service using the current repository implementation.
-
-    The repository is still the in-memory repository for now, but the service
-    owns request validation, domain error translation, and response mapping so
-    those rules do not depend on FastAPI callers.
-    """
+    """Storage-agnostic prompt service coordinating operations via UnitOfWork."""
 
     def __init__(
         self,
-        repository: MockPromptRepository,
+        uow: UnitOfWorkProtocol,
         clock: ClockProtocol | None = None,
     ) -> None:
-        self._repository = repository
+        self._uow = uow
         self._clock: ClockProtocol = clock or SystemClock()
 
     @staticmethod
@@ -119,37 +113,38 @@ class PromptService(PromptServiceProtocol):
         config = self._validate_config(config)
         label_values = self._validate_label_values(labels)
 
-        if self._repository.get_prompt(project_id, name) is not None:
-            raise ConflictError(
-                f"Prompt '{name}' already exists in project '{project_id}'."
-            )
+        async with self._uow:
+            if await self._uow.prompts.get_prompt(project_id, name) is not None:
+                raise ConflictError(
+                    f"Prompt '{name}' already exists in project '{project_id}'."
+                )
 
-        now = self._clock.now()
-        try:
-            prompt = self._repository.create_prompt(
+            now = self._clock.now()
+            try:
+                prompt = await self._uow.prompts.create_prompt(
+                    project_id=project_id,
+                    name=name,
+                    created_at=now,
+                )
+            except DuplicateEntityError as exc:
+                raise ConflictError(
+                    f"Prompt '{name}' already exists in project '{project_id}'."
+                ) from exc
+
+            version = await self._uow.prompts.create_prompt_version(
                 project_id=project_id,
-                name=name,
+                prompt_name=name,
+                template=template,
+                config=config,
+                change_summary="Initial prompt version",
+                created_by=created_by,
+                created_by_type=created_by_type,
                 created_at=now,
             )
-        except DuplicateEntityError as exc:
-            raise ConflictError(
-                f"Prompt '{name}' already exists in project '{project_id}'."
-            ) from exc
-
-        version = self._repository.create_prompt_version(
-            project_id=project_id,
-            prompt_name=name,
-            template=template,
-            config=config,
-            change_summary="Initial prompt version",
-            created_by=created_by,
-            created_by_type=created_by_type,
-            created_at=now,
-        )
-        for label in label_values:
-            self._repository.upsert_label(
-                project_id, name, label, version.version_number
-            )
+            for label in label_values:
+                await self._uow.prompts.upsert_label(
+                    project_id, name, label, version.version_number
+                )
 
         assigned_labels = {label: version.version_number for label in label_values}
 
@@ -169,20 +164,26 @@ class PromptService(PromptServiceProtocol):
         project_id = validate_uuid(project_id, "Project ID")
         validate_pagination(page, page_size)
 
-        prompts, total_items = self._repository.list_prompts(
-            project_id=project_id,
-            page=page,
-            page_size=page_size,
-            include_archived=include_archived,
-        )
+        async with self._uow:
+            prompts, total_items = await self._uow.prompts.list_prompts(
+                project_id=project_id,
+                page=page,
+                page_size=page_size,
+                include_archived=include_archived,
+            )
+            labels_by_prompt = (
+                await self._uow.prompts.get_labels_for_prompts(
+                    project_id=project_id,
+                    prompt_ids=[prompt.id for prompt in prompts],
+                )
+                if prompts
+                else {}
+            )
 
         items = [
             self._to_prompt_summary(
                 prompt,
-                self._repository.get_labels_for_prompt(
-                    prompt.project_id,
-                    prompt.name,
-                ),
+                labels_by_prompt.get(prompt.id, {}),
             )
             for prompt in prompts
         ]
@@ -199,33 +200,39 @@ class PromptService(PromptServiceProtocol):
     ) -> ArchivePromptResponse:
         project_id = validate_uuid(project_id, "Project ID")
         prompt_name = validate_slug(prompt_name, "Prompt name")
-        prompt = self._repository.get_prompt(project_id, prompt_name)
-        if prompt is None:
-            raise NotFoundError(
-                f"Prompt '{prompt_name}' not found in project '{project_id}'."
-            )
 
-        active_labels = list(
-            self._repository.get_labels_for_prompt(project_id, prompt_name).keys()
-        )
-        if active_labels:
-            raise ConflictError(
-                f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
-            )
+        async with self._uow:
+            prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+            if prompt is None:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                )
 
-        archived_prompt = self._repository.archive_prompt(
-            project_id=project_id,
-            prompt_name=prompt_name,
-            archived_at=self._clock.now(),
-        )
-        if archived_prompt is None:
-            raise NotFoundError(
-                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            active_labels = list(
+                (
+                    await self._uow.prompts.get_labels_for_prompt(
+                        project_id, prompt_name
+                    )
+                ).keys()
             )
-        if archived_prompt.archived_at is None:
-            raise RuntimeError(
-                f"Repository returned an archived prompt without archived_at: '{prompt_name}'."
+            if active_labels:
+                raise ConflictError(
+                    f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
+                )
+
+            archived_prompt = await self._uow.prompts.archive_prompt(
+                project_id=project_id,
+                prompt_name=prompt_name,
+                archived_at=self._clock.now(),
             )
+            if archived_prompt is None:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                )
+            if archived_prompt.archived_at is None:
+                raise RuntimeError(
+                    f"Repository returned an archived prompt without archived_at: '{prompt_name}'."
+                )
 
         return ArchivePromptResponse(
             status="archived",

@@ -1,19 +1,22 @@
 from datetime import datetime, timezone
 from uuid import UUID
+
 import pytest
 
 from app.core.dependencies import (
     get_prompt_repository,
     get_prompt_service,
     get_prompt_version_service,
+    get_unit_of_work,
 )
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.prompt_version import CreatePromptVersionRequest
 from app.services.errors import ConflictError, NotFoundError
 from app.services.prompt_service import PromptService
 from app.services.prompt_version_service import PromptVersionService
-from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 PROJ_ALPHA_ID = UUID("77777777-7777-7777-7777-777777777710")
 PROJ_MISSING_ID = UUID("77777777-7777-7777-7777-777777777711")
@@ -28,7 +31,10 @@ def repo() -> MockPromptRepository:
 
 @pytest.fixture()
 def services(repo: MockPromptRepository) -> tuple[PromptService, PromptVersionService]:
-    return PromptService(repo), PromptVersionService(repo)
+    return (
+        PromptService(MockUnitOfWork(prompts=repo)),
+        PromptVersionService(MockUnitOfWork(prompts=repo)),
+    )
 
 
 # --- Dependency Injection ---
@@ -37,16 +43,21 @@ def services(repo: MockPromptRepository) -> tuple[PromptService, PromptVersionSe
 def test_dependency_injection_shares_same_repository_instance():
     repo_a = get_prompt_repository()
     repo_b = get_prompt_repository()
-    prompt_svc = get_prompt_service()
-    version_svc = get_prompt_version_service()
+    uow_a = get_unit_of_work()
+    uow_b = get_unit_of_work()
+    prompt_svc = get_prompt_service(uow=uow_a)
+    version_svc = get_prompt_version_service(uow=uow_b)
 
     assert isinstance(prompt_svc, PromptService)
     assert isinstance(version_svc, PromptVersionService)
 
     assert repo_a is repo_b
-    assert prompt_svc._repository is repo_a
-    assert version_svc._repository is repo_a
-    assert prompt_svc._repository is version_svc._repository
+    assert uow_a is not uow_b
+    assert prompt_svc._uow is uow_a
+    assert version_svc._uow is uow_b
+    assert prompt_svc._uow.prompts is repo_a
+    assert version_svc._uow.prompts is repo_a
+    assert prompt_svc._uow.prompts is version_svc._uow.prompts
 
 
 # --- Seed Data Consistency ---
@@ -320,20 +331,21 @@ async def test_archive_prompt_preserves_version_history_and_respects_active_labe
         await prompt_svc.archive_prompt(SEED_PROJECT_ID, "welcome-email")
 
 
-def test_archive_prompt_is_idempotent_and_preserves_timestamps(
+@pytest.mark.asyncio
+async def test_archive_prompt_is_idempotent_and_preserves_timestamps(
     repo: MockPromptRepository,
 ):
     first_ts = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
     second_ts = datetime(2026, 12, 10, 13, 0, tzinfo=timezone.utc)
 
-    first = repo.archive_prompt(
+    first = await repo.archive_prompt(
         SEED_PROJECT_ID, "draft-classifier", archived_at=first_ts
     )
     assert first is not None
     assert first.archived_at == first_ts
     assert first.updated_at == first_ts
 
-    second = repo.archive_prompt(
+    second = await repo.archive_prompt(
         SEED_PROJECT_ID, "draft-classifier", archived_at=second_ts
     )
     assert second is not None
