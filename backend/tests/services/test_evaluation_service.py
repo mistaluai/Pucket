@@ -1,16 +1,20 @@
 from datetime import datetime, timedelta, timezone
+from typing import Any, cast
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 import pytest
 
 from app.core.dependencies import (
     get_evaluation_repository,
     get_evaluation_service,
+    get_unit_of_work,
 )
 from app.repositories.mock.evaluation_mock_repository import (
+    MockEvaluationRepository,
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
-    MockEvaluationRepository,
 )
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import (
@@ -18,9 +22,7 @@ from app.repositories.mock.prompt_mock_repository import (
     SEED_REVIEWER_V2_ID,
     SEED_WELCOME_V1_ID,
 )
-
-PROJ_A_ID = UUID("77777777-7777-7777-7777-777777777720")
-OTHER_PROJECT_ID = UUID("77777777-7777-7777-7777-777777777721")
+from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.evaluations import (
     CreateEvaluationSchemaRequest,
     CreateRunRequest,
@@ -29,8 +31,8 @@ from app.schemas.evaluations import (
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from app.services.evaluation_service import EvaluationService
 
-from pydantic import ValidationError
-from typing import Any, cast
+PROJ_A_ID = UUID("77777777-7777-7777-7777-777777777720")
+OTHER_PROJECT_ID = UUID("77777777-7777-7777-7777-777777777721")
 
 
 @pytest.fixture()
@@ -45,15 +47,24 @@ def eval_repo(prompt_repo: MockPromptRepository) -> MockEvaluationRepository:
 
 @pytest.fixture()
 def evaluation_service(eval_repo: MockEvaluationRepository) -> EvaluationService:
-    return EvaluationService(eval_repo)
+    return EvaluationService(MockUnitOfWork(evaluations=eval_repo))
 
 
-def test_dependency_injection_shares_same_repository_instance():
+def test_dependency_injection_wires_per_request_uow_and_shared_clock():
     repo = get_evaluation_repository()
-    service = get_evaluation_service()
+    uow_a = get_unit_of_work()
+    uow_b = get_unit_of_work()
+    svc_a = get_evaluation_service(uow=uow_a)
+    svc_b = get_evaluation_service(uow=uow_b)
 
-    assert isinstance(service, EvaluationService)
-    assert service._repository is repo
+    assert isinstance(svc_a, EvaluationService)
+    assert isinstance(svc_b, EvaluationService)
+    assert uow_a is not uow_b
+    assert svc_a._uow is uow_a
+    assert svc_b._uow is uow_b
+    assert svc_a._uow.evaluations is repo
+    assert svc_b._uow.evaluations is repo
+    assert svc_a._clock is svc_b._clock
 
 
 # --- Evaluation Schemas ---
@@ -115,6 +126,34 @@ async def test_schema_lifecycle_create_update_and_archive(
 
 
 @pytest.mark.asyncio
+async def test_list_schemas_batches_latest_versions_in_single_call(
+    monkeypatch: pytest.MonkeyPatch,
+    eval_repo: MockEvaluationRepository,
+    evaluation_service: EvaluationService,
+):
+    await evaluation_service.create_schema(
+        project_id=PROJ_A_ID,
+        request=CreateEvaluationSchemaRequest(name="first", fields={"v": 1}),
+    )
+    await evaluation_service.create_schema(
+        project_id=PROJ_A_ID,
+        request=CreateEvaluationSchemaRequest(name="second", fields={"v": 2}),
+    )
+
+    batch_spy = AsyncMock(wraps=eval_repo.get_latest_schema_versions)
+    single_spy = AsyncMock(wraps=eval_repo.get_schema_version)
+    monkeypatch.setattr(eval_repo, "get_latest_schema_versions", batch_spy)
+    monkeypatch.setattr(eval_repo, "get_schema_version", single_spy)
+
+    result = await evaluation_service.list_schemas(PROJ_A_ID)
+
+    assert [item.name for item in result.items] == ["first", "second"]
+    assert [item.fields for item in result.items] == [{"v": 1}, {"v": 2}]
+    batch_spy.assert_awaited_once()
+    single_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_update_schema_duplicate_name_does_not_create_orphan_version(
     evaluation_service: EvaluationService,
 ):
@@ -138,6 +177,34 @@ async def test_update_schema_duplicate_name_does_not_create_orphan_version(
     assert unchanged.name == "second"
     assert unchanged.latest_version == 1
     assert unchanged.fields == {"v": 1}
+
+
+@pytest.mark.asyncio
+async def test_update_schema_rolls_back_rename_when_version_creation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    eval_repo: MockEvaluationRepository,
+    evaluation_service: EvaluationService,
+):
+    created = await evaluation_service.create_schema(
+        project_id=PROJ_A_ID,
+        request=CreateEvaluationSchemaRequest(name="atomic-schema", fields={"v": 1}),
+    )
+    monkeypatch.setattr(
+        eval_repo,
+        "create_schema_version",
+        AsyncMock(side_effect=RuntimeError("version write failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="version write failed"):
+        await evaluation_service.update_schema(
+            project_id=PROJ_A_ID,
+            schema_id=created.id,
+            request=UpdateEvaluationSchemaRequest(name="renamed", fields={"v": 2}),
+        )
+
+    persisted = await evaluation_service.get_schema(PROJ_A_ID, created.id)
+    assert persisted.name == "atomic-schema"
+    assert persisted.latest_version == 1
 
 
 @pytest.mark.asyncio
@@ -263,9 +330,9 @@ async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
         payload_retention=timedelta(hours=1),
         prompt_repository=prompt_repo,
     )
-    service = EvaluationService(repo)
+    service = EvaluationService(MockUnitOfWork(evaluations=repo))
 
-    expired_run = repo.create_run(
+    expired_run = await repo.create_run(
         project_id=SEED_PROJECT_ID,
         prompt_version_id=SEED_WELCOME_V1_ID,
         source="sdk",
@@ -376,22 +443,25 @@ async def test_run_schema_filter_requires_schema_ownership(
 
 @pytest.mark.asyncio
 async def test_schema_repository_failures_are_translated(
+    eval_repo: MockEvaluationRepository,
     evaluation_service: EvaluationService,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    def fail_archive(*args, **kwargs):
-        raise ValueError("archive state conflict")
-
-    def fail_restore(*args, **kwargs):
-        raise KeyError("schema disappeared")
-
-    monkeypatch.setattr(evaluation_service._repository, "update_schema", fail_archive)
+    monkeypatch.setattr(
+        eval_repo,
+        "update_schema",
+        AsyncMock(side_effect=ValueError("archive state conflict")),
+    )
     with pytest.raises(ConflictError, match="archive state conflict"):
         await evaluation_service.archive_schema(
             SEED_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID
         )
 
-    monkeypatch.setattr(evaluation_service._repository, "restore_schema", fail_restore)
+    monkeypatch.setattr(
+        eval_repo,
+        "restore_schema",
+        AsyncMock(side_effect=KeyError("schema disappeared")),
+    )
     with pytest.raises(NotFoundError, match="not found"):
         await evaluation_service.restore_schema(
             SEED_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID

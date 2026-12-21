@@ -49,8 +49,6 @@ _mock_evaluation_repository = MockEvaluationRepository(
     prompt_repository=_mock_prompt_repository
 )
 
-_evaluation_service = EvaluationService(_mock_evaluation_repository)
-
 
 def get_auth_repository() -> MockAuthRepository:
     """Return the shared in-memory auth repository instance."""
@@ -83,6 +81,7 @@ def get_unit_of_work() -> UnitOfWorkProtocol:
         auth=_mock_auth_repository,
         projects=_mock_project_repository,
         prompts=_mock_prompt_repository,
+        evaluations=_mock_evaluation_repository,
     )
 
 
@@ -140,9 +139,11 @@ def get_prompt_comparison_service(
     return PromptComparisonService(uow)
 
 
-def get_evaluation_service() -> EvaluationServiceProtocol:
-    """Return the shared EvaluationService instance."""
-    return _evaluation_service
+def get_evaluation_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> EvaluationServiceProtocol:
+    """Return an EvaluationService bound to the request's UnitOfWork."""
+    return EvaluationService(uow=uow, clock=_system_clock)
 
 
 async def get_current_user(
