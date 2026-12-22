@@ -1,4 +1,5 @@
 from uuid import UUID
+import logging
 
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.prompt_label_service import PromptLabelServiceProtocol
@@ -15,6 +16,8 @@ from app.services.validators import (
     validate_slug,
     validate_uuid,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class PromptLabelService(PromptLabelServiceProtocol):
@@ -85,6 +88,14 @@ class PromptLabelService(PromptLabelServiceProtocol):
                     f"Prompt '{prompt_name}' not found in project '{project_id}'."
                 ) from exc
 
+        logger.info(
+            "Prompt label %s: project_id=%s prompt_name=%s label=%s version=%s",
+            "assigned" if created else "updated",
+            project_id,
+            prompt_name,
+            label_value,
+            version_number,
+        )
         return AssignPromptLabelResponse(
             status="assigned" if created else "updated",
             project_id=project_id,
@@ -118,6 +129,12 @@ class PromptLabelService(PromptLabelServiceProtocol):
                     f"'{prompt_name}' in project '{project_id}'."
                 )
 
+        logger.info(
+            "Prompt label deleted: project_id=%s prompt_name=%s label=%s",
+            project_id,
+            prompt_name,
+            label_value,
+        )
         return DeletePromptLabelResponse(
             status="deleted",
             project_id=project_id,

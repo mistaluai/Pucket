@@ -2,6 +2,7 @@ import asyncio
 from concurrent.futures import Executor, ThreadPoolExecutor
 from datetime import timedelta
 import hashlib
+import logging
 import secrets
 from typing import Any, Callable, TypeVar
 from weakref import WeakKeyDictionary
@@ -28,6 +29,7 @@ from app.services.validators import normalize_email, validate_email
 _T = TypeVar("_T")
 _DUMMY_HASH_BY_HASHER: WeakKeyDictionary[object, str] = WeakKeyDictionary()
 _DEFAULT_HASHER_EXECUTOR: ThreadPoolExecutor | None = None
+logger = logging.getLogger(__name__)
 
 
 def _get_default_hasher_executor() -> ThreadPoolExecutor:
@@ -147,6 +149,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         async with self._uow:
             existing_user = await self._uow.auth.get_by_email(normalized_email)
         if existing_user is not None:
+            logger.warning("Registration rejected: email already registered")
             raise ConflictError("Email already registered")
 
         password_hash = await self._run_hasher(
@@ -161,7 +164,9 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
                     created_at=self._clock.now(),
                 )
         except DuplicateEntityError as exc:
+            logger.warning("Registration rejected by repository: email already registered")
             raise ConflictError("Email already registered") from exc
+        logger.info("User registered: user_id=%s", user.id)
         return self._public_user(user)
 
     async def login(self, email: str, password: str) -> TokenResponse:
@@ -184,6 +189,10 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             password_hash,
         )
         if user is None or not valid_password or not user.is_active:
+            logger.warning(
+                "Login failed: invalid credentials or inactive user email=%s",
+                normalized_email,
+            )
             raise UnauthorizedError("Invalid email or password")
 
         token = self._token_generator.generate()
@@ -195,6 +204,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
                 expires_at=now + self._access_token_ttl,
                 created_at=now,
             )
+        logger.info("Login succeeded: user_id=%s", user.id)
         return TokenResponse(access_token=token, token_type="bearer")
 
     async def resolve_token(self, token: str) -> UserRecord:
@@ -210,10 +220,12 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
                 or session.revoked_at is not None
                 or session.expires_at <= now
             ):
+                logger.warning("Token resolution failed: invalid, expired, or revoked token")
                 raise UnauthorizedError("Invalid or expired token")
             user = await self._uow.auth.get_by_id(session.user_id)
 
         if user is None or not user.is_active:
+            logger.warning("Token resolution failed: missing or inactive user")
             raise UnauthorizedError("Invalid or expired token")
         return user
 

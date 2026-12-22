@@ -1,4 +1,5 @@
 from typing import Any
+import logging
 from uuid import UUID
 
 from app.interfaces.repositories.errors import DuplicateEntityError
@@ -24,6 +25,8 @@ from app.services.validators import (
     validate_slug,
     validate_uuid,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class PromptVersionService(PromptVersionServiceProtocol):
@@ -152,6 +155,13 @@ class PromptVersionService(PromptVersionServiceProtocol):
                     f"'{prompt_name}' in project '{project_id}'. Please retry."
                 ) from exc
 
+        logger.info(
+            "Prompt version created: project_id=%s prompt_name=%s version=%s created_by=%s",
+            project_id,
+            prompt_name,
+            new_version.version_number,
+            created_by,
+        )
         return self._to_version_response(new_version)
 
     async def get_version(

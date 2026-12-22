@@ -1,4 +1,5 @@
 import copy
+import logging
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any, Optional, cast
@@ -29,6 +30,8 @@ from app.schemas.evaluations import (
 from app.security.clock import SystemClock
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from app.services.validators import validate_non_blank_str, validate_uuid
+
+logger = logging.getLogger(__name__)
 
 
 class EvaluationService(EvaluationServiceProtocol):
@@ -166,6 +169,12 @@ class EvaluationService(EvaluationServiceProtocol):
                     f"Evaluation schema '{request.name}' already exists in project '{project_id}'."
                 ) from exc
 
+        logger.info(
+            "Evaluation schema created: project_id=%s schema_id=%s version=%s",
+            project_id,
+            schema.id,
+            schema.latest_version,
+        )
         return EvaluationSchemaResponse(
             id=schema.id,
             project_id=schema.project_id,
@@ -279,6 +288,12 @@ class EvaluationService(EvaluationServiceProtocol):
                     updated_at=latest_version.created_at,
                 )
 
+        logger.info(
+            "Evaluation schema updated: project_id=%s schema_id=%s version=%s",
+            project_id,
+            schema_id,
+            schema.latest_version,
+        )
         return self._build_schema_response(schema, latest_version)
 
     async def archive_schema(
@@ -305,6 +320,11 @@ class EvaluationService(EvaluationServiceProtocol):
                     f"Repository returned an archived evaluation schema without archived_at: '{schema_id}'."
                 )
 
+        logger.info(
+            "Evaluation schema archived: project_id=%s schema_id=%s",
+            project_id,
+            schema_id,
+        )
         return ArchiveEvaluationSchemaResponse(
             status="archived",
             project_id=archived.project_id,
@@ -329,7 +349,13 @@ class EvaluationService(EvaluationServiceProtocol):
                 raise NotFoundError(
                     f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
                 )
-            return await self._to_schema_response(restored)
+            response = await self._to_schema_response(restored)
+        logger.info(
+            "Evaluation schema restored: project_id=%s schema_id=%s",
+            project_id,
+            schema_id,
+        )
+        return response
 
     async def create_run(
         self, project_id: UUID, request: CreateRunRequest
@@ -401,6 +427,15 @@ class EvaluationService(EvaluationServiceProtocol):
             except DuplicateEntityError as exc:
                 raise ConflictError(str(exc)) from exc
 
+        logger.info(
+            "Prompt run recorded: project_id=%s run_id=%s prompt_version_id=%s status=%s source=%s model=%s",
+            project_id,
+            run.id,
+            prompt_version_id,
+            run.status,
+            run.source,
+            run.model,
+        )
         return self._to_run_response(run)
 
     async def list_runs(
@@ -474,6 +509,11 @@ class EvaluationService(EvaluationServiceProtocol):
         async with self._uow:
             run = await self._require_run(project_id, run_id)
             if self._clock.now() >= run.created_at + self._payload_retention:
+                logger.warning(
+                    "Run payload expired: project_id=%s run_id=%s",
+                    project_id,
+                    run_id,
+                )
                 raise GoneError(f"Payload for run '{run_id}' has expired.")
             payload = await self._uow.evaluations.get_run_payload(
                 project_id,
@@ -481,6 +521,11 @@ class EvaluationService(EvaluationServiceProtocol):
             )
 
         if payload is None:
+            logger.warning(
+                "Run payload missing: project_id=%s run_id=%s",
+                project_id,
+                run_id,
+            )
             raise NotFoundError(
                 f"Payload for run '{run_id}' not found in project '{project_id}'."
             )
