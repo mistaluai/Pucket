@@ -5,6 +5,12 @@ from app.models.evaluation import (
     RunPayloadRecord,
     RunRecord,
 )
+from app.models.experiment import (
+    ExperimentStatus,
+    FallbackType,
+    PromptExperimentRecord,
+    PromptExperimentVariantRecord,
+)
 from app.models.project import (
     ROLE_RANK,
     ProjectMemberRecord,
@@ -26,6 +32,10 @@ __all__ = [
     "ROLE_RANK",
     "RunPayloadRecord",
     "RunRecord",
+    "ExperimentStatus",
+    "FallbackType",
+    "PromptExperimentRecord",
+    "PromptExperimentVariantRecord",
     "SessionRecord",
     "UNSET",
     "UnsetType",

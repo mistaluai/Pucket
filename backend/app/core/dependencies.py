@@ -20,6 +20,7 @@ from app.models.auth import UserRecord
 from app.models.project import ProjectMemberRecord, ProjectRole
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
+from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
 from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.unit_of_work import MockUnitOfWork
@@ -47,6 +48,9 @@ _mock_auth_repository = MockAuthRepository()
 _mock_project_repository = MockProjectRepository()
 _mock_prompt_repository = MockPromptRepository()
 _mock_evaluation_repository = MockEvaluationRepository(
+    prompt_repository=_mock_prompt_repository
+)
+_mock_experiment_repository = MockExperimentRepository(
     prompt_repository=_mock_prompt_repository
 )
 
@@ -79,6 +83,11 @@ def get_evaluation_repository() -> MockEvaluationRepository:
     return _mock_evaluation_repository
 
 
+def get_experiment_repository() -> MockExperimentRepository:
+    """Return the shared in-memory experiment repository instance."""
+    return _mock_experiment_repository
+
+
 def get_project_authorizer() -> ProjectAuthorizer:
     """Return the shared ProjectAuthorizer policy instance."""
     return _project_authorizer
@@ -91,6 +100,7 @@ def get_unit_of_work() -> UnitOfWorkProtocol:
         projects=_mock_project_repository,
         prompts=_mock_prompt_repository,
         evaluations=_mock_evaluation_repository,
+        experiments=_mock_experiment_repository,
     )
 
 

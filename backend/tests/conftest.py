@@ -13,6 +13,7 @@ from app.core.dependencies import (  # noqa: E402
     get_project_repository,
     get_prompt_repository,
     get_evaluation_repository,
+    get_experiment_repository,
 )
 from app.main import app  # noqa: E402
 
@@ -24,11 +25,13 @@ def reset_mock_repository():
     get_auth_repository().reset()
     get_project_repository().reset()
     get_evaluation_repository().reset()
+    get_experiment_repository().reset()
     yield
     get_prompt_repository().reset()
     get_auth_repository().reset()
     get_project_repository().reset()
     get_evaluation_repository().reset()
+    get_experiment_repository().reset()
 
 
 @pytest.fixture()
