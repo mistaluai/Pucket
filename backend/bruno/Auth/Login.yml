@@ -16,6 +16,11 @@ http:
   auth: inherit
 
 runtime:
+  variables:
+    - name: login_email
+      value: new_user@example.com
+    - name: login_password
+      value: l1l2l3l4
   scripts:
     - type: after-response
       code: |-

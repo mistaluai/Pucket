@@ -5,14 +5,23 @@ info:
 
 http:
   method: PUT
-  url: "{{baseUrl}}/projects/{{project_id}}/prompts/{{prompt_name}}/labels/{{label_value}}"
+  url: http://localhost:8000/projects/{{projectId}}/prompts/{{promptName}}/labels/{{labelValue}}
   body:
     type: json
     data: |-
       {
-        "version_number": 1
+          "version_number": 2
       }
   auth: inherit
+
+runtime:
+  variables:
+    - name: projectId
+      value: 580c22ad-edd4-4e82-9ccb-02955b52fc7c
+    - name: promptName
+      value: code-reviewer
+    - name: labelValue
+      value: prod
 
 settings:
   encodeUrl: true

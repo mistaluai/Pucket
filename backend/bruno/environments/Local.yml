@@ -36,3 +36,12 @@ variables:
   - name: prompt_version_id
     value: 66666666-6666-6666-6666-666666666601
     description: ""
+  - name: experiment_id
+    value: 55555555-5555-5555-5555-555555555551
+    description: ""
+  - name: experiment_status
+    value: running
+    description: ""
+  - name: assignment_key
+    value: customer-123
+    description: ""
