@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.middleware import RequestBodySizeLimitMiddleware, RequestLoggingMiddleware
 from app.routers.auth import router as auth_router
 from app.routers.evaluations import router as evaluations_router
+from app.routers.experiments import router as experiments_router
 from app.routers.labels import router as labels_router
 from app.routers.projects import router as projects_router
 from app.routers.prompt_version import router as prompt_version_router
@@ -133,6 +134,7 @@ def register_routes(application: FastAPI) -> None:
     application.include_router(prompt_version_router)
     application.include_router(labels_router)
     application.include_router(evaluations_router)
+    application.include_router(experiments_router)
     application.include_router(auth_router)
 
 

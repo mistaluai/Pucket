@@ -83,9 +83,9 @@ class MockExperimentRepository:
             prompt_name="code-reviewer",
             name="code-reviewer-instructions",
             status="running",
-            fallback_type="label",
-            fallback_version_id=None,
-            fallback_label="production",
+            fallback_type="version",
+            fallback_version_id=SEED_REVIEWER_V1_ID,
+            fallback_label=None,
             created_at=now,
             updated_at=now,
         )

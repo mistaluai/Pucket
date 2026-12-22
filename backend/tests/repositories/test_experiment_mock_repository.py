@@ -19,8 +19,8 @@ async def test_seeded_experiment_has_two_same_prompt_variants_and_full_allocatio
     assert experiment is not None
     assert experiment.prompt_name == "code-reviewer"
     assert experiment.status == "running"
-    assert experiment.fallback_type == "label"
-    assert experiment.fallback_label == "production"
+    assert experiment.fallback_type == "version"
+    assert experiment.fallback_version_id is not None
     assert len(variants) == 2
     assert {variant.version_number for variant in variants} == {1, 2}
     assert sum(variant.traffic_weight for variant in variants) == 100

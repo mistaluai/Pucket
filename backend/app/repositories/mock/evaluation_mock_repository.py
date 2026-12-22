@@ -81,6 +81,7 @@ class MockEvaluationRepository:
             created_at=record.created_at,
             project_id=record.project_id,
             prompt_version_id=record.prompt_version_id,
+            experiment_id=record.experiment_id,
             evaluation_schema_id=record.evaluation_schema_id,
             evaluation_schema_version=record.evaluation_schema_version,
             api_key_id=record.api_key_id,
@@ -176,6 +177,7 @@ class MockEvaluationRepository:
         *,
         project_id: UUID,
         prompt_version_id: UUID,
+        experiment_id: UUID | None = None,
         source: str,
         status: str,
         model: str,
@@ -216,6 +218,7 @@ class MockEvaluationRepository:
             created_at=timestamp,
             project_id=project_id,
             prompt_version_id=prompt_version_id,
+            experiment_id=experiment_id,
             evaluation_schema_id=evaluation_schema_id,
             evaluation_schema_version=evaluation_schema_version,
             api_key_id=api_key_id,
@@ -482,6 +485,7 @@ class MockEvaluationRepository:
         *,
         project_id: UUID,
         prompt_version_id: UUID,
+        experiment_id: UUID | None = None,
         source: str,
         status: str,
         model: str,
@@ -510,6 +514,7 @@ class MockEvaluationRepository:
         return self._create_run_sync(
             project_id=project_id,
             prompt_version_id=prompt_version_id,
+            experiment_id=experiment_id,
             source=source,
             status=status,
             model=model,
@@ -570,6 +575,7 @@ class MockEvaluationRepository:
         *,
         prompt_name: str | None = None,
         prompt_version_id: UUID | None = None,
+        experiment_id: UUID | None = None,
         status: str | None = None,
         source: str | None = None,
         model: str | None = None,
@@ -590,6 +596,8 @@ class MockEvaluationRepository:
             records = (
                 run for run in records if run.prompt_version_id == prompt_version_id
             )
+        if experiment_id is not None:
+            records = (run for run in records if run.experiment_id == experiment_id)
         if status is not None:
             records = (run for run in records if run.status == status)
         if source is not None:

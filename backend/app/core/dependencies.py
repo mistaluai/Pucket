@@ -9,6 +9,10 @@ from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.interfaces.services.experiment_service import ExperimentServiceProtocol
+from app.interfaces.services.experiment_metrics_service import (
+    ExperimentMetricsServiceProtocol,
+)
 from app.interfaces.services.project_service import ProjectServiceProtocol
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
@@ -30,6 +34,8 @@ from app.security.token_generator import TokenGenerator
 from app.services.auth_service import AuthService
 from app.services.errors import UnauthorizedError
 from app.services.evaluation_service import EvaluationService
+from app.services.experiment_service import ExperimentService
+from app.services.experiment_metrics_service import ExperimentMetricsService
 from app.services.project_authorizer import ProjectAuthorizer
 from app.services.project_service import ProjectService
 from app.services.prompt_comparison_service import PromptComparisonService
@@ -170,6 +176,18 @@ def get_evaluation_service(
         clock=_system_clock,
         payload_retention=settings.payload_retention,
     )
+
+
+def get_experiment_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> ExperimentServiceProtocol:
+    return ExperimentService(uow=uow)
+
+
+def get_experiment_metrics_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> ExperimentMetricsServiceProtocol:
+    return ExperimentMetricsService(uow=uow)
 
 
 async def get_current_user(

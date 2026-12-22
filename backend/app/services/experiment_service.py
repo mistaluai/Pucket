@@ -1,0 +1,323 @@
+import hashlib
+import logging
+from typing import cast
+from uuid import UUID
+
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+from app.interfaces.services.experiment_service import ExperimentServiceProtocol
+from app.models.experiment import (
+    ExperimentStatus,
+    FallbackType,
+    PromptExperimentRecord,
+    PromptExperimentVariantRecord,
+)
+from app.schemas.experiments import (
+    CreateExperimentRequest,
+    ExperimentResponse,
+    ExperimentStatusRequest,
+    ExperimentVariantResponse,
+    ResolvedPromptResponse,
+)
+from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.validators import validate_non_blank_str, validate_uuid
+
+logger = logging.getLogger(__name__)
+
+
+class ExperimentService(ExperimentServiceProtocol):
+    """Coordinates immutable prompt experiment configuration and resolution."""
+
+    _TRANSITIONS: dict[ExperimentStatus, set[ExperimentStatus]] = {
+        "draft": {"running"},
+        "running": {"paused", "completed"},
+        "paused": {"running", "completed"},
+        "completed": set(),
+    }
+
+    def __init__(self, uow: UnitOfWorkProtocol) -> None:
+        self._uow = uow
+
+    async def _require_experiment(
+        self, project_id: UUID, experiment_id: UUID
+    ) -> PromptExperimentRecord:
+        experiment = await self._uow.experiments.get_experiment(
+            project_id, experiment_id
+        )
+        if experiment is None:
+            raise NotFoundError(
+                f"Experiment '{experiment_id}' not found in project '{project_id}'."
+            )
+        return experiment
+
+    async def _response(self, experiment: PromptExperimentRecord) -> ExperimentResponse:
+        variants = await self._uow.experiments.get_variants(
+            experiment.project_id, experiment.id
+        )
+        return ExperimentResponse(
+            id=experiment.id,
+            project_id=experiment.project_id,
+            prompt_id=experiment.prompt_id,
+            prompt_name=experiment.prompt_name,
+            name=experiment.name,
+            status=cast(ExperimentStatus, experiment.status),
+            fallback_type=cast(FallbackType, experiment.fallback_type),
+            fallback_version_id=experiment.fallback_version_id,
+            fallback_label=experiment.fallback_label,
+            variants=[self._variant_response(v) for v in variants],
+            created_at=experiment.created_at,
+            updated_at=experiment.updated_at,
+        )
+
+    @staticmethod
+    def _variant_response(
+        variant: PromptExperimentVariantRecord,
+    ) -> ExperimentVariantResponse:
+        return ExperimentVariantResponse(
+            id=variant.id,
+            experiment_id=variant.experiment_id,
+            prompt_version_id=variant.prompt_version_id,
+            version_number=variant.version_number,
+            key=variant.key,
+            traffic_weight=variant.traffic_weight,
+            created_at=variant.created_at,
+        )
+
+    async def create_experiment(
+        self, project_id: UUID, request: CreateExperimentRequest
+    ) -> ExperimentResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        prompt_name = validate_non_blank_str(request.prompt_name, "Prompt name")
+
+        async with self._uow:
+            prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+            if prompt is None:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                )
+            if prompt.archived:
+                raise ConflictError(
+                    "Cannot create an experiment for an archived prompt."
+                )
+
+            versions = []
+            for variant in request.variants:
+                version = await self._uow.prompts.get_prompt_version_by_id(
+                    project_id, variant.prompt_version_id
+                )
+                if version is None or version.prompt_id != prompt.id:
+                    raise BadRequestError(
+                        "All experiment variants must be versions of the selected prompt."
+                    )
+                versions.append(version)
+
+            if request.fallback_type == "version":
+                fallback = await self._uow.prompts.get_prompt_version_by_id(
+                    project_id, request.fallback_version_id
+                )
+                if fallback is None or fallback.prompt_id != prompt.id:
+                    raise BadRequestError(
+                        "Fallback version must belong to the selected prompt."
+                    )
+            else:
+                fallback_version_number = await self._uow.prompts.get_label_version(
+                    project_id, prompt_name, request.fallback_label or ""
+                )
+                if fallback_version_number is None:
+                    raise BadRequestError(
+                        f"Fallback label '{request.fallback_label}' does not exist."
+                    )
+
+            experiment = await self._uow.experiments.create_experiment(
+                project_id=project_id,
+                prompt_id=prompt.id,
+                prompt_name=prompt.name,
+                name=request.name,
+                fallback_type=request.fallback_type,
+                fallback_version_id=request.fallback_version_id,
+                fallback_label=request.fallback_label,
+            )
+            for variant, version in zip(request.variants, versions):
+                await self._uow.experiments.create_variant(
+                    experiment_id=experiment.id,
+                    prompt_version_id=version.id,
+                    version_number=version.version_number,
+                    key=variant.key,
+                    traffic_weight=variant.traffic_weight,
+                )
+        logger.info(
+            "Prompt experiment created: project_id=%s experiment_id=%s prompt_name=%s variants=%s",
+            project_id,
+            experiment.id,
+            prompt_name,
+            len(request.variants),
+        )
+        return await self._response(experiment)
+
+    async def get_experiment(
+        self, project_id: UUID, experiment_id: UUID
+    ) -> ExperimentResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        experiment_id = validate_uuid(experiment_id, "Experiment ID")
+        async with self._uow:
+            experiment = await self._require_experiment(project_id, experiment_id)
+            return await self._response(experiment)
+
+    async def list_experiments(self, project_id: UUID) -> list[ExperimentResponse]:
+        project_id = validate_uuid(project_id, "Project ID")
+        async with self._uow:
+            experiments = await self._uow.experiments.list_experiments(project_id)
+            return [await self._response(experiment) for experiment in experiments]
+
+    async def update_status(
+        self,
+        project_id: UUID,
+        experiment_id: UUID,
+        request: ExperimentStatusRequest,
+    ) -> ExperimentResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        experiment_id = validate_uuid(experiment_id, "Experiment ID")
+        async with self._uow:
+            experiment = await self._require_experiment(project_id, experiment_id)
+            desired = request.status
+            if desired not in self._TRANSITIONS[experiment.status]:
+                raise ConflictError(
+                    f"Cannot transition experiment from '{experiment.status}' to '{desired}'."
+                )
+            variants = await self._uow.experiments.get_variants(
+                project_id, experiment_id
+            )
+            if desired == "running":
+                if len(variants) < 2 or sum(v.traffic_weight for v in variants) != 100:
+                    raise ConflictError(
+                        "An experiment needs at least two variants with weights totaling 100."
+                    )
+            updated = await self._uow.experiments.set_status(
+                project_id, experiment_id, desired
+            )
+            if updated is None:
+                raise NotFoundError(f"Experiment '{experiment_id}' not found.")
+            logger.info(
+                "Prompt experiment status updated: project_id=%s experiment_id=%s status=%s",
+                project_id,
+                experiment_id,
+                desired,
+            )
+            return await self._response(updated)
+
+    async def resolve(
+        self,
+        project_id: UUID,
+        experiment_id: UUID,
+        assignment_key: str,
+    ) -> ResolvedPromptResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        experiment_id = validate_uuid(experiment_id, "Experiment ID")
+        assignment_key = validate_non_blank_str(assignment_key, "Assignment key")
+
+        async with self._uow:
+            experiment = await self._require_experiment(project_id, experiment_id)
+            if experiment.status == "completed":
+                raise ConflictError("Completed experiments cannot be resolved.")
+            if experiment.status == "draft":
+                raise ConflictError("Draft experiments cannot be resolved.")
+
+            if experiment.status == "paused":
+                version = await self._resolve_fallback(experiment)
+                logger.info(
+                    "Prompt experiment resolved to fallback: project_id=%s experiment_id=%s prompt_version_id=%s fallback_type=%s",
+                    project_id,
+                    experiment.id,
+                    version.id,
+                    experiment.fallback_type,
+                )
+                return self._resolved_response(
+                    version,
+                    experiment_id=None,
+                    variant_key=None,
+                    is_fallback=True,
+                    fallback_source=experiment.fallback_type,
+                )
+
+            variants = await self._uow.experiments.get_variants(
+                project_id, experiment_id
+            )
+            if not variants or sum(v.traffic_weight for v in variants) != 100:
+                raise ConflictError(
+                    "Experiment variants must have weights totaling 100."
+                )
+            digest = hashlib.sha256(
+                f"{experiment.id}:{assignment_key}".encode("utf-8")
+            ).digest()
+            bucket = int.from_bytes(digest[:8], "big") % 100
+            cumulative = 0
+            selected = variants[-1]
+            for variant in variants:
+                cumulative += variant.traffic_weight
+                if bucket < cumulative:
+                    selected = variant
+                    break
+            version = await self._uow.prompts.get_prompt_version_by_id(
+                project_id, selected.prompt_version_id
+            )
+            if version is None:
+                raise NotFoundError(
+                    "Experiment variant prompt version no longer exists."
+                )
+            logger.info(
+                "Prompt experiment resolved: project_id=%s experiment_id=%s prompt_version_id=%s variant_key=%s",
+                project_id,
+                experiment.id,
+                version.id,
+                selected.key,
+            )
+            return self._resolved_response(
+                version,
+                experiment_id=experiment.id,
+                variant_key=selected.key,
+                is_fallback=False,
+                fallback_source=None,
+            )
+
+    async def _resolve_fallback(self, experiment: PromptExperimentRecord):
+        if experiment.fallback_type == "version":
+            version = await self._uow.prompts.get_prompt_version_by_id(
+                experiment.project_id, experiment.fallback_version_id
+            )
+        else:
+            version_number = await self._uow.prompts.get_label_version(
+                experiment.project_id,
+                experiment.prompt_name,
+                experiment.fallback_label or "",
+            )
+            version = (
+                await self._uow.prompts.get_prompt_version(
+                    experiment.project_id, experiment.prompt_name, version_number
+                )
+                if version_number is not None
+                else None
+            )
+        if version is None:
+            raise ConflictError("Experiment fallback could not be resolved.")
+        return version
+
+    @staticmethod
+    def _resolved_response(
+        version,
+        *,
+        experiment_id: UUID | None,
+        variant_key: str | None,
+        is_fallback: bool,
+        fallback_source: FallbackType | None,
+    ) -> ResolvedPromptResponse:
+        return ResolvedPromptResponse(
+            experiment_id=experiment_id,
+            variant_key=variant_key,
+            is_fallback=is_fallback,
+            fallback_source=fallback_source,
+            prompt_version_id=version.id,
+            prompt_name=version.prompt_name,
+            version_number=version.version_number,
+            template=version.template,
+            config=version.config,
+            created_at=version.created_at,
+        )
