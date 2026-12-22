@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import Settings
-from app.core.middleware import RequestBodySizeLimitMiddleware
+from app.core.middleware import RequestBodySizeLimitMiddleware, RequestLoggingMiddleware
 from app.routers.auth import router as auth_router
 from app.routers.evaluations import router as evaluations_router
 from app.routers.labels import router as labels_router
@@ -149,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         RequestBodySizeLimitMiddleware,
         max_body_bytes=resolved_settings.max_request_body_bytes,
     )
+    application.add_middleware(RequestLoggingMiddleware)
     configure_cors(application, resolved_settings)
     register_exception_handlers(application)
     register_routes(application)

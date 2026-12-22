@@ -1,4 +1,5 @@
 from typing import Any, Dict, List
+import logging
 from uuid import UUID
 
 from app.interfaces.repositories.errors import DuplicateEntityError
@@ -24,6 +25,8 @@ from app.services.validators import (
     validate_slug,
     validate_uuid,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class PromptService(PromptServiceProtocol):
@@ -148,6 +151,14 @@ class PromptService(PromptServiceProtocol):
 
         assigned_labels = {label: version.version_number for label in label_values}
 
+        logger.info(
+            "Prompt created: project_id=%s prompt_name=%s version=%s created_by=%s labels=%d",
+            project_id,
+            name,
+            version.version_number,
+            created_by,
+            len(label_values),
+        )
         return self._to_prompt_response(
             prompt,
             version,
@@ -234,6 +245,11 @@ class PromptService(PromptServiceProtocol):
                     f"Repository returned an archived prompt without archived_at: '{prompt_name}'."
                 )
 
+        logger.info(
+            "Prompt archived: project_id=%s prompt_name=%s",
+            project_id,
+            prompt_name,
+        )
         return ArchivePromptResponse(
             status="archived",
             project_id=archived_prompt.project_id,

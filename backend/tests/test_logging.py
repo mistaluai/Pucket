@@ -1,0 +1,75 @@
+import logging
+
+
+def _messages(caplog, logger_name: str) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == logger_name
+    ]
+
+
+def test_request_logging_adds_request_id_and_records_user_context(
+    client, owner_headers, caplog
+):
+    request_id = "logging-test-123"
+
+    with caplog.at_level(logging.INFO, logger="app.request"):
+        response = client.get(
+            "/auth/me",
+            headers={**owner_headers, "X-Request-ID": request_id},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["x-request-id"] == request_id
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "app.request"
+        and "HTTP request completed" in record.getMessage()
+    ]
+    assert records
+    assert records[-1].request_id == request_id
+    assert records[-1].user_id is not None
+
+
+def test_request_logging_generates_id_and_does_not_log_query_values(client, caplog):
+    with caplog.at_level(logging.INFO, logger="app.request"):
+        response = client.get("/health?secret=query-value")
+
+    assert response.status_code == 200
+    assert response.headers.get("x-request-id")
+    messages = _messages(caplog, "app.request")
+    assert any("HTTP request completed: GET /health -> 200" in msg for msg in messages)
+    assert all("query-value" not in msg for msg in messages)
+
+
+def test_auth_failure_logs_event_without_password(caplog, client):
+    password = "logging-secret-password"
+
+    with caplog.at_level(logging.WARNING, logger="app.services.auth_service"):
+        response = client.post(
+            "/auth/login",
+            json={"email": "missing@example.com", "password": password},
+        )
+
+    assert response.status_code == 401
+    messages = _messages(caplog, "app.services.auth_service")
+    assert any("Login failed" in msg for msg in messages)
+    assert all(password not in msg for msg in messages)
+
+
+def test_mutation_logs_event_without_prompt_content(client, owner_headers, caplog):
+    template = "Do not log this prompt template"
+
+    with caplog.at_level(logging.INFO, logger="app.services.prompt_service"):
+        response = client.post(
+            "/projects/55555555-5555-5555-5555-555555555555/prompts",
+            headers=owner_headers,
+            json={"name": "logging-prompt", "template": template},
+        )
+
+    assert response.status_code == 201
+    messages = _messages(caplog, "app.services.prompt_service")
+    assert any("Prompt created" in msg for msg in messages)
+    assert all(template not in msg for msg in messages)

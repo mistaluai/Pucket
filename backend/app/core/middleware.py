@@ -1,6 +1,13 @@
+import logging
+from time import perf_counter
+from uuid import uuid4
+
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+
+request_logger = logging.getLogger("app.request")
 
 
 class _BodyTooLargeError(HTTPException):
@@ -91,3 +98,80 @@ class RequestBodySizeLimitMiddleware:
     ) -> None:
         response = JSONResponse(status_code=status_code, content={"detail": detail})
         await response(scope, receive, send)
+
+
+class RequestLoggingMiddleware:
+    """Log one structured request outcome without logging request contents."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = perf_counter()
+        request_id = self._request_id(scope)
+        scope.setdefault("state", {})["request_id"] = request_id
+        status_code = 500
+        response_started = False
+
+        async def tracked_send(message: Message) -> None:
+            nonlocal response_started, status_code
+            if message["type"] == "http.response.start":
+                response_started = True
+                status_code = int(message.get("status", 500))
+                headers = list(message.get("headers", []))
+                headers.append((b"x-request-id", request_id.encode("ascii")))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracked_send)
+        except Exception:
+            request_logger.exception(
+                "Request failed before a response: %s %s",
+                scope.get("method", "UNKNOWN"),
+                scope.get("path", ""),
+                extra={"request_id": request_id},
+            )
+            raise
+        finally:
+            duration_ms = (perf_counter() - started) * 1000
+            user_id = scope.get("state", {}).get("user_id")
+            level = (
+                logging.ERROR
+                if status_code >= 500
+                else logging.WARNING
+                if status_code in (401, 403, 413)
+                else logging.INFO
+            )
+            request_logger.log(
+                level,
+                "HTTP request completed: %s %s -> %s (%.2f ms)",
+                scope.get("method", "UNKNOWN"),
+                scope.get("path", ""),
+                status_code,
+                duration_ms,
+                extra={
+                    "request_id": request_id,
+                    "user_id": str(user_id) if user_id is not None else None,
+                    "response_started": response_started,
+                },
+            )
+
+    @staticmethod
+    def _request_id(scope: Scope) -> str:
+        for name, value in scope.get("headers", ()):
+            if name.lower() == b"x-request-id":
+                try:
+                    candidate = value.decode("ascii").strip()
+                except UnicodeDecodeError:
+                    break
+                if candidate and len(candidate) <= 128 and all(
+                    char.isalnum() or char in "-_." for char in candidate
+                ):
+                    return candidate
+                break
+        return str(uuid4())

@@ -163,6 +163,7 @@ def get_evaluation_service(
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
 ) -> UserRecord:
@@ -170,7 +171,9 @@ async def get_current_user(
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise UnauthorizedError("Missing or invalid authorization header")
 
-    return await auth_service.resolve_token(credentials.credentials)
+    user = await auth_service.resolve_token(credentials.credentials)
+    request.state.user_id = user.id
+    return user
 
 
 def require_project_role(min_role: ProjectRole) -> Callable:

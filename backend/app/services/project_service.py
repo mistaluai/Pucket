@@ -1,4 +1,5 @@
 from typing import List
+import logging
 from uuid import UUID
 
 from app.interfaces.repositories.errors import DuplicateEntityError
@@ -34,6 +35,7 @@ from app.services.validators import (
 
 _MAX_PROJECT_NAME_LENGTH = 100
 _MAX_PROJECT_DESCRIPTION_LENGTH = 500
+logger = logging.getLogger(__name__)
 
 
 class ProjectService(ProjectServiceProtocol):
@@ -99,6 +101,7 @@ class ProjectService(ProjectServiceProtocol):
                 description=description,
                 created_at=self._clock.now(),
             )
+        logger.info("Project created: project_id=%s owner_id=%s", project.id, owner_id)
         return self._to_project_response(project, ProjectRole.OWNER)
 
     async def list_user_projects(self, user_id: UUID) -> ListResponse[ProjectResponse]:
@@ -163,6 +166,12 @@ class ProjectService(ProjectServiceProtocol):
             if updated is None:
                 raise NotFoundError(f"Project '{project_id}' not found.")
 
+        logger.info(
+            "Project updated: project_id=%s actor_id=%s fields=%s",
+            project_id,
+            user_id,
+            sorted(fields_set),
+        )
         return self._to_project_response(updated, member.role)
 
     async def delete_project(
@@ -181,6 +190,7 @@ class ProjectService(ProjectServiceProtocol):
             if not await self._uow.projects.delete_project(project_id):
                 raise NotFoundError(f"Project '{project_id}' not found.")
 
+        logger.info("Project deleted: project_id=%s actor_id=%s", project_id, actor_id)
         return DeleteProjectResponse(project_id=project_id)
 
     async def list_members(
@@ -246,6 +256,12 @@ class ProjectService(ProjectServiceProtocol):
                     "User is already a member of this project."
                 ) from exc
 
+        logger.info(
+            "Project member added: project_id=%s actor_id=%s target_user_id=%s",
+            project_id,
+            actor_id,
+            user.id,
+        )
         return ProjectMemberResponse(
             user_id=user.id,
             email=user.email,
@@ -274,4 +290,10 @@ class ProjectService(ProjectServiceProtocol):
             if not await self._uow.projects.remove_member(project_id, target_user_id):
                 raise NotFoundError("Member not found in this project.")
 
+        logger.info(
+            "Project member removed: project_id=%s actor_id=%s target_user_id=%s",
+            project_id,
+            actor_id,
+            target_user_id,
+        )
         return RemoveProjectMemberResponse(user_id=target_user_id)
