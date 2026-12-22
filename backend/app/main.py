@@ -1,17 +1,17 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import logging
-
 import math
 from typing import Any
+
+from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import Settings
 from app.core.middleware import RequestBodySizeLimitMiddleware
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from app.routers.auth import router as auth_router
 from app.routers.evaluations import router as evaluations_router
 from app.routers.labels import router as labels_router
@@ -66,7 +66,7 @@ def _sanitize_non_finite_floats(value: Any) -> Any:
 
 
 def register_exception_handlers(application: FastAPI) -> None:
-    """Register global handlers mapping domain errors to HTTP status codes."""
+    """Register global handlers mapping domain and unexpected errors to HTTP responses."""
 
     async def _validation_handler(_request: Request, exc: Exception) -> JSONResponse:
         errors = exc.errors() if isinstance(exc, RequestValidationError) else []
@@ -89,11 +89,35 @@ def register_exception_handlers(application: FastAPI) -> None:
     for exc_class, status_code in error_status_map:
 
         async def _handler(
-            _request: Request, exc: Exception, code: int = status_code
+            request: Request, exc: Exception, code: int = status_code
         ) -> JSONResponse:
+            if code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN):
+                logger.warning(
+                    "Access denied (%s) on %s %s: %s",
+                    code,
+                    request.method,
+                    request.url.path,
+                    exc,
+                )
             return JSONResponse(status_code=code, content={"detail": str(exc)})
 
         application.add_exception_handler(exc_class, _handler)
+
+    async def _unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        logger.exception(
+            "Unhandled error on %s %s",
+            request.method,
+            request.url.path,
+            exc_info=exc,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error"},
+        )
+
+    application.add_exception_handler(Exception, _unhandled_exception_handler)
 
 
 def register_routes(application: FastAPI) -> None:

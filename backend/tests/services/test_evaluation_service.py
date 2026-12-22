@@ -30,9 +30,18 @@ from app.schemas.evaluations import (
 )
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
 from app.services.evaluation_service import EvaluationService
+from app.core.config import Settings
 
 PROJ_A_ID = UUID("77777777-7777-7777-7777-777777777720")
 OTHER_PROJECT_ID = UUID("77777777-7777-7777-7777-777777777721")
+
+
+class FakeClock:
+    def __init__(self, current: datetime) -> None:
+        self.current = current
+
+    def now(self) -> datetime:
+        return self.current
 
 
 @pytest.fixture()
@@ -46,16 +55,20 @@ def eval_repo(prompt_repo: MockPromptRepository) -> MockEvaluationRepository:
 
 
 @pytest.fixture()
-def evaluation_service(eval_repo: MockEvaluationRepository) -> EvaluationService:
-    return EvaluationService(MockUnitOfWork(evaluations=eval_repo))
+def evaluation_service(
+    prompt_repo: MockPromptRepository,
+    eval_repo: MockEvaluationRepository,
+) -> EvaluationService:
+    return EvaluationService(MockUnitOfWork(prompts=prompt_repo, evaluations=eval_repo))
 
 
 def test_dependency_injection_wires_per_request_uow_and_shared_clock():
     repo = get_evaluation_repository()
     uow_a = get_unit_of_work()
     uow_b = get_unit_of_work()
-    svc_a = get_evaluation_service(uow=uow_a)
-    svc_b = get_evaluation_service(uow=uow_b)
+    settings = Settings(payload_retention_days=14)
+    svc_a = get_evaluation_service(uow=uow_a, settings=settings)
+    svc_b = get_evaluation_service(uow=uow_b, settings=settings)
 
     assert isinstance(svc_a, EvaluationService)
     assert isinstance(svc_b, EvaluationService)
@@ -65,6 +78,7 @@ def test_dependency_injection_wires_per_request_uow_and_shared_clock():
     assert svc_a._uow.evaluations is repo
     assert svc_b._uow.evaluations is repo
     assert svc_a._clock is svc_b._clock
+    assert svc_a._payload_retention == timedelta(days=14)
 
 
 # --- Evaluation Schemas ---
@@ -123,6 +137,75 @@ async def test_schema_lifecycle_create_update_and_archive(
             schema_id=created.id,
             request=UpdateEvaluationSchemaRequest(name="blocked"),
         )
+
+
+@pytest.mark.asyncio
+async def test_create_schema_does_not_requery_schema_version(
+    monkeypatch: pytest.MonkeyPatch,
+    eval_repo: MockEvaluationRepository,
+    evaluation_service: EvaluationService,
+):
+    get_version_spy = AsyncMock(wraps=eval_repo.get_schema_version)
+    monkeypatch.setattr(eval_repo, "get_schema_version", get_version_spy)
+
+    created = await evaluation_service.create_schema(
+        project_id=PROJ_A_ID,
+        request=CreateEvaluationSchemaRequest(
+            name="no-requery",
+            fields={"type": "object", "properties": {"score": {"type": "number"}}},
+        ),
+    )
+
+    assert created.fields == {
+        "type": "object",
+        "properties": {"score": {"type": "number"}},
+    }
+    get_version_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_schema_skips_version_bump_on_identical_fields_and_distinguishes_bool(
+    monkeypatch: pytest.MonkeyPatch,
+    eval_repo: MockEvaluationRepository,
+    evaluation_service: EvaluationService,
+):
+    created = await evaluation_service.create_schema(
+        project_id=PROJ_A_ID,
+        request=CreateEvaluationSchemaRequest(
+            name="stable-schema",
+            fields={"flag": 1, "nested": {"active": False}},
+        ),
+    )
+
+    create_version_spy = AsyncMock(wraps=eval_repo.create_schema_version)
+    get_schema_spy = AsyncMock(wraps=eval_repo.get_schema)
+    monkeypatch.setattr(eval_repo, "create_schema_version", create_version_spy)
+    monkeypatch.setattr(eval_repo, "get_schema", get_schema_spy)
+
+    # Identical fields should NOT bump latest_version
+    unchanged = await evaluation_service.update_schema(
+        project_id=PROJ_A_ID,
+        schema_id=created.id,
+        request=UpdateEvaluationSchemaRequest(
+            fields={"flag": 1, "nested": {"active": False}},
+        ),
+    )
+    assert unchanged.latest_version == 1
+    assert unchanged.updated_at == created.updated_at
+    create_version_spy.assert_not_awaited()
+    get_schema_spy.assert_awaited_once()
+
+    # Distinguishing bool from int (1 -> True) MUST create a new version
+    bumped = await evaluation_service.update_schema(
+        project_id=PROJ_A_ID,
+        schema_id=created.id,
+        request=UpdateEvaluationSchemaRequest(
+            fields={"flag": True, "nested": {"active": False}},
+        ),
+    )
+    assert bumped.latest_version == 2
+    assert bumped.fields == {"flag": True, "nested": {"active": False}}
+    create_version_spy.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -261,6 +344,60 @@ async def test_create_get_and_filter_runs(evaluation_service: EvaluationService)
 
 
 @pytest.mark.asyncio
+async def test_create_run_verifies_prompt_version_via_uow_and_pins_schema_version(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    prompt_repo = MockPromptRepository()
+    # Explicitly pass prompt_repository=None to prove EvaluationService enforces ownership via uow.prompts
+    eval_repo = MockEvaluationRepository(prompt_repository=None)
+    service = EvaluationService(
+        MockUnitOfWork(prompts=prompt_repo, evaluations=eval_repo)
+    )
+
+    # Bump seeded schema to v2 so pinning is visibly distinct from v1
+    await service.update_schema(
+        project_id=SEED_PROJECT_ID,
+        schema_id=SEED_EVALUATION_SCHEMA_ID,
+        request=UpdateEvaluationSchemaRequest(fields={"type": "object", "v": 2}),
+    )
+
+    # Cross-project prompt_version_id -> clean NotFoundError without KeyError quotes
+    with pytest.raises(NotFoundError) as exc_info:
+        await service.create_run(
+            project_id=OTHER_PROJECT_ID,
+            request=CreateRunRequest(
+                prompt_version_id=SEED_WELCOME_V1_ID,
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=10,
+            ),
+        )
+    assert not str(exc_info.value).startswith("'")
+
+    # Omitting evaluation_schema_version pins schema.latest_version explicitly before repo write
+    create_run_spy = AsyncMock(wraps=eval_repo.create_run)
+    monkeypatch.setattr(eval_repo, "create_run", create_run_spy)
+
+    run = await service.create_run(
+        project_id=SEED_PROJECT_ID,
+        request=CreateRunRequest(
+            prompt_version_id=SEED_WELCOME_V1_ID,
+            source="sdk",
+            status="success",
+            model="gpt-4.1",
+            latency_ms=10,
+            evaluation_schema_id=SEED_EVALUATION_SCHEMA_ID,
+        ),
+    )
+
+    assert run.evaluation_schema_version == 2
+    create_run_spy.assert_awaited_once()
+    assert create_run_spy.await_args is not None
+    assert create_run_spy.await_args.kwargs["evaluation_schema_version"] == 2
+
+
+@pytest.mark.asyncio
 async def test_create_run_rejects_archived_or_foreign_schema_and_missing_prompt_version(
     evaluation_service: EvaluationService,
 ):
@@ -323,32 +460,47 @@ async def test_malformed_cursor_raises_bad_request(
 
 
 @pytest.mark.asyncio
-async def test_run_cross_project_isolation_and_expired_payload_raises_gone(
+async def test_run_cross_project_isolation_and_service_owned_payload_retention(
+    monkeypatch: pytest.MonkeyPatch,
     prompt_repo: MockPromptRepository,
 ):
-    repo = MockEvaluationRepository(
+    created_at = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
+    clock = FakeClock(created_at + timedelta(minutes=59))
+    repo = MockEvaluationRepository(prompt_repository=prompt_repo)
+    service = EvaluationService(
+        MockUnitOfWork(prompts=prompt_repo, evaluations=repo),
+        clock=clock,
         payload_retention=timedelta(hours=1),
-        prompt_repository=prompt_repo,
     )
-    service = EvaluationService(MockUnitOfWork(evaluations=repo))
 
-    expired_run = await repo.create_run(
+    run = await repo.create_run(
         project_id=SEED_PROJECT_ID,
         prompt_version_id=SEED_WELCOME_V1_ID,
         source="sdk",
         status="success",
         model="gpt-4.1",
         latency_ms=50,
-        created_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
+        input_variables={"k": "v"},
+        created_at=created_at,
     )
+
+    # Before retention expires -> payload is returned
+    payload = await service.get_run_payload(SEED_PROJECT_ID, run.id)
+    assert payload.input_variables == {"k": "v"}
+
+    # Advance clock to exact retention boundary
+    clock.current = created_at + timedelta(hours=1)
+    get_payload_spy = AsyncMock(wraps=repo.get_run_payload)
+    monkeypatch.setattr(repo, "get_run_payload", get_payload_spy)
 
     # Another project gets 404 (cannot probe expired payloads across projects)
     with pytest.raises(NotFoundError):
-        await service.get_run_payload(OTHER_PROJECT_ID, expired_run.id)
+        await service.get_run_payload(OTHER_PROJECT_ID, run.id)
 
-    # Same project gets GoneError (410)
+    # Same project gets GoneError (410) without fetching payload body from repo
     with pytest.raises(GoneError):
-        await service.get_run_payload(SEED_PROJECT_ID, expired_run.id)
+        await service.get_run_payload(SEED_PROJECT_ID, run.id)
+    get_payload_spy.assert_not_awaited()
 
     # Unknown run gets NotFoundError
     with pytest.raises(NotFoundError):
@@ -442,7 +594,7 @@ async def test_run_schema_filter_requires_schema_ownership(
 
 
 @pytest.mark.asyncio
-async def test_schema_repository_failures_are_translated(
+async def test_schema_repository_unexpected_errors_propagate_and_none_maps_to_not_found(
     eval_repo: MockEvaluationRepository,
     evaluation_service: EvaluationService,
     monkeypatch: pytest.MonkeyPatch,
@@ -450,9 +602,9 @@ async def test_schema_repository_failures_are_translated(
     monkeypatch.setattr(
         eval_repo,
         "update_schema",
-        AsyncMock(side_effect=ValueError("archive state conflict")),
+        AsyncMock(side_effect=ValueError("unexpected repo bug")),
     )
-    with pytest.raises(ConflictError, match="archive state conflict"):
+    with pytest.raises(ValueError, match="unexpected repo bug"):
         await evaluation_service.archive_schema(
             SEED_PROJECT_ID, SEED_EVALUATION_SCHEMA_ID
         )
@@ -460,7 +612,7 @@ async def test_schema_repository_failures_are_translated(
     monkeypatch.setattr(
         eval_repo,
         "restore_schema",
-        AsyncMock(side_effect=KeyError("schema disappeared")),
+        AsyncMock(return_value=None),
     )
     with pytest.raises(NotFoundError, match="not found"):
         await evaluation_service.restore_schema(

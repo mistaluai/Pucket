@@ -1,7 +1,8 @@
+import copy
+from dataclasses import replace
+from datetime import timedelta
 from typing import Any, Optional, cast
 from uuid import UUID
-
-from pydantic import ValidationError
 
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
@@ -13,9 +14,6 @@ from app.models.evaluation import (
     EvaluationSchemaVersionRecord,
     RunRecord,
 )
-
-# Temporary until Layer 1C moves payload retention ownership into EvaluationService
-from app.repositories.mock.evaluation_mock_repository import PayloadExpiredError
 from app.schemas.common import CursorPaginatedResponse
 from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
@@ -40,16 +38,11 @@ class EvaluationService(EvaluationServiceProtocol):
         self,
         uow: UnitOfWorkProtocol,
         clock: ClockProtocol | None = None,
+        payload_retention: timedelta = timedelta(days=30),
     ) -> None:
         self._uow = uow
         self._clock: ClockProtocol = clock or SystemClock()
-
-    @staticmethod
-    def _validate_request(request: Any, model: type[Any], field_name: str) -> Any:
-        try:
-            return model.model_validate(request)
-        except ValidationError as exc:
-            raise BadRequestError(f"Invalid {field_name}.") from exc
+        self._payload_retention = payload_retention
 
     @staticmethod
     def _validate_limit(limit: int) -> int:
@@ -68,28 +61,6 @@ class EvaluationService(EvaluationServiceProtocol):
         return cursor
 
     @staticmethod
-    def _validate_fields(fields: Any) -> dict[str, Any]:
-        if not isinstance(fields, dict):
-            raise BadRequestError("Schema fields must be an object.")
-        return fields
-
-    @staticmethod
-    def _validate_scores(scores: Any) -> Optional[dict[str, Any]]:
-        if scores is None:
-            return None
-        if not isinstance(scores, dict):
-            raise BadRequestError("Evaluation scores must be an object.")
-        if any(not isinstance(key, str) or not key.strip() for key in scores):
-            raise BadRequestError("Evaluation score names must be non-blank strings.")
-        return scores
-
-    @staticmethod
-    def _validate_metric(value: Any, field_name: str) -> int:
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise BadRequestError(f"{field_name} must be a non-negative integer.")
-        return value
-
-    @staticmethod
     def _validate_schema_version(value: Any) -> int:
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise BadRequestError(
@@ -97,17 +68,29 @@ class EvaluationService(EvaluationServiceProtocol):
             )
         return value
 
+    @staticmethod
+    def _json_values_equal(left: Any, right: Any) -> bool:
+        """Compare JSON-like values while distinguishing bool from int/float."""
+        if isinstance(left, bool) or isinstance(right, bool):
+            return type(left) is type(right) and left == right
+        if isinstance(left, dict) and isinstance(right, dict):
+            if left.keys() != right.keys():
+                return False
+            return all(
+                EvaluationService._json_values_equal(left[k], right[k]) for k in left
+            )
+        if isinstance(left, list) and isinstance(right, list):
+            if len(left) != len(right):
+                return False
+            return all(
+                EvaluationService._json_values_equal(a, b) for a, b in zip(left, right)
+            )
+        return bool(left == right)
+
     async def _require_schema(
         self, project_id: UUID, schema_id: UUID
     ) -> EvaluationSchemaRecord:
-        try:
-            schema = await self._uow.evaluations.get_schema(project_id, schema_id)
-        except KeyError as exc:
-            raise NotFoundError(
-                f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
-            ) from exc
-        except ValueError as exc:
-            raise BadRequestError(str(exc)) from exc
+        schema = await self._uow.evaluations.get_schema(project_id, schema_id)
         if schema is None or schema.project_id != project_id:
             raise NotFoundError(
                 f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
@@ -115,14 +98,7 @@ class EvaluationService(EvaluationServiceProtocol):
         return schema
 
     async def _require_run(self, project_id: UUID, run_id: UUID) -> RunRecord:
-        try:
-            run = await self._uow.evaluations.get_run(project_id, run_id)
-        except KeyError as exc:
-            raise NotFoundError(
-                f"Run '{run_id}' not found in project '{project_id}'."
-            ) from exc
-        except ValueError as exc:
-            raise BadRequestError(str(exc)) from exc
+        run = await self._uow.evaluations.get_run(project_id, run_id)
         if run is None or run.project_id != project_id:
             raise NotFoundError(f"Run '{run_id}' not found in project '{project_id}'.")
         return run
@@ -146,16 +122,9 @@ class EvaluationService(EvaluationServiceProtocol):
     async def _to_schema_response(
         self, schema: EvaluationSchemaRecord
     ) -> EvaluationSchemaResponse:
-        try:
-            latest_version = await self._uow.evaluations.get_schema_version(
-                schema.project_id, schema.id, schema.latest_version
-            )
-        except KeyError as exc:
-            raise NotFoundError(
-                f"Evaluation schema version {schema.latest_version} not found."
-            ) from exc
-        except ValueError as exc:
-            raise BadRequestError(str(exc)) from exc
+        latest_version = await self._uow.evaluations.get_schema_version(
+            schema.project_id, schema.id, schema.latest_version
+        )
         return self._build_schema_response(schema, latest_version)
 
     @staticmethod
@@ -183,22 +152,30 @@ class EvaluationService(EvaluationServiceProtocol):
         self, project_id: UUID, request: CreateEvaluationSchemaRequest
     ) -> EvaluationSchemaResponse:
         project_id = validate_uuid(project_id, "Project ID")
-        request = self._validate_request(
-            request, CreateEvaluationSchemaRequest, "schema request"
-        )
-        fields = self._validate_fields(request.fields)
 
         async with self._uow:
             try:
                 schema = await self._uow.evaluations.create_schema(
                     project_id,
                     request.name,
-                    fields,
+                    request.fields,
                     created_at=self._clock.now(),
                 )
-            except (DuplicateEntityError, ValueError) as exc:
-                raise ConflictError(str(exc)) from exc
-            return await self._to_schema_response(schema)
+            except DuplicateEntityError as exc:
+                raise ConflictError(
+                    f"Evaluation schema '{request.name}' already exists in project '{project_id}'."
+                ) from exc
+
+        return EvaluationSchemaResponse(
+            id=schema.id,
+            project_id=schema.project_id,
+            name=schema.name,
+            latest_version=schema.latest_version,
+            fields=copy.deepcopy(request.fields),
+            created_at=schema.created_at,
+            updated_at=schema.updated_at,
+            archived_at=schema.archived_at,
+        )
 
     async def list_schemas(
         self,
@@ -255,11 +232,6 @@ class EvaluationService(EvaluationServiceProtocol):
     ) -> EvaluationSchemaResponse:
         project_id = validate_uuid(project_id, "Project ID")
         schema_id = validate_uuid(schema_id, "Schema ID")
-        request = self._validate_request(
-            request, UpdateEvaluationSchemaRequest, "schema update request"
-        )
-        if request.fields is not None:
-            self._validate_fields(request.fields)
 
         async with self._uow:
             schema = await self._require_schema(project_id, schema_id)
@@ -269,7 +241,7 @@ class EvaluationService(EvaluationServiceProtocol):
                 )
 
             now = self._clock.now()
-            if request.name is not None:
+            if request.name is not None and request.name != schema.name:
                 try:
                     updated = await self._uow.evaluations.update_schema(
                         project_id,
@@ -277,32 +249,37 @@ class EvaluationService(EvaluationServiceProtocol):
                         name=request.name,
                         updated_at=now,
                     )
-                except (DuplicateEntityError, ValueError) as exc:
-                    raise ConflictError(str(exc)) from exc
+                except DuplicateEntityError as exc:
+                    raise ConflictError(
+                        f"Evaluation schema '{request.name}' already exists in project '{project_id}'."
+                    ) from exc
                 if updated is None:
                     raise NotFoundError(
                         f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
                     )
                 schema = updated
 
-            latest_version: EvaluationSchemaVersionRecord | None = None
-            if request.fields is not None:
-                try:
-                    latest_version = await self._uow.evaluations.create_schema_version(
-                        project_id,
-                        schema_id,
-                        request.fields,
-                        created_at=now,
-                    )
-                except ValueError as exc:
-                    raise ConflictError(str(exc)) from exc
-                except KeyError as exc:
-                    raise NotFoundError(str(exc)) from exc
-                schema = await self._require_schema(project_id, schema_id)
+            current_version = await self._uow.evaluations.get_schema_version(
+                project_id, schema_id, schema.latest_version
+            )
+            latest_version = current_version
+            if request.fields is not None and (
+                current_version is None
+                or not self._json_values_equal(current_version.fields, request.fields)
+            ):
+                latest_version = await self._uow.evaluations.create_schema_version(
+                    project_id,
+                    schema_id,
+                    request.fields,
+                    created_at=now,
+                )
+                schema = replace(
+                    schema,
+                    latest_version=latest_version.version,
+                    updated_at=latest_version.created_at,
+                )
 
-            if latest_version is not None:
-                return self._build_schema_response(schema, latest_version)
-            return await self._to_schema_response(schema)
+        return self._build_schema_response(schema, latest_version)
 
     async def archive_schema(
         self, project_id: UUID, schema_id: UUID
@@ -313,19 +290,12 @@ class EvaluationService(EvaluationServiceProtocol):
         async with self._uow:
             await self._require_schema(project_id, schema_id)
             now = self._clock.now()
-            try:
-                archived = await self._uow.evaluations.update_schema(
-                    project_id,
-                    schema_id,
-                    archived_at=now,
-                    updated_at=now,
-                )
-            except KeyError as exc:
-                raise NotFoundError(
-                    f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
-                ) from exc
-            except ValueError as exc:
-                raise ConflictError(str(exc)) from exc
+            archived = await self._uow.evaluations.update_schema(
+                project_id,
+                schema_id,
+                archived_at=now,
+                updated_at=now,
+            )
             if archived is None:
                 raise NotFoundError(
                     f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
@@ -350,18 +320,11 @@ class EvaluationService(EvaluationServiceProtocol):
 
         async with self._uow:
             await self._require_schema(project_id, schema_id)
-            try:
-                restored = await self._uow.evaluations.restore_schema(
-                    project_id,
-                    schema_id,
-                    updated_at=self._clock.now(),
-                )
-            except KeyError as exc:
-                raise NotFoundError(
-                    f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
-                ) from exc
-            except ValueError as exc:
-                raise ConflictError(str(exc)) from exc
+            restored = await self._uow.evaluations.restore_schema(
+                project_id,
+                schema_id,
+                updated_at=self._clock.now(),
+            )
             if restored is None:
                 raise NotFoundError(
                     f"Evaluation schema '{schema_id}' not found in project '{project_id}'."
@@ -372,14 +335,9 @@ class EvaluationService(EvaluationServiceProtocol):
         self, project_id: UUID, request: CreateRunRequest
     ) -> RunResponse:
         project_id = validate_uuid(project_id, "Project ID")
-        request = self._validate_request(request, CreateRunRequest, "run request")
-        self._validate_metric(request.latency_ms, "Latency")
-        self._validate_metric(request.input_tokens, "Input tokens")
-        self._validate_metric(request.output_tokens, "Output tokens")
-        self._validate_metric(request.cost_micros, "Cost")
-        scores = self._validate_scores(request.eval_scores)
-        if not isinstance(request.input_variables, dict):
-            raise BadRequestError("Input variables must be an object.")
+        prompt_version_id = validate_uuid(
+            request.prompt_version_id, "Prompt version ID"
+        )
 
         schema_id: UUID | None = None
         schema_version: int | None = None
@@ -393,6 +351,15 @@ class EvaluationService(EvaluationServiceProtocol):
                 )
 
         async with self._uow:
+            prompt_version = await self._uow.prompts.get_prompt_version_by_id(
+                project_id, prompt_version_id
+            )
+            if prompt_version is None:
+                raise NotFoundError(
+                    f"Prompt version '{prompt_version_id}' not found in project '{project_id}'."
+                )
+
+            resolved_version: int | None = None
             if schema_id is not None:
                 schema = await self._require_schema(project_id, schema_id)
                 if schema.archived_at is not None:
@@ -400,25 +367,21 @@ class EvaluationService(EvaluationServiceProtocol):
                         f"Cannot record runs using archived evaluation schema '{schema.id}'."
                     )
                 if schema_version is not None:
-                    try:
-                        version = await self._uow.evaluations.get_schema_version(
-                            project_id, schema.id, schema_version
-                        )
-                    except KeyError as exc:
-                        raise NotFoundError(
-                            f"Evaluation schema version {schema_version} not found."
-                        ) from exc
-                    except ValueError as exc:
-                        raise BadRequestError(str(exc)) from exc
+                    version = await self._uow.evaluations.get_schema_version(
+                        project_id, schema.id, schema_version
+                    )
                     if version is None:
                         raise NotFoundError(
                             f"Evaluation schema version {schema_version} not found."
                         )
+                    resolved_version = schema_version
+                else:
+                    resolved_version = schema.latest_version
 
             try:
                 run = await self._uow.evaluations.create_run(
                     project_id=project_id,
-                    prompt_version_id=request.prompt_version_id,
+                    prompt_version_id=prompt_version_id,
                     source=request.source,
                     status=request.status,
                     model=request.model,
@@ -427,20 +390,16 @@ class EvaluationService(EvaluationServiceProtocol):
                     output_tokens=request.output_tokens,
                     cost_micros=request.cost_micros,
                     evaluation_schema_id=schema_id,
-                    evaluation_schema_version=schema_version,
+                    evaluation_schema_version=resolved_version,
                     api_key_id=request.api_key_id,
                     error_code=request.error_code,
-                    eval_scores=scores,
+                    eval_scores=request.eval_scores,
                     input_variables=request.input_variables,
                     raw_output=request.raw_output,
                     created_at=self._clock.now(),
                 )
-            except KeyError as exc:
-                raise NotFoundError(str(exc)) from exc
             except DuplicateEntityError as exc:
                 raise ConflictError(str(exc)) from exc
-            except ValueError as exc:
-                raise BadRequestError(str(exc)) from exc
 
         return self._to_run_response(run)
 
@@ -513,15 +472,13 @@ class EvaluationService(EvaluationServiceProtocol):
         run_id = validate_uuid(run_id, "Run ID")
 
         async with self._uow:
-            await self._require_run(project_id, run_id)
-            try:
-                payload = await self._uow.evaluations.get_run_payload(
-                    project_id,
-                    run_id,
-                    now=self._clock.now(),
-                )
-            except PayloadExpiredError as exc:
-                raise GoneError(str(exc)) from exc
+            run = await self._require_run(project_id, run_id)
+            if self._clock.now() >= run.created_at + self._payload_retention:
+                raise GoneError(f"Payload for run '{run_id}' has expired.")
+            payload = await self._uow.evaluations.get_run_payload(
+                project_id,
+                run_id,
+            )
 
         if payload is None:
             raise NotFoundError(

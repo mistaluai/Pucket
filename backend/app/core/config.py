@@ -1,8 +1,10 @@
+from datetime import timedelta
 from functools import lru_cache
 from typing import Annotated
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
 from app.models.constants import MAX_REQUEST_BODY_BYTES
 
 
@@ -21,6 +23,16 @@ class Settings(BaseSettings):
 
     cors_origins: Annotated[list[str], NoDecode] = ["*"]
     max_request_body_bytes: int = Field(default=MAX_REQUEST_BODY_BYTES, ge=1)
+    access_token_ttl_minutes: int = Field(default=30, ge=1)
+    payload_retention_days: int = Field(default=30, ge=1)
+
+    @property
+    def access_token_ttl(self) -> timedelta:
+        return timedelta(minutes=self.access_token_ttl_minutes)
+
+    @property
+    def payload_retention(self) -> timedelta:
+        return timedelta(days=self.payload_retention_days)
 
     @field_validator("cors_origins", mode="before")
     @classmethod
