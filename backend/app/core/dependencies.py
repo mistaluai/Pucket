@@ -28,6 +28,7 @@ from app.repositories.mock.experiment_mock_repository import MockExperimentRepos
 from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.unit_of_work import MockUnitOfWork
+from app.repositories.postgres.unit_of_work import PostgresUnitOfWork
 from app.security.clock import SystemClock
 from app.security.password_hasher import PasswordHasher
 from app.security.token_generator import TokenGenerator
@@ -99,8 +100,15 @@ def get_project_authorizer() -> ProjectAuthorizer:
     return _project_authorizer
 
 
-def get_unit_of_work() -> UnitOfWorkProtocol:
-    """Return a per-request UnitOfWork backed by shared in-memory repositories."""
+def get_unit_of_work(request: Request = None) -> UnitOfWorkProtocol:
+    """Return the production UoW when the app owns a database engine.
+
+    Direct calls without an application request retain mock wiring for unit tests.
+    """
+    session_factory = getattr(getattr(request, "app", None), "state", None)
+    session_factory = getattr(session_factory, "db_session_factory", None)
+    if session_factory is not None:
+        return PostgresUnitOfWork(session_factory)
     return MockUnitOfWork(
         auth=_mock_auth_repository,
         projects=_mock_project_repository,

@@ -17,6 +17,11 @@ def session_factory(database_url: str | None = None) -> async_sessionmaker[Async
     )
 
 
+def session_factory_for_engine(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """Create sessions from the application-owned engine."""
+    return async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
 async def get_db_session() -> AsyncIterator[AsyncSession]:
     async with session_factory()() as session:
         yield session

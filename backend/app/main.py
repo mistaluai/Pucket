@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.core.config import Settings
-from app.db.session import create_engine
+from app.db.session import create_engine, session_factory_for_engine
 from app.core.middleware import RequestBodySizeLimitMiddleware, RequestLoggingMiddleware
 from app.routers.auth import router as auth_router
 from app.routers.evaluations import router as evaluations_router
@@ -39,6 +39,9 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting %s", application.title)
     application.state.db_engine = create_engine(
         application.state.settings.database_url
+    )
+    application.state.db_session_factory = session_factory_for_engine(
+        application.state.db_engine
     )
     application.state.started = True
     try:

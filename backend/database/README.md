@@ -17,3 +17,10 @@ unless you intentionally want to destroy the local database.
 The schema includes default partitions for `runs` and `run_payloads`. A
 production partition manager should create monthly partitions before each
 boundary and move rows out of the default partitions during maintenance.
+
+Business requests use the PostgreSQL repositories under
+`backend/app/repositories/postgres/`. The API creates one PostgreSQL Unit of
+Work per dependency graph and repositories share its transaction. The mock
+repositories remain available for service and router unit tests, but are not
+used by the running application once its lifespan has initialized the database
+session factory.

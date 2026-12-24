@@ -18,7 +18,7 @@ http:
 runtime:
   variables:
     - name: login_email
-      value: new_user@example.com
+      value: mistaluai@gmail.com
     - name: login_password
       value: l1l2l3l4
   scripts:

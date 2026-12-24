@@ -19,9 +19,12 @@ JSON_OBJECT = JSONB()
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_users_email"),
+    )
 
     id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
-    email: Mapped[str] = mapped_column(CITEXT, nullable=False, unique=True)
+    email: Mapped[str] = mapped_column(CITEXT, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     full_name: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
@@ -155,6 +158,9 @@ class PromptLabel(Base):
     __tablename__ = "prompt_labels"
     __table_args__ = (
         ForeignKeyConstraint(("prompt_id", "version_number"), ("prompt_versions.prompt_id", "prompt_versions.version_number"), ondelete="RESTRICT"),
+        UniqueConstraint("prompt_id", "version_number", "label_value", name="uq_prompt_labels_prompt_version_label"),
+        CheckConstraint("length(btrim(label_value)) > 0", name="ck_prompt_labels_value_not_blank"),
+        CheckConstraint("version_number > 0", name="ck_prompt_labels_version_positive"),
         Index("ix_prompt_labels_label", "label_value", "prompt_id"),
     )
 

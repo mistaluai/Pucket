@@ -50,3 +50,12 @@ class ExperimentRepositoryProtocol(Protocol):
     async def list_experiments(
         self, project_id: UUID
     ) -> Sequence[PromptExperimentRecord]: ...
+
+    async def set_status(
+        self,
+        project_id: UUID,
+        experiment_id: UUID,
+        status: str,
+        *,
+        updated_at: datetime | None = None,
+    ) -> PromptExperimentRecord | None: ...

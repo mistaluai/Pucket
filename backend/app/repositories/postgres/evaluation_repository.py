@@ -1,0 +1,478 @@
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import (
+    EvaluationSchema,
+    EvaluationSchemaVersion,
+    Prompt,
+    PromptVersion,
+    Run,
+    RunPayload,
+)
+from app.interfaces.repositories.evaluation_repository import (
+    EvaluationRepositoryProtocol,
+)
+from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
+from app.models.evaluation import (
+    EvaluationSchemaRecord,
+    EvaluationSchemaVersionRecord,
+    RunPayloadRecord,
+    RunRecord,
+)
+from app.repositories.postgres.errors import translate_integrity_error
+from app.repositories.postgres.mappers import (
+    payload_to_record,
+    run_to_record,
+    schema_to_record,
+    schema_version_to_record,
+)
+
+
+class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
+    """PostgreSQL persistence for evaluation schemas, runs, and payloads."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    @staticmethod
+    def _aware(value: datetime, field_name: str) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{field_name} must be timezone-aware.")
+        return value
+
+    @staticmethod
+    def _encode_cursor(created_at: datetime, row_id: UUID) -> str:
+        value = json.dumps([created_at.isoformat(), str(row_id)]).encode()
+        return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+    @classmethod
+    def _decode_cursor(cls, cursor: str) -> tuple[datetime, UUID]:
+        try:
+            padded = cursor + "=" * (-len(cursor) % 4)
+            created_at, row_id = json.loads(base64.urlsafe_b64decode(padded).decode())
+            timestamp = cls._aware(
+                datetime.fromisoformat(created_at), "Cursor timestamp"
+            )
+            return timestamp, UUID(row_id)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError("Invalid pagination cursor.") from exc
+
+    @staticmethod
+    def _raise_translated_integrity(exc: IntegrityError) -> None:
+        translated = translate_integrity_error(exc)
+        if translated is not None:
+            raise translated from exc
+        raise exc
+
+    async def create_schema(
+        self,
+        project_id: UUID,
+        name: str,
+        fields: dict[str, Any],
+        *,
+        schema_id: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> EvaluationSchemaRecord:
+        now = (
+            self._aware(created_at, "created_at")
+            if created_at
+            else datetime.now(timezone.utc)
+        )
+        schema = EvaluationSchema(
+            id=schema_id or uuid4(),
+            project_id=project_id,
+            name=name,
+            latest_version=1,
+            created_at=now,
+            updated_at=now,
+        )
+        version = EvaluationSchemaVersion(
+            schema_id=schema.id, version=1, fields=fields, created_at=now
+        )
+        try:
+            async with self.session.begin_nested():
+                self.session.add_all([schema, version])
+                await self.session.flush()
+        except IntegrityError as exc:
+            self._raise_translated_integrity(exc)
+        return schema_to_record(schema)
+
+    async def get_schema(
+        self, project_id: UUID, schema_id: UUID
+    ) -> EvaluationSchemaRecord | None:
+        row = await self.session.scalar(
+            select(EvaluationSchema).where(
+                EvaluationSchema.id == schema_id,
+                EvaluationSchema.project_id == project_id,
+                EvaluationSchema.deleted_at.is_(None),
+            )
+        )
+        return schema_to_record(row) if row else None
+
+    async def list_schemas(
+        self,
+        project_id: UUID,
+        *,
+        include_archived: bool = False,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[EvaluationSchemaRecord], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Schema limit must be between 1 and 100.")
+        query = select(EvaluationSchema).where(
+            EvaluationSchema.project_id == project_id,
+            EvaluationSchema.deleted_at.is_(None),
+        )
+        if not include_archived:
+            query = query.where(EvaluationSchema.archived_at.is_(None))
+        if cursor:
+            timestamp, row_id = self._decode_cursor(cursor)
+            query = query.where(
+                or_(
+                    EvaluationSchema.created_at > timestamp,
+                    and_(
+                        EvaluationSchema.created_at == timestamp,
+                        EvaluationSchema.id > row_id,
+                    ),
+                )
+            )
+        rows = (
+            await self.session.scalars(
+                query.order_by(EvaluationSchema.created_at, EvaluationSchema.id).limit(
+                    limit + 1
+                )
+            )
+        ).all()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = (
+            self._encode_cursor(rows[-1].created_at, rows[-1].id) if has_more else None
+        )
+        return [schema_to_record(row) for row in rows], next_cursor
+
+    async def update_schema(
+        self,
+        project_id: UUID,
+        schema_id: UUID,
+        *,
+        name: str | None = None,
+        archived_at: datetime | None = None,
+        updated_at: datetime | None = None,
+    ) -> EvaluationSchemaRecord | None:
+        if archived_at is not None:
+            archived_at = self._aware(archived_at, "archived_at")
+        if updated_at is not None:
+            updated_at = self._aware(updated_at, "updated_at")
+        row = await self.session.scalar(
+            select(EvaluationSchema).where(
+                EvaluationSchema.id == schema_id,
+                EvaluationSchema.project_id == project_id,
+                EvaluationSchema.deleted_at.is_(None),
+            )
+        )
+        if row is None:
+            return None
+        try:
+            async with self.session.begin_nested():
+                changed = False
+                if name is not None and name != row.name:
+                    row.name = name
+                    changed = True
+                if archived_at is not None and row.archived_at is None:
+                    row.archived_at = archived_at
+                    changed = True
+                if changed:
+                    row.updated_at = updated_at or datetime.now(timezone.utc)
+                await self.session.flush()
+        except IntegrityError as exc:
+            self._raise_translated_integrity(exc)
+        return schema_to_record(row)
+
+    async def restore_schema(
+        self, project_id: UUID, schema_id: UUID, *, updated_at: datetime | None = None
+    ) -> EvaluationSchemaRecord | None:
+        if updated_at is not None:
+            updated_at = self._aware(updated_at, "updated_at")
+        row = await self.session.scalar(
+            select(EvaluationSchema).where(
+                EvaluationSchema.id == schema_id,
+                EvaluationSchema.project_id == project_id,
+                EvaluationSchema.deleted_at.is_(None),
+            )
+        )
+        if row is None:
+            return None
+        if row.archived_at is not None:
+            row.archived_at = None
+            row.updated_at = updated_at or datetime.now(timezone.utc)
+        await self.session.flush()
+        return schema_to_record(row)
+
+    async def create_schema_version(
+        self,
+        project_id: UUID,
+        schema_id: UUID,
+        fields: dict[str, Any],
+        *,
+        created_at: datetime | None = None,
+    ) -> EvaluationSchemaVersionRecord:
+        now = (
+            self._aware(created_at, "created_at")
+            if created_at
+            else datetime.now(timezone.utc)
+        )
+        schema = await self.session.scalar(
+            select(EvaluationSchema)
+            .where(
+                EvaluationSchema.id == schema_id,
+                EvaluationSchema.project_id == project_id,
+                EvaluationSchema.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if schema is None:
+            raise KeyError(f"Evaluation schema '{schema_id}' not found.")
+        if schema.archived_at is not None:
+            raise ValueError(
+                "Cannot create a version for an archived evaluation schema."
+            )
+        version = schema.latest_version + 1
+        row = EvaluationSchemaVersion(
+            schema_id=schema.id, version=version, fields=fields, created_at=now
+        )
+        schema.latest_version = version
+        schema.updated_at = now
+        self.session.add(row)
+        await self.session.flush()
+        return schema_version_to_record(row)
+
+    async def get_schema_version(
+        self, project_id: UUID, schema_id: UUID, version: int
+    ) -> EvaluationSchemaVersionRecord | None:
+        allowed_schema = select(EvaluationSchema.id).where(
+            EvaluationSchema.id == schema_id,
+            EvaluationSchema.project_id == project_id,
+            EvaluationSchema.deleted_at.is_(None),
+        )
+        row = await self.session.scalar(
+            select(EvaluationSchemaVersion).where(
+                EvaluationSchemaVersion.schema_id.in_(allowed_schema),
+                EvaluationSchemaVersion.version == version,
+            )
+        )
+        return schema_version_to_record(row) if row else None
+
+    async def get_latest_schema_versions(
+        self, project_id: UUID, schema_ids: Sequence[UUID]
+    ) -> dict[UUID, EvaluationSchemaVersionRecord]:
+        if not schema_ids:
+            return {}
+        schemas = (
+            await self.session.scalars(
+                select(EvaluationSchema).where(
+                    EvaluationSchema.project_id == project_id,
+                    EvaluationSchema.id.in_(schema_ids),
+                    EvaluationSchema.deleted_at.is_(None),
+                )
+            )
+        ).all()
+        if not schemas:
+            return {}
+        latest_versions = {schema.id: schema.latest_version for schema in schemas}
+        rows = (
+            await self.session.scalars(
+                select(EvaluationSchemaVersion).where(
+                    EvaluationSchemaVersion.schema_id.in_(latest_versions.keys())
+                )
+            )
+        ).all()
+        return {
+            row.schema_id: schema_version_to_record(row)
+            for row in rows
+            if latest_versions.get(row.schema_id) == row.version
+        }
+
+    async def list_schema_versions(
+        self, project_id: UUID, schema_id: UUID
+    ) -> list[EvaluationSchemaVersionRecord]:
+        if await self.get_schema(project_id, schema_id) is None:
+            return []
+        rows = (
+            await self.session.scalars(
+                select(EvaluationSchemaVersion)
+                .where(EvaluationSchemaVersion.schema_id == schema_id)
+                .order_by(EvaluationSchemaVersion.version.desc())
+            )
+        ).all()
+        return [schema_version_to_record(row) for row in rows]
+
+    async def create_run(
+        self,
+        *,
+        project_id: UUID,
+        prompt_version_id: UUID,
+        experiment_id: UUID | None = None,
+        source: str,
+        status: str,
+        model: str,
+        latency_ms: int,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cost_micros: int = 0,
+        evaluation_schema_id: UUID | None = None,
+        evaluation_schema_version: int | None = None,
+        api_key_id: UUID | None = None,
+        error_code: str | None = None,
+        eval_scores: dict[str, Any] | None = None,
+        input_variables: dict[str, Any] | None = None,
+        raw_output: Any = None,
+        run_id: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> RunRecord:
+        if (evaluation_schema_id is None) != (evaluation_schema_version is None):
+            raise ValueError(
+                "evaluation_schema_id and evaluation_schema_version must be provided together."
+            )
+        prompt = await self.session.scalar(
+            select(PromptVersion).where(
+                PromptVersion.id == prompt_version_id,
+                PromptVersion.project_id == project_id,
+            )
+        )
+        if prompt is None:
+            raise KeyError(
+                f"Prompt version '{prompt_version_id}' not found in project '{project_id}'."
+            )
+        if (
+            evaluation_schema_id is not None
+            and await self.get_schema_version(
+                project_id, evaluation_schema_id, evaluation_schema_version
+            )
+            is None
+        ):
+            raise KeyError("Evaluation schema version not found.")
+        now = (
+            self._aware(created_at, "created_at")
+            if created_at
+            else datetime.now(timezone.utc)
+        )
+        run = Run(
+            id=run_id or uuid4(),
+            created_at=now,
+            project_id=project_id,
+            prompt_version_id=prompt_version_id,
+            experiment_id=experiment_id,
+            evaluation_schema_id=evaluation_schema_id,
+            evaluation_schema_version=evaluation_schema_version,
+            api_key_id=api_key_id,
+            source=source,
+            status=status,
+            error_code=error_code,
+            model=model,
+            latency_ms=latency_ms,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_micros=cost_micros,
+            eval_scores=eval_scores,
+        )
+        payload = RunPayload(
+            run_id=run.id,
+            created_at=now,
+            input_variables=input_variables or {},
+            raw_output=raw_output,
+        )
+        self.session.add_all([run, payload])
+        await self.session.flush()
+        return run_to_record(run)
+
+    async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
+        """ID-only lookup; PostgreSQL may scan run partitions without a time hint."""
+        row = await self.session.scalar(
+            select(Run)
+            .where(Run.project_id == project_id, Run.id == run_id)
+            .order_by(Run.created_at.desc())
+        )
+        return run_to_record(row) if row else None
+
+    async def get_run_payload(
+        self, project_id: UUID, run_id: UUID
+    ) -> RunPayloadRecord | None:
+        run = await self.get_run(project_id, run_id)
+        if run is None:
+            return None
+        row = await self.session.scalar(
+            select(RunPayload).where(
+                RunPayload.run_id == run_id, RunPayload.created_at == run.created_at
+            )
+        )
+        return payload_to_record(row) if row else None
+
+    async def list_runs(
+        self,
+        project_id: UUID,
+        *,
+        prompt_name: str | None = None,
+        prompt_version_id: UUID | None = None,
+        experiment_id: UUID | None = None,
+        status: str | None = None,
+        source: str | None = None,
+        model: str | None = None,
+        evaluation_schema_id: UUID | None = None,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[RunRecord], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Run limit must be between 1 and 100.")
+        if status is not None and status not in VALID_RUN_STATUSES:
+            raise ValueError(f"Invalid run status '{status}'.")
+        if source is not None and source not in VALID_RUN_SOURCES:
+            raise ValueError(f"Invalid run source '{source}'.")
+        query = select(Run).where(Run.project_id == project_id)
+        if prompt_name is not None:
+            query = (
+                query.join(PromptVersion, PromptVersion.id == Run.prompt_version_id)
+                .join(Prompt, Prompt.id == PromptVersion.prompt_id)
+                .where(Prompt.name == prompt_name)
+                .distinct()
+            )
+        if prompt_version_id is not None:
+            query = query.where(Run.prompt_version_id == prompt_version_id)
+        if experiment_id is not None:
+            query = query.where(Run.experiment_id == experiment_id)
+        if status is not None:
+            query = query.where(Run.status == status)
+        if source is not None:
+            query = query.where(Run.source == source)
+        if model is not None:
+            query = query.where(Run.model == model)
+        if evaluation_schema_id is not None:
+            query = query.where(Run.evaluation_schema_id == evaluation_schema_id)
+        if cursor:
+            timestamp, row_id = self._decode_cursor(cursor)
+            query = query.where(
+                or_(
+                    Run.created_at < timestamp,
+                    and_(Run.created_at == timestamp, Run.id < row_id),
+                )
+            )
+        rows = (
+            await self.session.scalars(
+                query.order_by(Run.created_at.desc(), Run.id.desc()).limit(limit + 1)
+            )
+        ).all()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = (
+            self._encode_cursor(rows[-1].created_at, rows[-1].id) if has_more else None
+        )
+        return [run_to_record(row) for row in rows], next_cursor
