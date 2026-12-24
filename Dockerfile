@@ -17,6 +17,8 @@ RUN python -m pip install --upgrade pip \
     && rm /tmp/requirements.txt
 
 COPY backend/app ./app
+COPY backend/alembic.ini ./alembic.ini
+COPY backend/alembic ./alembic
 
 # Do not run the application as root.
 RUN addgroup --system app \
