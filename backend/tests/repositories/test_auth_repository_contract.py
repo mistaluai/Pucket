@@ -130,6 +130,7 @@ class AuthRepositoryContractTests:
                     user_id=user.id,
                     token_hash=token_hash,
                     expires_at=expires_at + timedelta(minutes=30),
+                    created_at=created_at,
                 )
 
     @pytest.mark.asyncio
@@ -209,6 +210,7 @@ class AuthRepositoryContractTests:
                     user_id=ephemeral_user.id,
                     token_hash=ephemeral_token_hash,
                     expires_at=t_base + timedelta(hours=1),
+                    created_at=t_base,
                 )
                 await uow.auth.revoke(
                     base_session.id,

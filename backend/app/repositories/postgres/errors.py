@@ -12,6 +12,7 @@ def translate_integrity_error(exc: IntegrityError) -> DuplicateEntityError | Non
     mapping = {
         "uq_users_email": ("user", "email"),
         "uq_sessions_token_hash": ("session", "token_hash"),
+        "project_members_pkey": ("project_member", "user_id"),
         "uq_project_members_project_id_user_id": ("project_member", "user_id"),
         "uq_prompts_project_name_live": ("prompt", "name"),
         "uq_prompt_versions_prompt_version": ("prompt_version", "version_number"),

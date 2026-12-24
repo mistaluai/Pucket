@@ -48,7 +48,22 @@ def prompt_to_record(row: Prompt) -> PromptRecord:
 
 
 def prompt_version_to_record(row: PromptVersion, prompt_name: str) -> PromptVersionRecord:
-    return PromptVersionRecord(row.id, row.prompt_id, row.project_id, prompt_name, row.version_number, row.template, dict(row.config or {}), row.change_summary, row.created_by, row.created_at, row.created_by_type)
+    # PostgreSQL defaults created_by_type to ``user`` for legacy rows, while
+    # the domain record treats an absent creator as having no attribution.
+    created_by_type = row.created_by_type if row.created_by is not None else None
+    return PromptVersionRecord(
+        row.id,
+        row.prompt_id,
+        row.project_id,
+        prompt_name,
+        row.version_number,
+        row.template,
+        dict(row.config or {}),
+        row.change_summary,
+        row.created_by,
+        row.created_at,
+        created_by_type,
+    )
 
 
 def schema_to_record(row: EvaluationSchema) -> EvaluationSchemaRecord:

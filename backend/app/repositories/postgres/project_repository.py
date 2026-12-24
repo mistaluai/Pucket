@@ -118,7 +118,8 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
                 if updated_at
                 else datetime.now(timezone.utc)
             )
-        await self.session.flush()
+        if changed:
+            await self.session.flush()
         return project_to_record(row)
 
     async def delete_project(self, project_id: UUID) -> bool:

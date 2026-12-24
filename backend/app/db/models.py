@@ -286,7 +286,9 @@ class Run(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     cost_micros: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
-    eval_scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    eval_scores: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
 
 
 class RunPayload(Base):

@@ -91,7 +91,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
         schema = EvaluationSchema(
             id=schema_id or uuid4(),
             project_id=project_id,
-            name=name,
+            name=name.strip(),
             latest_version=1,
             created_at=now,
             updated_at=now,
@@ -185,15 +185,16 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
         try:
             async with self.session.begin_nested():
                 changed = False
-                if name is not None and name != row.name:
-                    row.name = name
+                if name is not None and name.strip() != row.name:
+                    row.name = name.strip()
                     changed = True
                 if archived_at is not None and row.archived_at is None:
                     row.archived_at = archived_at
                     changed = True
                 if changed:
                     row.updated_at = updated_at or datetime.now(timezone.utc)
-                await self.session.flush()
+                if changed:
+                    await self.session.flush()
         except IntegrityError as exc:
             self._raise_translated_integrity(exc)
         return schema_to_record(row)
