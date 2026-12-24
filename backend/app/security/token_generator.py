@@ -2,7 +2,7 @@ import secrets
 
 
 class TokenGenerator:
-    """Cryptographically secure bearer-token generator."""
+    """Cryptographically secure opaque bearer-token generator."""
 
     def generate(self) -> str:
-        return f"mock-token-{secrets.token_urlsafe(32)}"
+        return secrets.token_urlsafe(32)

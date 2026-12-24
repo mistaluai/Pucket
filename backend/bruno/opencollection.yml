@@ -17,7 +17,7 @@ config:
 request:
   auth:
     type: bearer
-    token: mock-token-3rSvlH3AgFCeNqDETa0sNLzZAsBWJDeRp7BeyamrQpM
+    token: mock-token-vhysJTK5zLvORDfc2Qwg1EHoeOpA0er_-Qf5MhPuPmQ
 bundled: false
 extensions:
   bruno:

@@ -9,8 +9,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.core.config import Settings
+from app.db.session import create_engine, session_factory_for_engine
 from app.core.middleware import RequestBodySizeLimitMiddleware, RequestLoggingMiddleware
 from app.routers.auth import router as auth_router
 from app.routers.evaluations import router as evaluations_router
@@ -35,11 +37,18 @@ logger = logging.getLogger(__name__)
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown lifecycle."""
     logger.info("Starting %s", application.title)
+    application.state.db_engine = create_engine(
+        application.state.settings.database_url
+    )
+    application.state.db_session_factory = session_factory_for_engine(
+        application.state.db_engine
+    )
     application.state.started = True
     try:
         yield
     finally:
         application.state.started = False
+        await application.state.db_engine.dispose()
         logger.info("Shutting down %s", application.title)
 
 
@@ -125,9 +134,35 @@ def register_routes(application: FastAPI) -> None:
     """Register service endpoints and domain routers."""
 
     @application.get("/health", status_code=status.HTTP_200_OK, tags=["health"])
-    async def health_check() -> dict[str, str]:
-        """Return service health status."""
-        return {"status": "ok"}
+    async def health_check() -> JSONResponse:
+        """Return alive only when the API lifecycle and database are healthy."""
+        api_healthy = bool(getattr(application.state, "started", False))
+        database_healthy = False
+
+        if api_healthy:
+            engine = getattr(application.state, "db_engine", None)
+            if engine is not None:
+                try:
+                    async with engine.connect() as connection:
+                        await connection.execute(text("SELECT 1"))
+                    database_healthy = True
+                except Exception:
+                    logger.exception("Database health check failed")
+
+        if api_healthy and database_healthy:
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content={"status": "alive", "api": "ok", "database": "ok"},
+            )
+
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "unavailable",
+                "api": "ok" if api_healthy else "unavailable",
+                "database": "ok" if database_healthy else "unavailable",
+            },
+        )
 
     application.include_router(projects_router)
     application.include_router(prompts_router)

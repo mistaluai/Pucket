@@ -14,6 +14,7 @@ from app.core.dependencies import (  # noqa: E402
     get_prompt_repository,
     get_evaluation_repository,
     get_experiment_repository,
+    get_unit_of_work as production_get_unit_of_work,
 )
 from app.main import app  # noqa: E402
 
@@ -36,6 +37,11 @@ def reset_mock_repository():
 
 @pytest.fixture()
 def client():
+    # HTTP unit tests intentionally exercise the seeded in-memory repositories.
+    # PostgreSQL behavior is covered by the repository integration tests.
+    app.dependency_overrides[production_get_unit_of_work] = (
+        lambda: production_get_unit_of_work()
+    )
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

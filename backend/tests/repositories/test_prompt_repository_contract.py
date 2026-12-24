@@ -19,6 +19,10 @@ class PromptRepositoryContractTests:
     fixtures so the exact same suite runs against both Mock and PostgreSQL backends.
     """
 
+    @pytest.fixture()
+    def actor_id(self) -> UUID:
+        return uuid4()
+
     # --- Prompts CRUD, Scoping & Ordering ---
 
     @pytest.mark.asyncio
@@ -155,12 +159,11 @@ class PromptRepositoryContractTests:
         uow_factory: UowFactory,
         project_id: UUID,
         other_project_id: UUID,
+        actor_id: UUID,
     ) -> None:
         t_create = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
         t_first_archive = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
         t_second_archive = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
-        actor_id = uuid4()
-
         async with uow_factory() as uow:
             await uow.prompts.create_prompt(
                 project_id, "legacy-prompt", created_at=t_create
@@ -213,11 +216,11 @@ class PromptRepositoryContractTests:
         uow_factory: UowFactory,
         project_id: UUID,
         other_project_id: UUID,
+        actor_id: UUID,
     ) -> None:
         t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
         t2 = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
         t3 = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)
-        actor_id = uuid4()
         custom_v1_id = uuid4()
         caller_config = {"model": "gpt-4.1", "nested": {"temp": 0.3}}
 
@@ -263,7 +266,7 @@ class PromptRepositoryContractTests:
                 config={"model": "gpt-4.1-mini"},
                 change_summary="Third",
                 created_by=actor_id,
-                created_by_type="agent",
+                created_by_type="user",
                 created_at=t3,
             )
 
@@ -276,7 +279,7 @@ class PromptRepositoryContractTests:
         assert v2.config == {}
         assert v2.created_by is None and v2.created_by_type is None
         assert v3.version_number == 3
-        assert v3.created_by_type == "agent"
+        assert v3.created_by_type == "user"
 
         async with uow_factory() as uow:
             updated_parent = await uow.prompts.get_prompt(
