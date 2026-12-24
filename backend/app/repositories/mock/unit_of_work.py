@@ -3,6 +3,7 @@ from typing import Any, Protocol, Self
 
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
+from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
 from app.repositories.mock.project_mock_repository import MockProjectRepository
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 
@@ -25,11 +26,13 @@ class MockUnitOfWork:
         projects: MockProjectRepository | None = None,
         prompts: MockPromptRepository | None = None,
         evaluations: MockEvaluationRepository | None = None,
+        experiments: MockExperimentRepository | None = None,
     ) -> None:
         self._auth = auth
         self._projects = projects
         self._prompts = prompts
         self._evaluations = evaluations
+        self._experiments = experiments
         self._active = False
         self._snapshots: list[tuple[SnapshotableRepository, dict[str, Any]]] = []
 
@@ -59,9 +62,23 @@ class MockUnitOfWork:
             )
         return self._evaluations
 
+    @property
+    def experiments(self) -> MockExperimentRepository:
+        if self._experiments is None:
+            raise RuntimeError(
+                "Experiment repository is not attached to this UnitOfWork."
+            )
+        return self._experiments
+
     def _attached_repositories(self) -> list[SnapshotableRepository]:
         repos: list[SnapshotableRepository] = []
-        for repo in (self._auth, self._projects, self._prompts, self._evaluations):
+        for repo in (
+            self._auth,
+            self._projects,
+            self._prompts,
+            self._evaluations,
+            self._experiments,
+        ):
             if repo is not None:
                 repos.append(repo)
         return repos

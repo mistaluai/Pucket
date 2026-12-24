@@ -137,6 +137,7 @@ class EvaluationService(EvaluationServiceProtocol):
             created_at=run.created_at,
             project_id=run.project_id,
             prompt_version_id=run.prompt_version_id,
+            experiment_id=run.experiment_id,
             evaluation_schema_id=run.evaluation_schema_id,
             evaluation_schema_version=run.evaluation_schema_version,
             api_key_id=run.api_key_id,
@@ -364,6 +365,9 @@ class EvaluationService(EvaluationServiceProtocol):
         prompt_version_id = validate_uuid(
             request.prompt_version_id, "Prompt version ID"
         )
+        experiment_id: UUID | None = None
+        if request.experiment_id is not None:
+            experiment_id = validate_uuid(request.experiment_id, "Experiment ID")
 
         schema_id: UUID | None = None
         schema_version: int | None = None
@@ -384,6 +388,29 @@ class EvaluationService(EvaluationServiceProtocol):
                 raise NotFoundError(
                     f"Prompt version '{prompt_version_id}' not found in project '{project_id}'."
                 )
+
+            if experiment_id is not None:
+                experiment = await self._uow.experiments.get_experiment(
+                    project_id, experiment_id
+                )
+                if experiment is None:
+                    raise NotFoundError(
+                        f"Experiment '{experiment_id}' not found in project '{project_id}'."
+                    )
+                if experiment.status != "running":
+                    raise ConflictError(
+                        "Runs can reference an experiment only while it is running."
+                    )
+                variants = await self._uow.experiments.get_variants(
+                    project_id, experiment_id
+                )
+                if not any(
+                    variant.prompt_version_id == prompt_version_id
+                    for variant in variants
+                ):
+                    raise BadRequestError(
+                        "Prompt version is not a variant of the supplied experiment."
+                    )
 
             resolved_version: int | None = None
             if schema_id is not None:
@@ -408,6 +435,7 @@ class EvaluationService(EvaluationServiceProtocol):
                 run = await self._uow.evaluations.create_run(
                     project_id=project_id,
                     prompt_version_id=prompt_version_id,
+                    experiment_id=experiment_id,
                     source=request.source,
                     status=request.status,
                     model=request.model,
@@ -444,6 +472,7 @@ class EvaluationService(EvaluationServiceProtocol):
         *,
         prompt_name: Optional[str] = None,
         prompt_version_id: Optional[UUID] = None,
+        experiment_id: Optional[UUID] = None,
         status: Optional[RunStatus] = None,
         source: Optional[RunSource] = None,
         model: Optional[str] = None,
@@ -456,6 +485,8 @@ class EvaluationService(EvaluationServiceProtocol):
             prompt_name = validate_non_blank_str(prompt_name, "Prompt name")
         if prompt_version_id is not None:
             prompt_version_id = validate_uuid(prompt_version_id, "Prompt version ID")
+        if experiment_id is not None:
+            experiment_id = validate_uuid(experiment_id, "Experiment ID")
         if model is not None:
             model = validate_non_blank_str(model, "Model")
         if status is not None and status not in VALID_RUN_STATUSES:
@@ -477,6 +508,7 @@ class EvaluationService(EvaluationServiceProtocol):
                     project_id=project_id,
                     prompt_name=prompt_name,
                     prompt_version_id=prompt_version_id,
+                    experiment_id=experiment_id,
                     status=status,
                     source=source,
                     model=model,

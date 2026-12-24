@@ -15,6 +15,13 @@ http:
       type: query
   auth: inherit
 
+runtime:
+  variables:
+    - name: project_id
+      value: 74f75104-2bec-4fde-9857-4c259ea232af
+    - name: prompt_name
+      value: code-reviewer
+
 settings:
   encodeUrl: true
   timeout: 0

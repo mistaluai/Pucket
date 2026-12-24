@@ -5,6 +5,9 @@ from app.interfaces.repositories.auth_repository import AuthRepositoryProtocol
 from app.interfaces.repositories.evaluation_repository import (
     EvaluationRepositoryProtocol,
 )
+from app.interfaces.repositories.experiment_repository import (
+    ExperimentRepositoryProtocol,
+)
 from app.interfaces.repositories.project_repository import ProjectRepositoryProtocol
 from app.interfaces.repositories.prompt_repository import PromptRepositoryProtocol
 
@@ -26,6 +29,9 @@ class UnitOfWorkProtocol(Protocol):
 
     @property
     def evaluations(self) -> EvaluationRepositoryProtocol: ...
+
+    @property
+    def experiments(self) -> ExperimentRepositoryProtocol: ...
 
     async def __aenter__(self) -> Self: ...
 

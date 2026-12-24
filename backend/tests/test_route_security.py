@@ -14,6 +14,7 @@ from app.repositories.mock.evaluation_mock_repository import (
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
 )
+from app.repositories.mock.experiment_mock_repository import SEED_EXPERIMENT_ID
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 
 RouteKey = tuple[str, str]
@@ -76,6 +77,12 @@ PROJECT_COLLABORATOR_ROUTES: frozenset[RouteKey] = frozenset(
         ("GET", "/projects/{project_id}/runs"),
         ("GET", "/projects/{project_id}/runs/{run_id}"),
         ("GET", "/projects/{project_id}/runs/{run_id}/payload"),
+        ("POST", "/projects/{project_id}/experiments"),
+        ("GET", "/projects/{project_id}/experiments"),
+        ("GET", "/projects/{project_id}/experiments/{experiment_id}"),
+        ("PATCH", "/projects/{project_id}/experiments/{experiment_id}/status"),
+        ("POST", "/projects/{project_id}/experiments/{experiment_id}/resolve"),
+        ("GET", "/projects/{project_id}/experiments/{experiment_id}/metrics"),
     }
 )
 
@@ -150,6 +157,7 @@ def _format_sample_path(path: str) -> str:
         label_value="production",
         schema_id=str(SEED_EVALUATION_SCHEMA_ID),
         run_id=str(SEED_RUN_IDS[0]),
+        experiment_id=str(SEED_EXPERIMENT_ID),
     )
 
 

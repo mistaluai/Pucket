@@ -29,6 +29,7 @@ class RunRecord:
     created_at: datetime
     project_id: UUID
     prompt_version_id: UUID
+    experiment_id: Optional[UUID]
     evaluation_schema_id: Optional[UUID]
     evaluation_schema_version: Optional[int]
     api_key_id: Optional[UUID]

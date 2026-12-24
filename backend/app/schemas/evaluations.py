@@ -108,6 +108,7 @@ class CreateRunRequest(BaseModel):
     prompt_version_id: UUID = Field(
         ..., examples=["66666666-6666-6666-6666-666666666601"]
     )
+    experiment_id: Optional[UUID] = None
     source: RunSource
     status: RunStatus
     model: str = Field(..., min_length=1, max_length=100, examples=["gpt-4.1"])
@@ -187,6 +188,7 @@ class RunResponse(BaseModel):
     created_at: datetime
     project_id: UUID
     prompt_version_id: UUID
+    experiment_id: Optional[UUID] = None
     evaluation_schema_id: Optional[UUID] = None
     evaluation_schema_version: Optional[int] = None
     api_key_id: Optional[UUID] = None

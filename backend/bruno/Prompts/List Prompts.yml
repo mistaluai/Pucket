@@ -18,6 +18,11 @@ http:
       type: query
   auth: inherit
 
+runtime:
+  variables:
+    - name: project_id
+      value: 3359d6c2-8b75-4843-a2da-10f501fbaa9d
+
 settings:
   encodeUrl: true
   timeout: 0

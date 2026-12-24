@@ -1,0 +1,37 @@
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+ExperimentStatus = Literal["draft", "running", "paused", "completed"]
+FallbackType = Literal["version", "label"]
+
+
+@dataclass(frozen=True)
+class PromptExperimentRecord:
+    """An experiment definition scoped to one prompt."""
+
+    id: UUID
+    project_id: UUID
+    prompt_id: UUID
+    prompt_name: str
+    name: str
+    status: ExperimentStatus
+    fallback_type: FallbackType
+    fallback_version_id: UUID | None
+    fallback_label: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class PromptExperimentVariantRecord:
+    """An immutable prompt-version variant and its percentage allocation."""
+
+    id: UUID
+    experiment_id: UUID
+    prompt_version_id: UUID
+    version_number: int
+    key: str
+    traffic_weight: int
+    created_at: datetime
