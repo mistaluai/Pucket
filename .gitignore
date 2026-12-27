@@ -236,3 +236,4 @@ backend/bruno/environments/luai.yml
 .agents/skills/vercel-react-best-practices/README.md
 data/skills/vercel-react-best-practices
 skills-lock.json
+.agents/skills/frontend-design/LICENSE.txt
