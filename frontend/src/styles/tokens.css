@@ -1,0 +1,80 @@
+:root {
+  /* Brand and interaction */
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-strong: #3b82f6;
+  --brand-soft: #eff6ff;
+
+  /* Light foundation */
+  --background: #fafafa;
+  --surface: #ffffff;
+  --surface-secondary: #f4f4f5;
+  --surface-tertiary: #e4e4e7;
+  --surface-elevated: #ffffff;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --input: #e4e4e7;
+  --ring: #3b82f6;
+
+  /* Text */
+  --foreground: #18181b;
+  --strong-foreground: #09090b;
+  --muted: #a1a1aa;
+  --muted-foreground: #71717a;
+
+  /* Semantic status */
+  --success: #16a34a;
+  --warning: #d97706;
+  --error: #dc2626;
+  --info: #2563eb;
+  --neutral: #71717a;
+
+  /* Shape and spacing */
+  --radius-badge: 4px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-container: 12px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Application shell and density */
+  --sidebar-width: 240px;
+  --sidebar-collapsed-width: 64px;
+  --header-height: 56px;
+  --header-height-mobile: 52px;
+  --page-padding: 32px;
+  --page-padding-mobile: 16px;
+  --content-max-width: 1440px;
+  --control-height: 36px;
+  --control-height-touch: 44px;
+  --table-row-height: 46px;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-control: 150ms;
+  --duration-drawer: 200ms;
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+}
+
+/* Component-facing aliases for shadcn/Tailwind semantic mappings. */
+:root {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--foreground);
+  --color-primary: var(--brand);
+  --color-primary-foreground: #ffffff;
+  --color-muted: var(--surface-secondary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
