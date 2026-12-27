@@ -50,6 +50,8 @@ coverage.xml
 *.lcov
 .hypothesis/
 .pytest_cache/
+node_modules/
+frontend/dist/
 cover/
 
 # Translations
@@ -227,6 +229,7 @@ __marimo__/
 context.txt
 *.md
 !README.md
+!AGENTS.md
 context.txt
 
 
