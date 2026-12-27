@@ -227,6 +227,7 @@ __marimo__/
 context.txt
 *.md
 !README.md
+!AGENTS.md
 context.txt
 
 
