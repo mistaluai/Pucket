@@ -1,5 +1,10 @@
+import asyncio
 import sys
 from pathlib import Path
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 
 import pytest
 from fastapi.testclient import TestClient

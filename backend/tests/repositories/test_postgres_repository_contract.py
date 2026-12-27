@@ -21,6 +21,8 @@ from tests.repositories.test_prompt_repository_contract import (
     PromptRepositoryContractTests,
 )
 
+pytestmark = pytest.mark.postgres
+
 UowFactory = Callable[[], UnitOfWorkProtocol]
 
 
