@@ -31,6 +31,7 @@ ALLOWED_BUILTIN_STARLETTE_PATHS: frozenset[str] = frozenset(
 PUBLIC_ROUTES: frozenset[RouteKey] = frozenset(
     {
         ("GET", "/health"),
+        ("GET", "/health/ready"),
         ("POST", "/auth/register"),
         ("POST", "/auth/login"),
     }

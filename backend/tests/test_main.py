@@ -142,3 +142,53 @@ def test_access_denied_logs_warning_without_leaking_token(
         for msg in messages
     )
     assert all(raw_token not in msg for msg in messages)
+
+
+def test_readiness_endpoint_returns_200_when_database_is_healthy():
+    class _FakeConnection:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def execute(self, _stmt):
+            return None
+
+    class _FakeEngine:
+        def connect(self):
+            return _FakeConnection()
+
+    test_app = create_app()
+    with TestClient(test_app) as test_client:
+        real_engine = test_app.state.db_engine
+        test_app.state.db_engine = _FakeEngine()
+        try:
+            response = test_client.get("/health/ready")
+        finally:
+            test_app.state.db_engine = real_engine
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"status": "alive", "api": "ok", "database": "ok"}
+
+
+def test_readiness_endpoint_returns_503_when_database_fails():
+    class _FailingEngine:
+        def connect(self):
+            raise RuntimeError("db down")
+
+    test_app = create_app()
+    with TestClient(test_app) as test_client:
+        real_engine = test_app.state.db_engine
+        test_app.state.db_engine = _FailingEngine()
+        try:
+            response = test_client.get("/health/ready")
+        finally:
+            test_app.state.db_engine = real_engine
+
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert response.json() == {
+        "status": "unavailable",
+        "api": "ok",
+        "database": "unavailable",
+    }
