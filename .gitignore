@@ -233,3 +233,6 @@ context.txt
 Ziad-Scratch.yml
 backend/bruno/environments/luai.yml
 /backend/bruno
+.agents/skills/vercel-react-best-practices/README.md
+data/skills/vercel-react-best-practices
+skills-lock.json
