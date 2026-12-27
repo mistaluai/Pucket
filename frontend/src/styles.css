@@ -2,3 +2,323 @@
 @import './styles/tokens.css';
 @import './styles/theme.css';
 @import './styles/globals.css';
+
+.auth-page,
+.auth-loading,
+.protected-placeholder {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.auth-page {
+  display: grid;
+  place-items: center;
+  padding: var(--space-8) var(--page-padding-mobile);
+  background: var(--background);
+}
+
+.auth-panel {
+  width: min(100%, 400px);
+  padding: var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-container);
+  background: var(--surface);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--strong-foreground);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.brand-mark {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--foreground);
+  border-radius: 6px;
+  transform: rotate(45deg);
+}
+
+.brand-mark span {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--foreground);
+}
+
+.auth-brand .brand-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.auth-brand .brand-mark span {
+  width: 7px;
+  height: 7px;
+}
+
+.auth-heading {
+  margin-top: var(--space-12);
+}
+
+.auth-kicker {
+  margin: 0 0 var(--space-2);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.auth-heading h1,
+.protected-placeholder h1 {
+  margin: 0;
+  color: var(--strong-foreground);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.auth-heading > p:last-child,
+.protected-placeholder__content > p:not(.auth-kicker) {
+  margin: var(--space-3) 0 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.auth-form {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-8);
+}
+
+.field-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-group label {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.field-group input {
+  width: 100%;
+  height: var(--control-height-touch);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 14px;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+
+.field-group input::placeholder {
+  color: var(--muted);
+}
+
+.field-group input:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.field-group input:focus-visible {
+  border-color: var(--brand);
+}
+
+.field-group input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.field-group input:disabled,
+.primary-button:disabled,
+.secondary-button:disabled,
+.password-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-field input {
+  padding-right: 64px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  min-width: 52px;
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 12px;
+  transform: translateY(-50%);
+}
+
+.password-toggle:hover:not(:disabled) {
+  background: var(--surface-secondary);
+  color: var(--foreground);
+}
+
+.field-error,
+.form-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.field-error,
+.form-error {
+  color: var(--error);
+}
+
+.form-error {
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--error) 8%, var(--surface));
+}
+
+.primary-button,
+.secondary-button {
+  min-height: var(--control-height-touch);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.primary-button {
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.primary-button:hover:not(:disabled) {
+  border-color: var(--brand-hover);
+  background: var(--brand-hover);
+}
+
+.secondary-button {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.secondary-button:hover:not(:disabled) {
+  border-color: var(--foreground);
+  background: var(--surface-secondary);
+}
+
+.auth-footnote {
+  margin: var(--space-6) 0 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.auth-switch {
+  margin: var(--space-6) 0 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.auth-link {
+  color: var(--brand);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.auth-link:hover {
+  color: var(--brand-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.optional-label {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.form-success {
+  margin: var(--space-4) 0 0;
+  color: var(--success);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.auth-success-action {
+  width: 100%;
+  margin-top: var(--space-8);
+}
+
+.auth-loading {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.auth-loading .brand-mark {
+  width: 28px;
+  height: 28px;
+}
+
+.auth-loading p {
+  margin: 0;
+}
+
+.protected-placeholder {
+  display: grid;
+  place-items: center;
+  padding: var(--space-8) var(--page-padding-mobile);
+  background: var(--background);
+}
+
+.protected-placeholder__content {
+  width: min(100%, 480px);
+  padding: var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-container);
+  background: var(--surface);
+}
+
+.protected-placeholder__content .brand-mark {
+  margin-bottom: var(--space-8);
+}
+
+.protected-placeholder__content .secondary-button {
+  margin-top: var(--space-6);
+}
+
+@media (min-width: 768px) {
+  .auth-page {
+    padding: var(--space-12) var(--page-padding);
+  }
+}
