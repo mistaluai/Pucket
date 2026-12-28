@@ -213,13 +213,14 @@ describe('Prompts Management', () => {
     expect(window.location.search).toContain('q=refund')
 
     await user.clear(searchInput)
-    await user.click(screen.getByRole('combobox', { name: 'Label' }))
-    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'production' }))
+    await user.click(screen.getByRole('button', { name: /production/i }))
     expect(screen.getByText('triage-classifier')).toBeInTheDocument()
     expect(screen.queryByText('refund-responder')).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 2 prompts')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('combobox', { name: 'Label' }))
-    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'All labels' }))
+    await user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0])
+    expect(screen.getByText('refund-responder')).toBeInTheDocument()
+
     await user.click(screen.getByRole('combobox', { name: 'Sort' }))
     await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Name (A–Z)' }))
     const rows = screen.getAllByRole('row').slice(1)
@@ -237,7 +238,7 @@ describe('Prompts Management', () => {
     await user.type(searchInput, 'nonexistent')
     expect(await screen.findByText('No prompts match your filters')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0])
     expect(await screen.findByText('triage-classifier')).toBeInTheDocument()
   })
 

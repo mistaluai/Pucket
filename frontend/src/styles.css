@@ -2439,3 +2439,132 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Prompts usability enhancements */
+.prompts-status-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: 6px var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  border-radius: var(--radius-control);
+  background: var(--brand-soft);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.prompts-toolbar-meta__left,
+.prompts-toolbar-meta__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.prompts-clear-inline {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.prompts-clear-inline:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-secondary);
+}
+
+.prompts-copy-inline-btn {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.prompts-table__row:hover .prompts-copy-inline-btn,
+.prompts-copy-inline-btn:focus-visible,
+.prompts-copy-inline-btn.is-copied {
+  opacity: 1;
+}
+
+.prompts-copy-inline-btn:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.prompts-copy-inline-btn.is-copied {
+  color: var(--success);
+}
+
+.prompt-label-badge.is-interactive {
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.prompt-label-badge.is-interactive:hover {
+  border-color: var(--border-strong);
+}
+
+.prompt-label-badge.is-active {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.prompt-label-overflow-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.prompt-label-overflow {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.prompt-label-overflow:hover {
+  border-color: var(--border-strong);
+}
+
+.prompt-label-overflow-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 180px;
+  max-width: 280px;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-elevated);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
