@@ -180,9 +180,15 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
     ) -> PromptVersionRecord:
         prompt = await self._prompt(project_id, prompt_name, lock=True)
         if prompt is None:
-            raise KeyError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise KeyError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
         if prompt.archived:
             raise ValueError(f"Cannot add versions to archived prompt '{prompt_name}'.")
+        if (created_by is None) != (created_by_type is None):
+            raise ValueError(
+                "created_by and created_by_type must both be set or both be None."
+            )
 
         timestamp = (
             self._aware(created_at, "created_at")
@@ -199,7 +205,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             config=config or {},
             change_summary=change_summary,
             created_by=created_by,
-            created_by_type=created_by_type or "user",
+            created_by_type=created_by_type,
             created_at=timestamp,
         )
 
@@ -276,7 +282,9 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
     ) -> bool:
         prompt = await self._prompt(project_id, prompt_name)
         if prompt is None:
-            raise KeyError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise KeyError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
 
         version_exists = await self.session.scalar(
             select(PromptVersion.id).where(
@@ -369,4 +377,3 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         await self.session.delete(row)
         await self.session.flush()
         return True
-

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -53,6 +53,55 @@ class TestPostgresProjectRepositoryContract(ProjectRepositoryContractTests):
     def uow_factory(self, postgres_uow_factory: UowFactory) -> UowFactory:
         return postgres_uow_factory
 
+    @pytest.mark.asyncio
+    async def test_delete_project_soft_deletes_with_prompts_labels_experiments_and_runs(
+        self,
+        uow_factory: UowFactory,
+        owner_id: UUID,
+    ) -> None:
+        async with uow_factory() as uow:
+            project = await uow.projects.create_project(
+                "Full Project", owner_id=owner_id
+            )
+            prompt = await uow.prompts.create_prompt(project.id, "welcome")
+            version = await uow.prompts.create_prompt_version(
+                project.id, "welcome", "Hello"
+            )
+            await uow.prompts.upsert_label(project.id, "welcome", "production", 1)
+            experiment = await uow.experiments.create_experiment(
+                project_id=project.id,
+                prompt_id=prompt.id,
+                prompt_name="welcome",
+                name="exp-1",
+                fallback_type="version",
+                fallback_version_id=version.id,
+            )
+            await uow.experiments.create_variant(
+                experiment_id=experiment.id,
+                prompt_version_id=version.id,
+                version_number=1,
+                key="control",
+                traffic_weight=100,
+            )
+            await uow.evaluations.create_run(
+                project_id=project.id,
+                prompt_version_id=version.id,
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=42,
+            )
+
+        async with uow_factory() as uow:
+            assert await uow.projects.delete_project(project.id) is True
+            assert await uow.projects.delete_project(project.id) is False
+
+        async with uow_factory() as uow:
+            assert await uow.projects.get_project(project.id) is None
+            assert await uow.projects.list_projects_for_user(owner_id) == []
+            assert await uow.projects.list_members(project.id) == []
+            assert await uow.projects.remove_member(project.id, owner_id) is False
+
 
 class _PostgresProjectScopedContract:
     @pytest_asyncio.fixture()
@@ -85,10 +134,68 @@ class _PostgresProjectScopedContract:
 class TestPostgresPromptRepositoryContract(
     _PostgresProjectScopedContract, PromptRepositoryContractTests
 ):
-    pass
+    @pytest.mark.asyncio
+    async def test_create_prompt_version_supports_non_user_actor_types(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+    ) -> None:
+        api_key_actor = uuid4()
+        async with uow_factory() as uow:
+            await uow.prompts.create_prompt(project_id, "actor-test")
+            v1 = await uow.prompts.create_prompt_version(
+                project_id=project_id,
+                prompt_name="actor-test",
+                template="By API key",
+                created_by=api_key_actor,
+                created_by_type="api_key",
+            )
+            v2 = await uow.prompts.create_prompt_version(
+                project_id=project_id,
+                prompt_name="actor-test",
+                template="Anonymous",
+                created_by=None,
+                created_by_type=None,
+            )
+
+        assert v1.created_by == api_key_actor
+        assert v1.created_by_type == "api_key"
+        assert v2.created_by is None
+        assert v2.created_by_type is None
 
 
 class TestPostgresEvaluationRepositoryContract(
     _PostgresProjectScopedContract, EvaluationRepositoryContractTests
 ):
-    pass
+    @pytest.mark.asyncio
+    async def test_create_run_allows_error_and_timeout_without_error_code(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+    ) -> None:
+        async with uow_factory() as uow:
+            await uow.prompts.create_prompt(project_id, "run-errors")
+            version = await uow.prompts.create_prompt_version(
+                project_id, "run-errors", "Template"
+            )
+            err_run = await uow.evaluations.create_run(
+                project_id=project_id,
+                prompt_version_id=version.id,
+                source="sdk",
+                status="error",
+                model="gpt-4.1",
+                latency_ms=120,
+            )
+            timeout_run = await uow.evaluations.create_run(
+                project_id=project_id,
+                prompt_version_id=version.id,
+                source="sdk",
+                status="timeout",
+                model="gpt-4.1",
+                latency_ms=5000,
+            )
+
+        assert err_run.status == "error"
+        assert err_run.error_code is None
+        assert timeout_run.status == "timeout"
+        assert timeout_run.error_code is None
