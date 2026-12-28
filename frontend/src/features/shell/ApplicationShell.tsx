@@ -741,6 +741,25 @@ function ShellContent({
   const segment = getSegment(path)
   const promptName = getPromptName(path)
   const knownRoute = navItems.some((item) => item.segment === segment)
+
+  useEffect(() => {
+    if (isProjectsIndex || path === '/') {
+      document.title = 'Projects — Pucket'
+      return
+    }
+    const sectionLabel = navItems.find((item) => item.segment === segment)?.label
+    if (segment === 'prompts' && promptName) {
+      document.title = activeProject
+        ? `${promptName} — ${activeProject.name} — Pucket`
+        : `${promptName} — Pucket`
+      return
+    }
+    if (activeProject && sectionLabel) {
+      document.title = `${sectionLabel} — ${activeProject.name} — Pucket`
+      return
+    }
+    document.title = sectionLabel ? `${sectionLabel} — Pucket` : 'Pucket'
+  }, [isProjectsIndex, path, segment, promptName, activeProject])
   const validProjectPath =
     path === '/' ||
     isProjectsIndex ||

@@ -371,7 +371,7 @@
 .shell-collapse-button, .shell-mobile-menu, .shell-mobile-close { display: none; }
 .shell-search-trigger { display: flex; height: 32px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--muted-foreground); cursor: pointer; font-size: 12px; }
 .shell-search-trigger:hover { border-color: var(--border-strong); color: var(--foreground); }
-.shell-search-trigger kbd, .command-footer kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-secondary); color: var(--muted-foreground); font-family: inherit; font-size: 10px; }
+.shell-search-trigger kbd, .command-footer kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-secondary); color: var(--muted-foreground); font-family: inherit; font-size: 11px; }
 .shell-user-menu { display: flex; align-items: center; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .shell-user-menu__name { margin-left: var(--space-2); max-width: 140px; overflow: hidden; color: var(--foreground); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .shell-user-menu-wrap { position: relative; }
@@ -1162,7 +1162,7 @@
   border-radius: var(--radius-badge);
   background: var(--surface-secondary);
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -2427,4 +2427,212 @@
 .prompt-labels-assign-form__version {
   display: flex;
   align-items: center;
+}
+
+/* Clickable prompt table rows */
+.prompts-table__row {
+  cursor: pointer;
+}
+
+.prompts-table__row:hover .prompts-slug-link {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Prompts usability enhancements */
+.prompts-status-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: 6px var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  border-radius: var(--radius-control);
+  background: var(--brand-soft);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.prompts-toolbar-meta__left,
+.prompts-toolbar-meta__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.prompts-clear-inline {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.prompts-clear-inline:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-secondary);
+}
+
+.prompts-copy-inline-btn {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.prompts-table__row:hover .prompts-copy-inline-btn,
+.prompts-copy-inline-btn:focus-visible,
+.prompts-copy-inline-btn.is-copied {
+  opacity: 1;
+}
+
+.prompts-copy-inline-btn:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.prompts-copy-inline-btn.is-copied {
+  color: var(--success);
+}
+
+.prompt-label-badge.is-interactive {
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.prompt-label-badge.is-interactive:hover {
+  border-color: var(--border-strong);
+}
+
+.prompt-label-badge.is-active {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.prompt-label-overflow-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.prompt-label-overflow {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.prompt-label-overflow:hover {
+  border-color: var(--border-strong);
+}
+
+.prompt-label-overflow-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 180px;
+  max-width: 280px;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-elevated);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.code-editor--compact .code-editor__surface,
+.code-editor--compact .code-editor__preview-wrap {
+  height: 180px;
+  min-height: 140px;
+}
+
+.prompts-slug-suggestion {
+  display: flex;
+  align-items: center;
+}
+
+.prompt-editor__panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.prompt-discard-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.prompt-compare__swap {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.prompt-compare__swap svg {
+  transform: rotate(90deg);
+}
+
+.prompt-compare__section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.prompt-label-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.prompt-label-presets__label {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-right: var(--space-1);
+}
+
+.prompt-danger-card {
+  border-color: color-mix(in srgb, var(--error) 30%, var(--border));
+}
+
+.prompt-danger-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
 }

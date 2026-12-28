@@ -19,6 +19,8 @@ type PromptLabelsPanelProps = {
   onLabelsChanged: (nextLabels: Record<string, number>) => void
 }
 
+const PRESET_LABELS = ['production', 'candidate', 'staging'] as const
+
 export function PromptLabelsPanel({
   projectId,
   promptName,
@@ -67,6 +69,11 @@ export function PromptLabelsPanel({
         if (b === 'production') return 1
         return a.localeCompare(b)
       }),
+    [labels],
+  )
+
+  const availablePresets = useMemo(
+    () => PRESET_LABELS.filter((preset) => !(preset in labels)),
     [labels],
   )
 
@@ -261,6 +268,27 @@ export function PromptLabelsPanel({
           <p id={labelHintId} className="field-hint">
             Lowercase slug; cannot be &ldquo;latest&rdquo; or numeric-only.
           </p>
+          {availablePresets.length > 0 && (
+            <div className="prompt-label-presets" aria-label="Preset label suggestions">
+              <span className="prompt-label-presets__label">Presets:</span>
+              {availablePresets.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="prompts-clear-inline mono-input"
+                  translate="no"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setLabelName(preset)
+                    if (fieldError) setFieldError('')
+                    labelInputRef.current?.focus()
+                  }}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          )}
           {fieldError && (
             <p className="field-error" role="alert">
               {fieldError}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { CodeEditor } from '../../../components/ui/CodeEditor'
 import { ApiError } from '../../../lib/api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { readSessionToken } from '../../auth/sessionStorage'
@@ -9,6 +10,7 @@ import {
   SLUG_MAX_LENGTH,
   parseAndValidateConfigJson,
   parseAndValidateLabels,
+  toPromptSlug,
   validatePromptName,
   validatePromptTemplate,
 } from '../utils'
@@ -228,6 +230,26 @@ export function CreatePromptDialog({
             <p id={nameHintId} className="field-hint">
               Slug identifier using lowercase letters, numbers, and hyphens.
             </p>
+            {(() => {
+              const nameInvalid = Boolean(name.trim()) && Boolean(validatePromptName(name))
+              const suggested = nameInvalid ? toPromptSlug(name) : ''
+              if (!suggested || validatePromptName(suggested) !== null) return null
+              return (
+                <div className="prompts-slug-suggestion">
+                  <button
+                    type="button"
+                    className="prompts-clear-inline"
+                    onClick={() => {
+                      setName(suggested)
+                      setFieldErrors((prev) => ({ ...prev, name: undefined }))
+                    }}
+                    disabled={isSubmitting}
+                  >
+                    Use <code translate="no">{suggested}</code>
+                  </button>
+                </div>
+              )
+            })()}
             {fieldErrors.name && (
               <p className="field-error" role="alert">
                 {fieldErrors.name}
@@ -237,23 +259,22 @@ export function CreatePromptDialog({
 
           <div className="field-group">
             <label htmlFor={templateId}>Initial template</label>
-            <textarea
+            <CodeEditor
               id={templateId}
-              ref={templateRef}
+              textareaRef={templateRef}
               name="prompt-template"
-              rows={6}
-              spellCheck={false}
+              rows={7}
+              compact
               value={template}
-              onChange={(event) => {
-                setTemplate(event.target.value)
+              onChange={(nextValue) => {
+                setTemplate(nextValue)
                 if (fieldErrors.template) {
                   setFieldErrors((prev) => ({ ...prev, template: undefined }))
                 }
               }}
               placeholder="Review this pull request diff: {{diff}}…"
-              aria-invalid={Boolean(fieldErrors.template)}
+              invalid={Boolean(fieldErrors.template)}
               disabled={isSubmitting}
-              className="mono-textarea"
             />
             {fieldErrors.template && (
               <p className="field-error" role="alert">

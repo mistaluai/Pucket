@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { SelectMenu } from '../../../components/ui/SelectMenu'
 import type { SelectOption } from '../../../components/ui/SelectMenu'
+import { ToggleSwitch } from '../../../components/ui/ToggleSwitch'
 import { ApiError } from '../../../lib/api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { readSessionToken } from '../../auth/sessionStorage'
@@ -17,7 +18,24 @@ type PromptComparePanelProps = {
   targetRef: string
   onBaseChange: (ref: string) => void
   onTargetChange: (ref: string) => void
+  onSwapRefs: () => void
 }
+
+const swapIcon = (
+  <svg
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M7 16V4m0 0-4 4m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4" />
+  </svg>
+)
 
 function formatJsonValue(value: unknown): string {
   try {
@@ -36,12 +54,15 @@ export function PromptComparePanel({
   targetRef,
   onBaseChange,
   onTargetChange,
+  onSwapRefs,
 }: PromptComparePanelProps) {
   const { logout } = useAuth()
   const [comparison, setComparison] = useState<PromptComparisonResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [retryTick, setRetryTick] = useState(0)
+  const [changesOnly, setChangesOnly] = useState(false)
+  const [copiedDiff, setCopiedDiff] = useState(false)
 
   const refOptions = useMemo<SelectOption[]>(() => {
     const opts: SelectOption[] = [{ value: 'latest', label: 'latest' }]
@@ -96,6 +117,31 @@ export function PromptComparePanel({
   const removedConfigEntries = comparison ? Object.entries(comparison.config_diff.removed) : []
   const changedConfigEntries = comparison ? Object.entries(comparison.config_diff.changed) : []
 
+  const visibleDiffLines = useMemo(() => {
+    if (!comparison) return []
+    if (!changesOnly) return comparison.template_diff.lines
+    return comparison.template_diff.lines.filter((line) => line.type !== 'unchanged')
+  }, [comparison, changesOnly])
+
+  async function handleCopyDiff() {
+    if (!comparison) return
+    const text =
+      comparison.template_diff.unified_diff ||
+      comparison.template_diff.lines
+        .map((line) => {
+          const prefix = line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' '
+          return `${prefix}${line.content}`
+        })
+        .join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedDiff(true)
+      window.setTimeout(() => setCopiedDiff(false), 2000)
+    } catch {
+      // Clipboard unavailable.
+    }
+  }
+
   return (
     <div className="prompt-compare">
       <div className="prompt-compare__controls">
@@ -105,14 +151,25 @@ export function PromptComparePanel({
           options={refOptions}
           onChange={onBaseChange}
         />
-        <span className="prompt-compare__arrow" aria-hidden="true">
-          →
-        </span>
+        <button
+          type="button"
+          className="shell-icon-button prompt-compare__swap"
+          aria-label="Swap base and target versions"
+          title="Swap base and target versions"
+          onClick={onSwapRefs}
+        >
+          {swapIcon}
+        </button>
         <SelectMenu
           label="Target"
           value={targetRef}
           options={refOptions}
           onChange={onTargetChange}
+        />
+        <ToggleSwitch
+          label="Changes only"
+          checked={changesOnly}
+          onChange={setChangesOnly}
         />
       </div>
 
@@ -164,12 +221,23 @@ export function PromptComparePanel({
           </div>
 
           <section className="prompt-compare__section" aria-label="Template diff">
-            <h2 className="prompt-compare__section-title">Template diff</h2>
+            <div className="prompt-compare__section-header">
+              <h2 className="prompt-compare__section-title">Template diff</h2>
+              {comparison.template_diff.has_changes && (
+                <button
+                  type="button"
+                  className="secondary-button secondary-button--sm"
+                  onClick={() => void handleCopyDiff()}
+                >
+                  {copiedDiff ? 'Copied diff' : 'Copy unified diff'}
+                </button>
+              )}
+            </div>
             {!comparison.template_diff.has_changes ? (
               <p className="field-hint">No template differences between these versions.</p>
             ) : (
               <div className="prompt-diff-box" role="region" aria-label="Template line diff">
-                {comparison.template_diff.lines.map((line, index) => (
+                {visibleDiffLines.map((line, index) => (
                   <div
                     key={`${index}-${line.type}`}
                     className={`prompt-diff-line prompt-diff-line--${line.type}`}

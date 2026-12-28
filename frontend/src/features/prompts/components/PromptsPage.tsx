@@ -85,6 +85,39 @@ const emptyPromptsIcon = (
   </svg>
 )
 
+const copyIcon = (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="9" y="9" width="13" height="13" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+)
+
+const checkIcon = (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m5 12 5 5L20 7" />
+  </svg>
+)
+
 function useIsMobile(): boolean {
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia('(max-width: 767px)').matches,
@@ -334,29 +367,91 @@ function PromptActionMenu({
   )
 }
 
-function PromptLabelsCell({ labels }: { labels: Record<string, number> }) {
+function PromptLabelsCell({
+  labels,
+  activeLabel,
+  onSelectLabel,
+}: {
+  labels: Record<string, number>
+  activeLabel: string
+  onSelectLabel: (label: string) => void
+}) {
+  const [overflowOpen, setOverflowOpen] = useState(false)
+  const overflowWrapRef = useRef<HTMLDivElement>(null)
+
   const entries = Object.entries(labels).sort(([a], [b]) => {
     if (a === 'production') return -1
     if (b === 'production') return 1
     return a.localeCompare(b)
   })
 
+  useEffect(() => {
+    if (!overflowOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (overflowWrapRef.current && !overflowWrapRef.current.contains(event.target as Node)) {
+        setOverflowOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOverflowOpen(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [overflowOpen])
+
   if (entries.length === 0) {
     return <span className="prompts-muted">—</span>
   }
 
   const visible = entries.slice(0, 3)
-  const remaining = entries.length - visible.length
+  const hidden = entries.slice(3)
 
   return (
     <div className="prompt-labels-group">
       {visible.map(([key, version]) => (
-        <PromptLabelBadge key={key} label={key} version={version} />
+        <PromptLabelBadge
+          key={key}
+          label={key}
+          version={version}
+          active={activeLabel === key}
+          onClick={() => onSelectLabel(key)}
+        />
       ))}
-      {remaining > 0 && (
-        <span className="prompt-label-overflow" title={entries.slice(3).map(([k, v]) => `${k} (v${v})`).join(', ')}>
-          +{remaining}
-        </span>
+      {hidden.length > 0 && (
+        <div className="prompt-label-overflow-wrap" ref={overflowWrapRef}>
+          <button
+            type="button"
+            className="prompt-label-overflow"
+            aria-expanded={overflowOpen}
+            aria-label={`Show ${hidden.length} more labels`}
+            onClick={(event) => {
+              event.stopPropagation()
+              setOverflowOpen((prev) => !prev)
+            }}
+          >
+            +{hidden.length}
+          </button>
+          {overflowOpen && (
+            <div className="prompt-label-overflow-popover" role="region" aria-label="More labels">
+              {hidden.map(([key, version]) => (
+                <PromptLabelBadge
+                  key={key}
+                  label={key}
+                  version={version}
+                  active={activeLabel === key}
+                  onClick={() => {
+                    onSelectLabel(key)
+                    setOverflowOpen(false)
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
@@ -580,6 +675,12 @@ export function PromptsPage({
     }
   }
 
+  function handleToggleLabelBadge(label: string) {
+    const next = labelFilter === label ? 'all' : label
+    setLabelFilter(next)
+    updateUrl({ label: next })
+  }
+
   async function handleCopyName(name: string) {
     try {
       await navigator.clipboard.writeText(name)
@@ -587,7 +688,10 @@ export function PromptsPage({
       setStatusMessage(`Copied "${name}" to clipboard.`)
       window.setTimeout(() => {
         setCopiedName((current) => (current === name ? null : current))
-      }, 2000)
+        setStatusMessage((current) =>
+          current === `Copied "${name}" to clipboard.` ? '' : current,
+        )
+      }, 2200)
     } catch {
       setStatusMessage('Clipboard access is unavailable.')
     }
@@ -642,9 +746,9 @@ export function PromptsPage({
       </div>
 
       {statusMessage && (
-        <p className="sr-only" aria-live="polite">
-          {statusMessage}
-        </p>
+        <div className="prompts-status-banner" role="status" aria-live="polite">
+          <span>{statusMessage}</span>
+        </div>
       )}
 
       {!isLoading && !error && (prompts.length > 0 || hasAnyFilters) && (
@@ -689,18 +793,38 @@ export function PromptsPage({
             </div>
           </div>
 
-          {(isMultiPage || isRefetching) && (
+          {(isMultiPage || isRefetching || hasAnyFilters) && (
             <div className="prompts-toolbar-meta">
-              {isMultiPage && (
-                <span>
-                  Search, label filter, and sort apply to the {prompts.length} prompts on this page.
-                </span>
-              )}
-              {isRefetching && (
-                <span className="prompts-refetch-status" aria-live="polite">
-                  Updating…
-                </span>
-              )}
+              <div className="prompts-toolbar-meta__left">
+                {hasAnyFilters && (
+                  <span className="tabular-nums">
+                    Showing {filteredPrompts.length} of {prompts.length}{' '}
+                    {isMultiPage ? 'on this page' : prompts.length === 1 ? 'prompt' : 'prompts'}
+                  </span>
+                )}
+                {isMultiPage && (
+                  <span>
+                    Search, label filter, and sort apply to the {prompts.length} prompts on this
+                    page.
+                  </span>
+                )}
+              </div>
+              <div className="prompts-toolbar-meta__right">
+                {isRefetching && (
+                  <span className="prompts-refetch-status" aria-live="polite">
+                    Updating…
+                  </span>
+                )}
+                {hasAnyFilters && (
+                  <button
+                    type="button"
+                    className="prompts-clear-inline"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -780,7 +904,11 @@ export function PromptsPage({
                   />
                 </div>
                 <div className="prompts-mobile-card__labels">
-                  <PromptLabelsCell labels={prompt.labels} />
+                  <PromptLabelsCell
+                    labels={prompt.labels}
+                    activeLabel={labelFilter}
+                    onSelectLabel={handleToggleLabelBadge}
+                  />
                 </div>
                 <div className="projects-mobile-card__meta">
                   <span className="tabular-nums">v{prompt.latest_version}</span>
@@ -810,7 +938,20 @@ export function PromptsPage({
               {filteredPrompts.map((prompt) => {
                 const detailHref = promptPath(projectId, prompt.name)
                 return (
-                  <tr key={prompt.name}>
+                  <tr
+                    key={prompt.name}
+                    className="prompts-table__row"
+                    onClick={(event) => {
+                      const target = event.target as HTMLElement
+                      if (target.closest('a, button, input, select, [role="menu"]')) return
+                      if (window.getSelection()?.toString()) return
+                      if (event.metaKey || event.ctrlKey) {
+                        window.open(detailHref, '_blank', 'noopener,noreferrer')
+                        return
+                      }
+                      navigate(detailHref)
+                    }}
+                  >
                     <td>
                       <div className="prompts-name-cell">
                         <a
@@ -821,6 +962,18 @@ export function PromptsPage({
                         >
                           {prompt.name}
                         </a>
+                        <button
+                          type="button"
+                          className={`prompts-copy-inline-btn${copiedName === prompt.name ? ' is-copied' : ''}`}
+                          aria-label={`Copy ${prompt.name}`}
+                          title={copiedName === prompt.name ? 'Copied' : 'Copy prompt name'}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void handleCopyName(prompt.name)
+                          }}
+                        >
+                          {copiedName === prompt.name ? checkIcon : copyIcon}
+                        </button>
                         {prompt.archived && <span className="prompt-archived-badge">Archived</span>}
                       </div>
                     </td>
@@ -828,7 +981,11 @@ export function PromptsPage({
                       v{prompt.latest_version}
                     </td>
                     <td>
-                      <PromptLabelsCell labels={prompt.labels} />
+                      <PromptLabelsCell
+                        labels={prompt.labels}
+                        activeLabel={labelFilter}
+                        onSelectLabel={handleToggleLabelBadge}
+                      />
                     </td>
                     <td className="projects-table__date">
                       {formatDateTime(prompt.updated_at)}

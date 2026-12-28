@@ -18,9 +18,11 @@ import type {
 import {
   MAX_CHANGE_SUMMARY_LENGTH,
   extractTemplateVariables,
+  formatActorType,
   parseAndValidateConfigJson,
   validatePromptTemplate,
 } from '../utils'
+import { ArchivePromptDialog } from './ArchivePromptDialog'
 import { PromptComparePanel } from './PromptComparePanel'
 import { PromptLabelBadge } from './PromptLabelBadge'
 import { PromptLabelsPanel } from './PromptLabelsPanel'
@@ -128,10 +130,13 @@ export function PromptDetailPage({
   const [saveError, setSaveError] = useState('')
   const [savedVersionNumber, setSavedVersionNumber] = useState<number | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [pendingVersionSwitch, setPendingVersionSwitch] = useState<number | null>(null)
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false)
 
   const templateId = useId()
   const configId = useId()
   const summaryId = useId()
+  const editorFormRef = useRef<HTMLFormElement>(null)
   const templateRef = useRef<HTMLTextAreaElement>(null)
   const configRef = useRef<HTMLTextAreaElement>(null)
   const prevKeyRef = useRef(`${projectId}:${promptName}`)
@@ -259,10 +264,11 @@ export function PromptDetailPage({
       .then(
         (detail) => {
           setLoadedVersion(detail)
-          setTemplateDraft(detail.template)
+          setTemplateDraft(detail.template ?? '')
+          const safeConfig = detail.config ?? {}
           setConfigDraft(
-            Object.keys(detail.config).length > 0
-              ? JSON.stringify(detail.config, null, 2)
+            Object.keys(safeConfig).length > 0
+              ? JSON.stringify(safeConfig, null, 2)
               : '{}',
           )
           setChangeSummaryDraft('')
@@ -351,15 +357,57 @@ export function PromptDetailPage({
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [isDirty])
 
+  // Intercept Cmd/Ctrl+S in the Editor tab to save a new version.
+  useEffect(() => {
+    if (activeTab !== 'editor') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        if (isDirty && !isSaving && !isVersionLoading) {
+          editorFormRef.current?.requestSubmit()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeTab, isDirty, isSaving, isVersionLoading])
+
   function handleTabChange(nextTab: DetailTab) {
     setActiveTab(nextTab)
     updateUrl({ tab: nextTab })
   }
 
-  function handleVersionSelect(nextVersion: number) {
+  function applyVersionSwitch(nextVersion: number) {
+    setPendingVersionSwitch(null)
     setSelectedVersionNumber(nextVersion)
     setSavedVersionNumber(null)
-    updateUrl({ version: nextVersion })
+    setActiveTab('editor')
+    updateUrl({ tab: 'editor', version: nextVersion })
+  }
+
+  function handleVersionSelect(nextVersion: number) {
+    if (nextVersion === selectedVersionNumber) {
+      setActiveTab('editor')
+      updateUrl({ tab: 'editor', version: nextVersion })
+      return
+    }
+    if (isDirty) {
+      setPendingVersionSwitch(nextVersion)
+      setActiveTab('editor')
+      return
+    }
+    applyVersionSwitch(nextVersion)
+  }
+
+  function handleFormatConfig() {
+    const parsed = parseAndValidateConfigJson(configDraft)
+    if (parsed.error) {
+      setFieldErrors((prev) => ({ ...prev, config: parsed.error ?? undefined }))
+      configRef.current?.focus()
+      return
+    }
+    setConfigDraft(JSON.stringify(parsed.config, null, 2))
+    setFieldErrors((prev) => ({ ...prev, config: undefined }))
   }
 
   function handleResetDraft() {
@@ -565,7 +613,36 @@ export function PromptDetailPage({
           </div>
 
           {activeTab === 'editor' && (
-            <form className="prompt-editor" onSubmit={handleSaveVersion} noValidate>
+            <form
+              ref={editorFormRef}
+              className="prompt-editor"
+              onSubmit={handleSaveVersion}
+              noValidate
+            >
+              {pendingVersionSwitch !== null && (
+                <div className="prompts-warning-banner prompt-discard-banner" role="alert">
+                  <p>
+                    You have unsaved draft changes. Discard them and load{' '}
+                    <strong translate="no">v{pendingVersionSwitch}</strong>?
+                  </p>
+                  <div className="prompt-save-banner__actions">
+                    <button
+                      type="button"
+                      className="secondary-button secondary-button--sm"
+                      onClick={() => setPendingVersionSwitch(null)}
+                    >
+                      Keep editing
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-button secondary-button--sm"
+                      onClick={() => applyVersionSwitch(pendingVersionSwitch)}
+                    >
+                      Discard &amp; switch
+                    </button>
+                  </div>
+                </div>
+              )}
               {savedVersionNumber !== null && (
                 <div className="prompt-save-banner" role="status">
                   <span>
@@ -619,6 +696,9 @@ export function PromptDetailPage({
                   {loadedVersion?.created_at && (
                     <span className="prompt-editor__timestamp">
                       Created {formatDateTime(loadedVersion.created_at)}
+                      {loadedVersion.created_by_type
+                        ? ` · ${formatActorType(loadedVersion.created_by_type)}`
+                        : ''}
                     </span>
                   )}
                 </div>
@@ -637,7 +717,8 @@ export function PromptDetailPage({
                   <button
                     type="submit"
                     className="primary-button projects-create-btn"
-                    disabled={isSaving || isVersionLoading}
+                    disabled={!isDirty || isSaving || isVersionLoading}
+                    title={isDirty ? 'Save new version (⌘S / Ctrl+S)' : 'No unsaved changes'}
                   >
                     {isSaving
                       ? 'Saving…'
@@ -707,7 +788,17 @@ export function PromptDetailPage({
 
                   <div className="prompt-editor__panel">
                     <div className="field-group">
-                      <label htmlFor={configId}>Configuration JSON</label>
+                      <div className="prompt-editor__panel-header">
+                        <label htmlFor={configId}>Configuration JSON</label>
+                        <button
+                          type="button"
+                          className="prompts-clear-inline"
+                          onClick={handleFormatConfig}
+                          disabled={isSaving || isVersionLoading}
+                        >
+                          Format
+                        </button>
+                      </div>
                       <textarea
                         id={configId}
                         ref={configRef}
@@ -776,6 +867,7 @@ export function PromptDetailPage({
                       <th scope="col">Version</th>
                       <th scope="col">Labels</th>
                       <th scope="col">Change summary</th>
+                      <th scope="col">Source</th>
                       <th scope="col">Created</th>
                       <th scope="col" className="projects-table__actions-col">
                         Actions
@@ -817,6 +909,11 @@ export function PromptDetailPage({
                               <span className="prompts-muted">—</span>
                             )}
                           </td>
+                          <td>
+                            <span className="prompts-muted">
+                              {formatActorType(ver.created_by_type)}
+                            </span>
+                          </td>
                           <td className="projects-table__date">
                             {formatDateTime(ver.created_at)}
                           </td>
@@ -825,11 +922,7 @@ export function PromptDetailPage({
                               <button
                                 type="button"
                                 className="secondary-button secondary-button--sm"
-                                onClick={() => {
-                                  setSelectedVersionNumber(ver.version_number)
-                                  setActiveTab('editor')
-                                  updateUrl({ tab: 'editor', version: ver.version_number })
-                                }}
+                                onClick={() => handleVersionSelect(ver.version_number)}
                               >
                                 Open in editor
                               </button>
@@ -901,21 +994,71 @@ export function PromptDetailPage({
                 setCompareTarget(ref)
                 updateUrl({ target: ref })
               }}
+              onSwapRefs={() => {
+                setCompareBase(compareTarget)
+                setCompareTarget(compareBase)
+                updateUrl({ base: compareTarget, target: compareBase })
+              }}
             />
           )}
 
           {activeTab === 'labels' && (
-            <PromptLabelsPanel
-              projectId={projectId}
-              promptName={promptName}
-              labels={labels}
-              versions={versions}
-              latestVersion={latestVersionNumber}
-              onLabelsChanged={(nextLabels) => setLabels(nextLabels)}
-            />
+            <div className="prompt-labels-tab">
+              <PromptLabelsPanel
+                projectId={projectId}
+                promptName={promptName}
+                labels={labels}
+                versions={versions}
+                latestVersion={latestVersionNumber}
+                onLabelsChanged={(nextLabels) => setLabels(nextLabels)}
+              />
+              {!isArchived && (
+                <section className="prompt-labels-card prompt-danger-card" aria-label="Archive prompt">
+                  <div className="prompt-danger-card__row">
+                    <div className="prompt-labels-card__header">
+                      <h2>Archive prompt</h2>
+                      <p>
+                        Hide <code translate="no">{promptName}</code> from the active prompts list.
+                        All active labels must be removed first.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="danger-button projects-create-btn"
+                      onClick={() => setArchiveDialogOpen(true)}
+                    >
+                      Archive prompt
+                    </button>
+                  </div>
+                </section>
+              )}
+            </div>
           )}
         </>
       )}
+
+      <ArchivePromptDialog
+        projectId={projectId}
+        prompt={
+          archiveDialogOpen
+            ? {
+                project_id: projectId,
+                name: promptName,
+                archived: isArchived,
+                latest_version: latestVersionNumber,
+                labels,
+                created_at: promptSummary?.created_at ?? '',
+                updated_at: promptSummary?.updated_at ?? '',
+              }
+            : null
+        }
+        onClose={() => setArchiveDialogOpen(false)}
+        onArchived={() => {
+          setIsArchived(true)
+          navigate(promptsHref)
+        }}
+        onManageLabels={() => handleTabChange('labels')}
+      />
     </div>
   )
 }

@@ -5,6 +5,21 @@ export const MAX_CONFIG_BYTES = 32_768
 export const MAX_CHANGE_SUMMARY_LENGTH = 500
 export const RESERVED_LABEL_NAMES = new Set(['latest'])
 
+export function formatActorType(actorType: 'user' | 'api_key' | 'agent' | 'worker' | null): string {
+  switch (actorType) {
+    case 'user':
+      return 'User'
+    case 'api_key':
+      return 'API key'
+    case 'agent':
+      return 'Agent'
+    case 'worker':
+      return 'Worker'
+    default:
+      return '—'
+  }
+}
+
 export function extractTemplateVariables(template: string): string[] {
   const matches = template.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)
   const unique = new Set<string>()
@@ -16,6 +31,17 @@ export function extractTemplateVariables(template: string): string[] {
 
 export function promptPath(projectId: string, promptName: string): string {
   return `/projects/${projectId}/prompts/${encodeURIComponent(promptName)}`
+}
+
+export function toPromptSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, SLUG_MAX_LENGTH)
 }
 
 export function validatePromptName(value: string): string | null {

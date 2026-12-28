@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
 import { MarkdownPreview } from './MarkdownPreview'
 
 type CodeEditorProps = {
@@ -11,6 +11,7 @@ type CodeEditorProps = {
   disabled?: boolean
   invalid?: boolean
   rows?: number
+  compact?: boolean
   textareaRef?: RefObject<HTMLTextAreaElement | null>
 }
 
@@ -23,6 +24,7 @@ export function CodeEditor({
   disabled = false,
   invalid = false,
   rows = 16,
+  compact = false,
   textareaRef,
 }: CodeEditorProps) {
   const [mode, setMode] = useState<'write' | 'preview'>('write')
@@ -47,9 +49,29 @@ export function CodeEditor({
     gutterRef.current.scrollTop = el.scrollTop
   }, [resolvedRef])
 
+  const handleKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+      if (event.key === 'Tab' && !event.shiftKey) {
+        event.preventDefault()
+        const el = event.currentTarget
+        const start = el.selectionStart
+        const end = el.selectionEnd
+        const nextValue = `${value.slice(0, start)}  ${value.slice(end)}`
+        onChange(nextValue)
+        requestAnimationFrame(() => {
+          el.selectionStart = start + 2
+          el.selectionEnd = start + 2
+        })
+      } else if (event.key === 'Escape') {
+        event.currentTarget.blur()
+      }
+    },
+    [value, onChange],
+  )
+
   return (
     <div
-      className={`code-editor${invalid ? ' is-invalid' : ''}${disabled ? ' is-disabled' : ''}`}
+      className={`code-editor${compact ? ' code-editor--compact' : ''}${invalid ? ' is-invalid' : ''}${disabled ? ' is-disabled' : ''}`}
     >
       <div className="code-editor__toolbar">
         <div className="code-editor__tabs" role="tablist" aria-label="Template editor mode">
@@ -95,6 +117,7 @@ export function CodeEditor({
             autoCorrect="off"
             value={value}
             onChange={(event) => onChange(event.target.value)}
+            onKeyDown={handleKeyDown}
             onScroll={syncScroll}
             placeholder={placeholder}
             aria-invalid={invalid}

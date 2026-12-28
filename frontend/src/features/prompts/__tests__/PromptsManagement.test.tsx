@@ -213,13 +213,14 @@ describe('Prompts Management', () => {
     expect(window.location.search).toContain('q=refund')
 
     await user.clear(searchInput)
-    await user.click(screen.getByRole('combobox', { name: 'Label' }))
-    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'production' }))
+    await user.click(screen.getByRole('button', { name: /production/i }))
     expect(screen.getByText('triage-classifier')).toBeInTheDocument()
     expect(screen.queryByText('refund-responder')).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 2 prompts')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('combobox', { name: 'Label' }))
-    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'All labels' }))
+    await user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0])
+    expect(screen.getByText('refund-responder')).toBeInTheDocument()
+
     await user.click(screen.getByRole('combobox', { name: 'Sort' }))
     await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Name (A–Z)' }))
     const rows = screen.getAllByRole('row').slice(1)
@@ -237,7 +238,7 @@ describe('Prompts Management', () => {
     await user.type(searchInput, 'nonexistent')
     expect(await screen.findByText('No prompts match your filters')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0])
     expect(await screen.findByText('triage-classifier')).toBeInTheDocument()
   })
 
@@ -304,6 +305,7 @@ describe('Prompts Management', () => {
     expect(within(dialog).getByText('Enter a prompt name.')).toBeInTheDocument()
 
     await user.type(within(dialog).getByLabelText('Prompt name'), 'Invalid Name!')
+    expect(within(dialog).getByRole('button', { name: /Use invalid-name/i })).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText('Initial template'), 'Hello {{name}}')
     await user.click(within(dialog).getByRole('button', { name: 'Create prompt' }))
     expect(
@@ -418,10 +420,38 @@ describe('Prompts Management', () => {
           pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
         })
       }
-      if (path.startsWith(`/projects/${projectBeta.id}/prompts`)) {
+      if (path.startsWith(`/projects/${projectBeta.id}/prompts?`)) {
         return jsonResponse({
           items: [promptBetaOnly],
           pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        })
+      }
+      if (path.startsWith(`/projects/${projectBeta.id}/prompts/invoice-parser/versions?`)) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'beta-v1',
+              version_number: 1,
+              change_summary: 'Initial prompt version',
+              created_by: 'user-1',
+              created_at: '2026-02-04T10:00:00Z',
+              created_by_type: 'user',
+            },
+          ],
+          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        })
+      }
+      if (path === `/projects/${projectBeta.id}/prompts/invoice-parser/versions/1`) {
+        return jsonResponse({
+          id: 'beta-v1',
+          prompt_name: 'invoice-parser',
+          version_number: 1,
+          template: 'Parse {{invoice}}',
+          config: {},
+          change_summary: 'Initial prompt version',
+          created_by: 'user-1',
+          created_at: '2026-02-04T10:00:00Z',
+          created_by_type: 'user',
         })
       }
       if (path === `/projects/${projectBeta.id}`) {
@@ -451,6 +481,12 @@ describe('Prompts Management', () => {
 
     expect(await screen.findByText('invoice-parser')).toBeInTheDocument()
     expect(screen.queryByText('triage-classifier')).not.toBeInTheDocument()
+
+    // Clicking anywhere on the row navigates to the prompt detail page
+    await user.click(screen.getByRole('cell', { name: 'v1' }))
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/projects/${projectBeta.id}/prompts/invoice-parser`)
+    })
   })
 
   it('renders PromptDetailPage with editor, saves new version, lists versions, and compares diffs', async () => {
