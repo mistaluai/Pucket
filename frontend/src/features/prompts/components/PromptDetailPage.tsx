@@ -992,6 +992,11 @@ export function PromptDetailPage({
                 setCompareTarget(ref)
                 updateUrl({ target: ref })
               }}
+              onSwapRefs={() => {
+                setCompareBase(compareTarget)
+                setCompareTarget(compareBase)
+                updateUrl({ base: compareTarget, target: compareBase })
+              }}
             />
           )}
 

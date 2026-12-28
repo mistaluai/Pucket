@@ -2594,3 +2594,20 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
+
+.prompt-compare__swap {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.prompt-compare__swap svg {
+  transform: rotate(90deg);
+}
+
+.prompt-compare__section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
