@@ -164,7 +164,9 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
                     created_at=self._clock.now(),
                 )
         except DuplicateEntityError as exc:
-            logger.warning("Registration rejected by repository: email already registered")
+            logger.warning(
+                "Registration rejected by repository: email already registered"
+            )
             raise ConflictError("Email already registered") from exc
         logger.info("User registered: user_id=%s", user.id)
         return self._public_user(user)
@@ -220,7 +222,9 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
                 or session.revoked_at is not None
                 or session.expires_at <= now
             ):
-                logger.warning("Token resolution failed: invalid, expired, or revoked token")
+                logger.warning(
+                    "Token resolution failed: invalid, expired, or revoked token"
+                )
                 raise UnauthorizedError("Invalid or expired token")
             user = await self._uow.auth.get_by_id(session.user_id)
 
