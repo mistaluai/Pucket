@@ -43,6 +43,7 @@ from app.services.prompt_comparison_service import PromptComparisonService
 from app.services.prompt_label_service import PromptLabelService
 from app.services.prompt_service import PromptService
 from app.services.prompt_version_service import PromptVersionService
+from app.core.logging import user_id_var
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -209,6 +210,7 @@ async def get_current_user(
 
     user = await auth_service.resolve_token(credentials.credentials)
     request.state.user_id = user.id
+    user_id_var.set(str(user.id))
     return user
 
 

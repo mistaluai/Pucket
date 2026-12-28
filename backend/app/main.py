@@ -30,6 +30,7 @@ from app.services.errors import (
     UnauthorizedError,
 )
 import asyncio
+from app.core.logging import configure_logging
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,7 @@ def register_routes(application: FastAPI) -> None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
+    configure_logging(resolved_settings.log_level)
     application = FastAPI(
         title=resolved_settings.app_name,
         debug=resolved_settings.debug,

@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     app_name: str = "Pucket"
     environment: str = "development"
     debug: bool = False
+    log_level: str = "INFO"
     database_url: str = "postgresql+psycopg_async://pucket:pucket@localhost:5432/pucket"
 
     cors_origins: Annotated[list[str], NoDecode] = ["*"]

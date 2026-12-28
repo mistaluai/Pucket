@@ -6,9 +6,9 @@ services:
     environment:
       POSTGRES_DB: pucket
       POSTGRES_USER: pucket
-      POSTGRES_PASSWORD: pucket
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pucket}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pucket-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -19,18 +19,20 @@ services:
     restart: unless-stopped
 
   migrate:
+    image: pucket-api:local
     build:
       context: .
       dockerfile: Dockerfile
     command: ["alembic", "upgrade", "head"]
     environment:
-      DATABASE_URL: postgresql+psycopg_async://pucket:pucket@db:5432/pucket
+      DATABASE_URL: postgresql+psycopg_async://pucket:${POSTGRES_PASSWORD:-pucket}@db:5432/pucket
     depends_on:
       db:
         condition: service_healthy
     restart: "no"
 
   api:
+    image: pucket-api:local
     build:
       context: .
       dockerfile: Dockerfile
@@ -40,8 +42,9 @@ services:
       APP_NAME: Pucket
       ENVIRONMENT: development
       DEBUG: "false"
+      LOG_LEVEL: INFO
       CORS_ORIGINS: "*"
-      DATABASE_URL: postgresql+psycopg_async://pucket:pucket@db:5432/pucket
+      DATABASE_URL: postgresql+psycopg_async://pucket:${POSTGRES_PASSWORD:-pucket}@db:5432/pucket
     depends_on:
       db:
         condition: service_healthy
@@ -50,7 +53,7 @@ services:
     init: true
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
       interval: 30s
       timeout: 5s
       start_period: 10s

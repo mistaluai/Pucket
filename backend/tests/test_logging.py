@@ -3,9 +3,7 @@ import logging
 
 def _messages(caplog, logger_name: str) -> list[str]:
     return [
-        record.getMessage()
-        for record in caplog.records
-        if record.name == logger_name
+        record.getMessage() for record in caplog.records if record.name == logger_name
     ]
 
 
@@ -73,3 +71,33 @@ def test_mutation_logs_event_without_prompt_content(client, owner_headers, caplo
     messages = _messages(caplog, "app.services.prompt_service")
     assert any("Prompt created" in msg for msg in messages)
     assert all(template not in msg for msg in messages)
+
+
+def test_configure_logging_is_idempotent_and_formats_request_context():
+    from app.core.logging import configure_logging
+
+    configure_logging("INFO")
+    configure_logging("INFO")
+
+    app_logger = logging.getLogger("app")
+    pucket_handlers = [
+        h for h in app_logger.handlers if getattr(h, "name", None) == "pucket_console"
+    ]
+    assert len(pucket_handlers) == 1
+    assert app_logger.level == logging.INFO
+
+    record = logging.LogRecord(
+        name="app.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="hello",
+        args=(),
+        exc_info=None,
+    )
+    handler = pucket_handlers[0]
+    assert handler.filter(record) is True
+    formatted = handler.format(record)
+    assert "request_id=-" in formatted
+    assert "user_id=-" in formatted
+    assert "hello" in formatted
