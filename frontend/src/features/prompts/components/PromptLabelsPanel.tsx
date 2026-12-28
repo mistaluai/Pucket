@@ -215,54 +215,57 @@ export function PromptLabelsPanel({
         </div>
 
         <form className="prompt-labels-assign-form" onSubmit={handleAssign} noValidate>
-          <div className="field-group prompt-labels-assign-form__name">
-            <label htmlFor={labelInputId}>Label name</label>
-            <input
-              id={labelInputId}
-              ref={labelInputRef}
-              name="tab-label-name"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={SLUG_MAX_LENGTH}
-              value={labelName}
-              onChange={(event) => {
-                setLabelName(event.target.value)
-                if (fieldError) setFieldError('')
-              }}
-              placeholder="production…"
-              aria-describedby={labelHintId}
-              aria-invalid={Boolean(fieldError)}
+          <div className="prompt-labels-assign-row">
+            <div className="field-group prompt-labels-assign-form__name">
+              <label htmlFor={labelInputId}>Label name</label>
+              <input
+                id={labelInputId}
+                ref={labelInputRef}
+                name="tab-label-name"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={SLUG_MAX_LENGTH}
+                value={labelName}
+                onChange={(event) => {
+                  setLabelName(event.target.value)
+                  if (fieldError) setFieldError('')
+                }}
+                placeholder="production…"
+                aria-describedby={labelHintId}
+                aria-invalid={Boolean(fieldError)}
+                disabled={isSubmitting}
+                className="mono-input"
+              />
+            </div>
+
+            <div className="prompt-labels-assign-form__version">
+              <SelectMenu
+                label="Target version"
+                value={selectedVersion}
+                options={versionOptions}
+                onChange={setSelectedVersion}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="primary-button projects-create-btn"
               disabled={isSubmitting}
-              className="mono-input"
-            />
-            <p id={labelHintId} className="field-hint">
-              Lowercase slug; cannot be &ldquo;latest&rdquo; or numeric-only.
+            >
+              {isSubmitting ? 'Assigning…' : 'Assign label'}
+            </button>
+          </div>
+
+          <p id={labelHintId} className="field-hint">
+            Lowercase slug; cannot be &ldquo;latest&rdquo; or numeric-only.
+          </p>
+          {fieldError && (
+            <p className="field-error" role="alert">
+              {fieldError}
             </p>
-            {fieldError && (
-              <p className="field-error" role="alert">
-                {fieldError}
-              </p>
-            )}
-          </div>
-
-          <div className="prompt-labels-assign-form__version">
-            <SelectMenu
-              label="Target version"
-              value={selectedVersion}
-              options={versionOptions}
-              onChange={setSelectedVersion}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="primary-button projects-create-btn"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? 'Assigning…' : 'Assign label'}
-          </button>
+          )}
         </form>
       </section>
 

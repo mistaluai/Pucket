@@ -575,6 +575,7 @@
 
 .projects-toolbar__controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -1918,6 +1919,7 @@
 .prompt-editor__side {
   display: grid;
   gap: var(--space-4);
+  padding-top: 25px;
 }
 
 .prompt-editor__panel {
@@ -2144,6 +2146,10 @@
 @media (max-width: 1023px) {
   .prompt-editor__grid {
     grid-template-columns: 1fr;
+  }
+
+  .prompt-editor__side {
+    padding-top: 0;
   }
 }
 
@@ -2403,9 +2409,14 @@
 }
 
 .prompt-labels-assign-form {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.prompt-labels-assign-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: var(--space-3);
 }
 
@@ -2416,5 +2427,4 @@
 .prompt-labels-assign-form__version {
   display: flex;
   align-items: center;
-  min-height: var(--control-height-touch);
 }

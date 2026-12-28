@@ -627,7 +627,7 @@ export function PromptDetailPage({
                   {isDirty && (
                     <button
                       type="button"
-                      className="secondary-button secondary-button--sm"
+                      className="secondary-button projects-create-btn"
                       onClick={handleResetDraft}
                       disabled={isSaving}
                     >
