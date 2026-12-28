@@ -351,6 +351,11 @@ async def test_register_rejects_oversized_email_and_full_name():
             password="securepassword123",
             full_name=None,
         )
+    with pytest.raises(BadRequestError, match=str(MAX_EMAIL_LENGTH)):
+        await service.login(
+            email=oversized_email,
+            password="securepassword123",
+        )
     with pytest.raises(BadRequestError, match=str(MAX_FULL_NAME_LENGTH)):
         await service.register(
             email="ok@example.com",
@@ -359,3 +364,4 @@ async def test_register_rejects_oversized_email_and_full_name():
         )
 
     assert hasher.hash_calls == 0
+    assert hasher.verify_calls == 0

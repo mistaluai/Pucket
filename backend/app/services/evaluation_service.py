@@ -29,7 +29,11 @@ from app.schemas.evaluations import (
 )
 from app.security.clock import SystemClock
 from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
-from app.services.validators import validate_non_blank_str, validate_uuid
+from app.services.validators import (
+    validate_non_blank_str,
+    validate_positive_int,
+    validate_uuid,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +69,7 @@ class EvaluationService(EvaluationServiceProtocol):
 
     @staticmethod
     def _validate_schema_version(value: Any) -> int:
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise BadRequestError(
-                "Evaluation schema version must be a positive integer."
-            )
-        return value
+        return validate_positive_int(value, "Evaluation schema version")
 
     @staticmethod
     def _json_values_equal(left: Any, right: Any) -> bool:

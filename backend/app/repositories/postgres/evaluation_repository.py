@@ -246,6 +246,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                 EvaluationSchema.deleted_at.is_(None),
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if schema is None:
             raise KeyError(f"Evaluation schema '{schema_id}' not found.")

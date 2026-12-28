@@ -50,7 +50,9 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
         if experiment_id is not None:
             query = query.where(PromptExperiment.id == experiment_id)
         if lock:
-            query = query.with_for_update(of=PromptExperiment)
+            query = query.with_for_update(of=PromptExperiment).execution_options(
+                populate_existing=True
+            )
         row = (await self.session.execute(query)).first()
         return (row[0], row[1]) if row is not None else None
 

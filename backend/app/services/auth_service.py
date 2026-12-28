@@ -20,6 +20,7 @@ from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtoco
 from app.models.auth import UserRecord
 from app.models.constants import (
     ARGON2_MAX_CONCURRENCY,
+    MAX_EMAIL_LENGTH,
     MAX_FULL_NAME_LENGTH,
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -184,6 +185,10 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
         validated_password = self._validate_login_password(password)
         if not isinstance(email, str):
             raise BadRequestError("Email must be a string")
+        if len(email) > MAX_EMAIL_LENGTH:
+            raise BadRequestError(
+                f"Email must be at most {MAX_EMAIL_LENGTH} characters long"
+            )
         normalized_email = normalize_email(email)
 
         async with self._uow:

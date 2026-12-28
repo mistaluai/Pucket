@@ -541,6 +541,11 @@ async def test_run_schema_version_and_score_validation(
     with pytest.raises(BadRequestError):
         EvaluationService._validate_schema_version(True)
 
+    from app.models.constants import PG_INTEGER_MAX
+
+    with pytest.raises(BadRequestError):
+        EvaluationService._validate_schema_version(PG_INTEGER_MAX + 1)
+
     with pytest.raises(NotFoundError):
         await evaluation_service.create_run(
             SEED_PROJECT_ID,

@@ -48,7 +48,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             Prompt.deleted_at.is_(None),
         )
         if lock:
-            query = query.with_for_update()
+            query = query.with_for_update().execution_options(populate_existing=True)
         return await self.session.scalar(query)
 
     async def create_prompt(
