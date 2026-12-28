@@ -184,6 +184,7 @@ class ApiKey(Base):
 class Prompt(Base):
     __tablename__ = "prompts"
     __table_args__ = (
+        UniqueConstraint("id", "project_id", name="uq_prompts_id_project"),
         CheckConstraint("length(btrim(name)) > 0", name="ck_prompts_name_not_blank"),
         CheckConstraint(
             "latest_version >= 0", name="ck_prompts_latest_version_nonnegative"
@@ -242,6 +243,12 @@ class PromptVersion(Base):
         UniqueConstraint("prompt_id", "id", name="uq_prompt_versions_prompt_id"),
         UniqueConstraint("id", "project_id", name="uq_prompt_versions_id_project"),
         UniqueConstraint("id", "version_number", name="uq_prompt_versions_id_version"),
+        ForeignKeyConstraint(
+            ("prompt_id", "project_id"),
+            ("prompts.id", "prompts.project_id"),
+            name="fk_prompt_versions_prompt_id_project_id",
+            ondelete="CASCADE",
+        ),
         Index("ix_prompt_versions_project_created", "project_id", "created_at", "id"),
         CheckConstraint(
             "version_number > 0", name="ck_prompt_versions_number_positive"
@@ -402,6 +409,12 @@ class PromptExperiment(Base):
             "name",
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
+        ),
+        ForeignKeyConstraint(
+            ("prompt_id", "project_id"),
+            ("prompts.id", "prompts.project_id"),
+            name="fk_prompt_experiments_prompt_id_project_id",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ("prompt_id", "fallback_version_id"),

@@ -168,8 +168,6 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
     async def get_variants(
         self, project_id: UUID, experiment_id: UUID
     ) -> list[PromptExperimentVariantRecord]:
-        if await self.get_experiment(project_id, experiment_id) is None:
-            return []
         rows = (
             await self.session.scalars(
                 select(PromptExperimentVariant)

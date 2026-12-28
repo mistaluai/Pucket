@@ -5,6 +5,7 @@ Revises: 0003_run_partition
 """
 
 from alembic import op
+import sqlalchemy as sa
 
 revision = "0004_harden_schema"
 down_revision = "0003_run_partition"
@@ -57,6 +58,24 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    non_user_count = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT COUNT(*) FROM prompt_versions "
+                "WHERE created_by IS NOT NULL AND created_by_type <> 'user'"
+            )
+        )
+        .scalar_one()
+    )
+    if non_user_count:
+        raise RuntimeError(
+            f"Cannot downgrade 0004_harden_schema: {non_user_count} row(s) in "
+            "prompt_versions have created_by IS NOT NULL with created_by_type <> 'user'. "
+            "Downgrading would violate ck_prompt_versions_creator_user and "
+            "prompt_versions_created_by_fkey without losing attribution data."
+        )
+
     op.execute(
         "ALTER TABLE prompt_versions DROP CONSTRAINT IF EXISTS ck_prompt_versions_creator_pair"
     )
@@ -89,6 +108,10 @@ def downgrade() -> None:
             FOREIGN KEY (prompt_id) REFERENCES prompts(id) ON DELETE CASCADE
         """)
 
+    op.execute(
+        "UPDATE runs SET error_code = 'UNSPECIFIED' "
+        "WHERE status IN ('error', 'timeout') AND error_code IS NULL"
+    )
     op.execute("ALTER TABLE runs DROP CONSTRAINT IF EXISTS ck_runs_error_shape")
     op.execute("""
         ALTER TABLE runs ADD CONSTRAINT ck_runs_error_shape CHECK (

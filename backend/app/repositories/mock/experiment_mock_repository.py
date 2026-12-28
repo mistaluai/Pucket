@@ -213,10 +213,12 @@ class MockExperimentRepository:
     ) -> list[PromptExperimentVariantRecord]:
         if await self.get_experiment(project_id, experiment_id) is None:
             return []
-        return [
+        variants = [
             self._copy_variant(variant)
             for variant in self._variants.get(experiment_id, [])
         ]
+        variants.sort(key=lambda variant: (variant.created_at, variant.id))
+        return variants
 
     async def get_variants_for_experiments(
         self,
@@ -230,10 +232,12 @@ class MockExperimentRepository:
             experiment = self._experiments.get(exp_id)
             if experiment is None or experiment.project_id != project_id:
                 continue
-            result[exp_id] = [
+            variants = [
                 self._copy_variant(variant)
                 for variant in self._variants.get(exp_id, [])
             ]
+            variants.sort(key=lambda variant: (variant.created_at, variant.id))
+            result[exp_id] = variants
         return result
 
     async def list_experiments(self, project_id: UUID) -> list[PromptExperimentRecord]:

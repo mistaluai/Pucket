@@ -454,7 +454,6 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                 query.join(PromptVersion, PromptVersion.id == Run.prompt_version_id)
                 .join(Prompt, Prompt.id == PromptVersion.prompt_id)
                 .where(Prompt.name == prompt_name)
-                .distinct()
             )
         if prompt_version_id is not None:
             query = query.where(Run.prompt_version_id == prompt_version_id)

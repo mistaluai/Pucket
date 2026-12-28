@@ -260,3 +260,52 @@ async def test_archive_prompt_and_assign_label_serialize_on_postgres(
         )
     assert persisted_prompt is not None and persisted_prompt.archived is True
     assert labels == {}
+
+
+@pytest.mark.asyncio
+async def test_composite_ownership_fks_reject_cross_project_prompt_references(
+    postgres_db,
+    postgres_uow_factory,
+):
+    from uuid import uuid4
+
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    users = await seed_user_records(postgres_uow_factory, 2)
+    project_id, other_project_id = await seed_projects(postgres_uow_factory, users)
+
+    async with postgres_uow_factory() as uow:
+        prompt = await uow.prompts.create_prompt(project_id, "owned-prompt")
+
+    # Mismatched (prompt_id, project_id) on prompt_versions is rejected.
+    with pytest.raises(IntegrityError):
+        async with postgres_db.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO prompt_versions "
+                    "(id, prompt_id, project_id, version_number, template) "
+                    "VALUES (:id, :prompt_id, :project_id, 1, 'cross-project')"
+                ),
+                {
+                    "id": uuid4(),
+                    "prompt_id": prompt.id,
+                    "project_id": other_project_id,
+                },
+            )
+
+    # Mismatched (prompt_id, project_id) on prompt_experiments is rejected.
+    with pytest.raises(IntegrityError):
+        async with postgres_db.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO prompt_experiments "
+                    "(id, project_id, prompt_id, name, fallback_type, fallback_label) "
+                    "VALUES (:id, :project_id, :prompt_id, 'cross-exp', 'label', 'prod')"
+                ),
+                {
+                    "id": uuid4(),
+                    "project_id": other_project_id,
+                    "prompt_id": prompt.id,
+                },
+            )
