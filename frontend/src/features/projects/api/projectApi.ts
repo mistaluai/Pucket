@@ -12,10 +12,79 @@ export type Project = {
   updated_at: string
 }
 
-type ListResponse<T> = { items: T[]; total: number }
+export type ProjectMember = {
+  user_id: string
+  email: string
+  full_name: string | null
+  role: ProjectRole
+  joined_at: string
+}
+
+export type CreateProjectPayload = {
+  name: string
+  description?: string | null
+}
+
+export type UpdateProjectPayload = {
+  name?: string
+  description?: string | null
+}
+
+export type DeleteProjectResponse = {
+  status: 'deleted'
+  project_id: string
+}
+
+export type ListResponse<T> = {
+  items: T[]
+}
 
 export const projectApi = {
   list(token: string, signal?: AbortSignal) {
     return apiRequest<ListResponse<Project>>('/projects', { signal }, token)
+  },
+
+  get(projectId: string, token: string, signal?: AbortSignal) {
+    return apiRequest<Project>(`/projects/${projectId}`, { signal }, token)
+  },
+
+  create(payload: CreateProjectPayload, token: string) {
+    return apiRequest<Project>(
+      '/projects',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      token,
+    )
+  },
+
+  update(projectId: string, payload: UpdateProjectPayload, token: string) {
+    return apiRequest<Project>(
+      `/projects/${projectId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+      token,
+    )
+  },
+
+  remove(projectId: string, token: string) {
+    return apiRequest<DeleteProjectResponse>(
+      `/projects/${projectId}`,
+      {
+        method: 'DELETE',
+      },
+      token,
+    )
+  },
+
+  listMembers(projectId: string, token: string, signal?: AbortSignal) {
+    return apiRequest<ListResponse<ProjectMember>>(
+      `/projects/${projectId}/members`,
+      { signal },
+      token,
+    )
   },
 }
