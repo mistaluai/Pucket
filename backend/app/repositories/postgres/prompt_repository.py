@@ -17,6 +17,8 @@ from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import prompt_to_record, prompt_version_to_record
 
+import copy
+
 
 class PostgresPromptRepository(PromptRepositoryProtocol):
     """PostgreSQL persistence for prompts, immutable versions, and labels."""
@@ -62,21 +64,26 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             if created_at is not None
             else datetime.now(timezone.utc)
         )
+        normalized_archived_at = (
+            self._aware(archived_at, "archived_at") if archived_at is not None else None
+        )
         row = Prompt(
             id=uuid4(),
             project_id=project_id,
             name=name,
             archived=archived,
-            archived_at=archived_at,
+            archived_at=normalized_archived_at,
             created_at=timestamp,
-            updated_at=timestamp,
+            updated_at=normalized_archived_at or timestamp,
         )
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 self.session.add(row)
                 await self.session.flush()
         except IntegrityError as exc:
             self._raise_translated_integrity(exc)
+
         return prompt_to_record(row)
 
     async def get_prompt(
@@ -202,7 +209,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             project_id=project_id,
             version_number=version_number,
             template=template,
-            config=config or {},
+            config=copy.deepcopy(config) if config is not None else {},
             change_summary=change_summary,
             created_by=created_by,
             created_by_type=created_by_type,
@@ -210,6 +217,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         )
 
         try:
+            await self.session.flush()
             # Keep the counter update and immutable insert in the same savepoint.
             async with self.session.begin_nested():
                 prompt.latest_version = version_number
@@ -311,6 +319,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         ).returning(literal_column("(xmax = 0)").label("created"))
 
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 created = bool((await self.session.execute(statement)).scalar_one())
         except IntegrityError as exc:

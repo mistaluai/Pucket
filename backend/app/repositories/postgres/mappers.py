@@ -25,6 +25,7 @@ from app.models.evaluation import (
 from app.models.experiment import PromptExperimentRecord, PromptExperimentVariantRecord
 from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
 from app.models.prompt import PromptRecord, PromptVersionRecord
+import copy
 
 
 def user_to_record(row: User) -> UserRecord:
@@ -84,7 +85,7 @@ def prompt_version_to_record(
         prompt_name,
         row.version_number,
         row.template,
-        dict(row.config or {}),
+        copy.deepcopy(row.config or {}),
         row.change_summary,
         row.created_by,
         row.created_at,
@@ -108,7 +109,7 @@ def schema_version_to_record(
     row: EvaluationSchemaVersion,
 ) -> EvaluationSchemaVersionRecord:
     return EvaluationSchemaVersionRecord(
-        row.schema_id, row.version, dict(row.fields), row.created_at
+        row.schema_id, row.version, copy.deepcopy(row.fields), row.created_at
     )
 
 
@@ -130,13 +131,16 @@ def run_to_record(row: Run) -> RunRecord:
         row.input_tokens,
         row.output_tokens,
         row.cost_micros,
-        dict(row.eval_scores) if row.eval_scores is not None else None,
+        copy.deepcopy(row.eval_scores) if row.eval_scores is not None else None,
     )
 
 
 def payload_to_record(row: RunPayload) -> RunPayloadRecord:
     return RunPayloadRecord(
-        row.run_id, row.created_at, dict(row.input_variables or {}), row.raw_output
+        row.run_id,
+        row.created_at,
+        copy.deepcopy(row.input_variables or {}),
+        copy.deepcopy(row.raw_output),
     )
 
 

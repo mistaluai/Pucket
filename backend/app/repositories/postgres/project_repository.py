@@ -61,6 +61,7 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
             joined_at=timestamp,
         )
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 self.session.add_all([project, member])
                 await self.session.flush()

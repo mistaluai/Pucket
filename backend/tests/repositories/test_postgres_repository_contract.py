@@ -20,6 +20,7 @@ from tests.repositories.test_project_repository_contract import (
 from tests.repositories.test_prompt_repository_contract import (
     PromptRepositoryContractTests,
 )
+from app.interfaces.repositories.errors import DuplicateEntityError
 
 pytestmark = pytest.mark.postgres
 
@@ -199,3 +200,38 @@ class TestPostgresEvaluationRepositoryContract(
         assert err_run.error_code is None
         assert timeout_run.status == "timeout"
         assert timeout_run.error_code is None
+
+    @pytest.mark.asyncio
+    async def test_create_run_rejects_duplicate_run_id(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+    ) -> None:
+        fixed_run_id = uuid4()
+        async with uow_factory() as uow:
+            await uow.prompts.create_prompt(project_id, "dup-run")
+            version = await uow.prompts.create_prompt_version(
+                project_id, "dup-run", "Template"
+            )
+            created = await uow.evaluations.create_run(
+                project_id=project_id,
+                prompt_version_id=version.id,
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=50,
+                run_id=fixed_run_id,
+            )
+
+        with pytest.raises(DuplicateEntityError):
+            async with uow_factory() as uow:
+                await uow.evaluations.create_run(
+                    project_id=project_id,
+                    prompt_version_id=version.id,
+                    source="sdk",
+                    status="success",
+                    model="gpt-4.1",
+                    latency_ms=50,
+                    run_id=fixed_run_id,
+                    created_at=created.created_at,
+                )
