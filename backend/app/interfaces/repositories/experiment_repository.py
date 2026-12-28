@@ -30,6 +30,7 @@ class ExperimentRepositoryProtocol(Protocol):
     async def create_variant(
         self,
         *,
+        project_id: UUID,
         experiment_id: UUID,
         prompt_version_id: UUID,
         version_number: int,

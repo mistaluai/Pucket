@@ -164,6 +164,7 @@ class ExperimentService(ExperimentServiceProtocol):
                 for variant, version in zip(request.variants, versions):
                     created_variants.append(
                         await self._uow.experiments.create_variant(
+                            project_id=project_id,
                             experiment_id=experiment.id,
                             prompt_version_id=version.id,
                             version_number=version.version_number,

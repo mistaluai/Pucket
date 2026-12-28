@@ -222,6 +222,8 @@ async def test_mock_uow_guards_out_of_context_calls_and_unattached_repos():
         _ = uow.projects
     with pytest.raises(RuntimeError, match="not attached"):
         _ = uow.evaluations
+    with pytest.raises(RuntimeError, match="not attached"):
+        _ = uow.experiments
 
     with pytest.raises(RuntimeError, match="outside an active UnitOfWork"):
         await uow.commit()

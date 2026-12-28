@@ -33,6 +33,7 @@ async def test_experiment_repository_persists_variants_scopes_queries_and_update
             created_at=timestamp,
         )
         variant = await uow.experiments.create_variant(
+            project_id=project_id,
             experiment_id=experiment.id,
             prompt_version_id=version.id,
             version_number=1,

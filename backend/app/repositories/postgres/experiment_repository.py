@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -18,7 +19,6 @@ from app.models.experiment import (
 )
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import experiment_to_record, variant_to_record
-from collections.abc import Sequence
 
 
 class PostgresExperimentRepository(ExperimentRepositoryProtocol):
@@ -115,6 +115,7 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
     async def create_variant(
         self,
         *,
+        project_id: UUID,
         experiment_id: UUID,
         prompt_version_id: UUID,
         version_number: int,
@@ -123,16 +124,17 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
         variant_id: UUID | None = None,
         created_at: datetime | None = None,
     ) -> PromptExperimentVariantRecord:
-        # The protocol has no project_id parameter. The experiment UUID is the
-        # tenant boundary here; only a live experiment can supply prompt_id.
         experiment = await self.session.scalar(
             select(PromptExperiment).where(
                 PromptExperiment.id == experiment_id,
+                PromptExperiment.project_id == project_id,
                 PromptExperiment.deleted_at.is_(None),
             )
         )
         if experiment is None:
-            raise KeyError(f"Experiment '{experiment_id}' not found.")
+            raise KeyError(
+                f"Experiment '{experiment_id}' not found in project '{project_id}'."
+            )
         timestamp = (
             self._aware(created_at, "created_at")
             if created_at is not None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -10,18 +11,18 @@ from uuid import UUID, uuid4
 
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.models.experiment import (
+    ExperimentStatus,
     FallbackType,
     PromptExperimentRecord,
     PromptExperimentVariantRecord,
-    ExperimentStatus,
 )
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import (
+    SEED_REVIEWER_PROMPT_ID,
     SEED_REVIEWER_V1_ID,
     SEED_REVIEWER_V2_ID,
     MockPromptRepository,
 )
-from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from collections.abc import Sequence
 
 SEED_EXPERIMENT_ID = UUID("55555555-5555-5555-5555-555555555551")
 SEED_CONTROL_VARIANT_ID = UUID("55555555-5555-5555-5555-555555555552")
@@ -74,14 +75,11 @@ class MockExperimentRepository:
         self._names = restored["names"]
 
     def _seed_data(self) -> None:
-        prompt_id = self.prompt_repository._prompt_index[
-            (SEED_PROJECT_ID, "code-reviewer")
-        ]
         now = datetime(2026, 12, 10, tzinfo=timezone.utc)
         self._experiments[SEED_EXPERIMENT_ID] = PromptExperimentRecord(
             id=SEED_EXPERIMENT_ID,
             project_id=SEED_PROJECT_ID,
-            prompt_id=prompt_id,
+            prompt_id=SEED_REVIEWER_PROMPT_ID,
             prompt_name="code-reviewer",
             name="code-reviewer-instructions",
             status="running",
@@ -158,6 +156,7 @@ class MockExperimentRepository:
     async def create_variant(
         self,
         *,
+        project_id: UUID,
         experiment_id: UUID,
         prompt_version_id: UUID,
         version_number: int,
@@ -166,8 +165,11 @@ class MockExperimentRepository:
         variant_id: UUID | None = None,
         created_at: datetime | None = None,
     ) -> PromptExperimentVariantRecord:
-        if experiment_id not in self._experiments:
-            raise KeyError(f"Experiment '{experiment_id}' not found.")
+        experiment = self._experiments.get(experiment_id)
+        if experiment is None or experiment.project_id != project_id:
+            raise KeyError(
+                f"Experiment '{experiment_id}' not found in project '{project_id}'."
+            )
         variants = self._variants[experiment_id]
         if any(variant.key == key for variant in variants):
             raise DuplicateEntityError(
@@ -176,6 +178,14 @@ class MockExperimentRepository:
                 field="key",
                 value=key,
                 constraint="uq_experiment_variants_experiment_id_key",
+            )
+        if any(variant.prompt_version_id == prompt_version_id for variant in variants):
+            raise DuplicateEntityError(
+                f"Prompt version '{prompt_version_id}' already exists in experiment '{experiment_id}'.",
+                entity="experiment_variant",
+                field="prompt_version_id",
+                value=str(prompt_version_id),
+                constraint="uq_experiment_variants_experiment_version",
             )
         timestamp = created_at or self._now()
         record = PromptExperimentVariantRecord(
