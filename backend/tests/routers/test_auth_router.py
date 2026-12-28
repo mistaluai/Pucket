@@ -8,6 +8,7 @@ import pytest
 
 from app.core.dependencies import get_auth_service
 from app.main import app
+from app.models.constants import MAX_EMAIL_LENGTH, MAX_FULL_NAME_LENGTH
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
 from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.auth import LoginRequest, MAX_PASSWORD_LENGTH, RegisterRequest
@@ -523,3 +524,29 @@ def test_auth_and_project_email_schemas_use_casefold():
         == "strasse@example.com"
     )
     assert AddProjectMemberRequest(email=raw_email).email == "strasse@example.com"
+
+
+def test_auth_endpoints_reject_oversized_email_and_full_name(client):
+    oversized_email = f"{'a' * MAX_EMAIL_LENGTH}@example.com"
+    oversized_name = "n" * (MAX_FULL_NAME_LENGTH + 1)
+
+    reg_email = client.post(
+        "/auth/register",
+        json={"email": oversized_email, "password": "securepassword123"},
+    )
+    login_email = client.post(
+        "/auth/login",
+        json={"email": oversized_email, "password": "securepassword123"},
+    )
+    reg_name = client.post(
+        "/auth/register",
+        json={
+            "email": "valid@example.com",
+            "password": "securepassword123",
+            "full_name": oversized_name,
+        },
+    )
+
+    assert reg_email.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert login_email.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert reg_name.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

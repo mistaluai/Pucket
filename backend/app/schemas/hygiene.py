@@ -19,7 +19,24 @@ def validate_json_value(
     max_bytes: int,
     max_depth: int = MAX_JSON_DEPTH,
 ) -> Any:
-    """Iteratively validate JSON values for depth, NUL bytes, NaN/Infinity, and size."""
+    """Iteratively validate JSON values for size, depth, NUL bytes, and NaN/Infinity."""
+    try:
+        encoded = json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except RecursionError as exc:
+        raise ValueError(
+            f"{field_name} exceeds maximum nesting depth of {max_depth}."
+        ) from exc
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be valid JSON.") from exc
+
+    if len(encoded) > max_bytes:
+        raise ValueError(f"{field_name} exceeds maximum size of {max_bytes} bytes.")
+
     stack: list[tuple[Any, int]] = [(value, 0)]
 
     while stack:
@@ -45,18 +62,5 @@ def validate_json_value(
             next_depth = depth + 1
             for item in current:
                 stack.append((item, next_depth))
-
-    try:
-        encoded = json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field_name} must be valid JSON.") from exc
-
-    if len(encoded) > max_bytes:
-        raise ValueError(f"{field_name} exceeds maximum size of {max_bytes} bytes.")
 
     return value

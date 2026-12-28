@@ -5,6 +5,7 @@ from pydantic import AfterValidator, BaseModel, Field, PositiveInt, field_valida
 
 from app.models.constants import (
     MAX_CONFIG_BYTES,
+    MAX_PROMPT_LABELS,
     MAX_TEMPLATE_LENGTH,
     RESERVED_LABEL_NAMES,
     SLUG_MAX_LENGTH,
@@ -44,7 +45,7 @@ class CreatePromptRequest(BaseModel):
         examples=["Review this diff: {{diff}}"],
     )
     config: Dict[str, Any] = Field(default_factory=dict)
-    labels: List[LabelName] = Field(default_factory=list)
+    labels: List[LabelName] = Field(default_factory=list, max_length=MAX_PROMPT_LABELS)
 
     @field_validator("template")
     @classmethod

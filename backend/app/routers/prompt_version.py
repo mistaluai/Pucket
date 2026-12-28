@@ -20,6 +20,7 @@ from app.schemas.prompt_version import (
     PromptVersionResponse,
     PromptVersionSummary,
 )
+from app.models.constants import MAX_PAGE_NUMBER, PG_INTEGER_MAX
 from app.models.project import ProjectMemberRecord
 from app.schemas.projects import ProjectRole
 from app.routers.params import (
@@ -75,6 +76,7 @@ async def list_prompt_versions(
     page: int = Query(
         default=1,
         ge=1,
+        le=MAX_PAGE_NUMBER,
         description="Page number",
     ),
     page_size: int = Query(
@@ -156,6 +158,7 @@ async def get_prompt_version(
     version_number: int = Path(
         ...,
         ge=1,
+        le=PG_INTEGER_MAX,
         description="Prompt version number",
     ),
     service: PromptVersionServiceProtocol = Depends(get_prompt_version_service),

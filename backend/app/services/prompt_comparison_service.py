@@ -9,7 +9,7 @@ from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.prompt_comparison_service import (
     PromptComparisonServiceProtocol,
 )
-from app.models.constants import SLUG_MAX_LENGTH
+from app.models.constants import MAX_DIFF_LINES, PG_INTEGER_MAX, SLUG_MAX_LENGTH
 from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.schemas.prompt_comparison import (
     ComparedVersionInfo,
@@ -118,6 +118,8 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
                     "Version number reference cannot have leading zeros."
                 )
             version_number = int(cleaned)
+            if version_number > PG_INTEGER_MAX:
+                raise BadRequestError("Version number exceeds maximum supported value.")
             if version_number < 1:
                 raise NotFoundError(
                     f"Prompt version {version_number} not found for prompt "
@@ -213,6 +215,10 @@ class PromptComparisonService(PromptComparisonServiceProtocol):
         target_lines = PromptComparisonService._split_template_lines(
             target_version.template
         )
+        if len(base_lines) + len(target_lines) > MAX_DIFF_LINES:
+            raise BadRequestError(
+                f"Templates exceed maximum diffable line count ({MAX_DIFF_LINES})."
+            )
         matcher = difflib.SequenceMatcher(None, base_lines, target_lines)
         diff_lines: list[TemplateDiffLine] = []
         added_lines = removed_lines = unchanged_lines = 0

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.models.constants import MAX_EMAIL_LENGTH
 from app.schemas.auth import validate_email_address
 from app.schemas.hygiene import reject_nul_bytes
 from app.models.project import ProjectRole as ProjectRole
@@ -74,7 +75,7 @@ class ProjectResponse(BaseModel):
 
 
 class AddProjectMemberRequest(BaseModel):
-    email: str
+    email: str = Field(..., max_length=MAX_EMAIL_LENGTH)
 
     @field_validator("email")
     @classmethod

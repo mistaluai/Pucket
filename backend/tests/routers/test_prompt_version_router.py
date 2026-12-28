@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import status
 
 from app.main import app
+from app.models.constants import MAX_PAGE_NUMBER, PG_INTEGER_MAX
 from app.routers.prompt_version import get_prompt_version_service
 from app.services.errors import NotFoundError
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
@@ -456,3 +457,25 @@ def test_compare_leading_zero_numeric_ref_returns_400(
         headers=owner_headers,
     )
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_version_endpoints_reject_page_and_version_overflow(client, owner_headers):
+    over_page = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions",
+        params={"page": MAX_PAGE_NUMBER + 1},
+        headers=owner_headers,
+    )
+    assert over_page.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    over_version = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/{PG_INTEGER_MAX + 1}",
+        headers=owner_headers,
+    )
+    assert over_version.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    over_compare = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer/versions/compare",
+        params={"base": str(PG_INTEGER_MAX + 1), "target": "1"},
+        headers=owner_headers,
+    )
+    assert over_compare.status_code == status.HTTP_400_BAD_REQUEST

@@ -25,7 +25,11 @@ class PromptRepositoryProtocol(Protocol):
         ...
 
     async def get_prompt(
-        self, project_id: UUID, prompt_name: str
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        *,
+        for_update: bool = False,
     ) -> PromptRecord | None: ...
 
     async def list_prompts(

@@ -61,8 +61,16 @@ class PromptVersionService(PromptVersionServiceProtocol):
 
         return template, config, change_summary
 
-    async def _require_prompt(self, project_id: UUID, prompt_name: str) -> PromptRecord:
-        prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+    async def _require_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        *,
+        for_update: bool = False,
+    ) -> PromptRecord:
+        prompt = await self._uow.prompts.get_prompt(
+            project_id, prompt_name, for_update=for_update
+        )
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
@@ -128,7 +136,9 @@ class PromptVersionService(PromptVersionServiceProtocol):
         template, config, change_summary = self._validate_create_request(request)
 
         async with self._uow:
-            prompt = await self._require_prompt(project_id, prompt_name)
+            prompt = await self._require_prompt(
+                project_id, prompt_name, for_update=True
+            )
             if prompt.archived:
                 raise ConflictError(
                     f"Cannot add versions to archived prompt '{prompt_name}'."

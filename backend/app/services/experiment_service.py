@@ -107,7 +107,9 @@ class ExperimentService(ExperimentServiceProtocol):
 
         created_variants: list[PromptExperimentVariantRecord] = []
         async with self._uow:
-            prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+            prompt = await self._uow.prompts.get_prompt(
+                project_id, prompt_name, for_update=True
+            )
             if prompt is None:
                 raise NotFoundError(
                     f"Prompt '{prompt_name}' not found in project '{project_id}'."
@@ -235,7 +237,7 @@ class ExperimentService(ExperimentServiceProtocol):
             )
             if desired == "running":
                 prompt = await self._uow.prompts.get_prompt(
-                    project_id, experiment.prompt_name
+                    project_id, experiment.prompt_name, for_update=True
                 )
                 if prompt is None or prompt.archived:
                     raise ConflictError(
@@ -246,10 +248,16 @@ class ExperimentService(ExperimentServiceProtocol):
                         "An experiment needs at least two variants with weights totaling 100."
                     )
             updated = await self._uow.experiments.set_status(
-                project_id, experiment_id, desired, updated_at=self._clock.now()
+                project_id,
+                experiment_id,
+                desired,
+                expected_status=experiment.status,
+                updated_at=self._clock.now(),
             )
             if updated is None:
-                raise NotFoundError(f"Experiment '{experiment_id}' not found.")
+                raise ConflictError(
+                    "Experiment status changed concurrently; reload and retry."
+                )
             logger.info(
                 "Prompt experiment status updated: project_id=%s experiment_id=%s status=%s",
                 project_id,

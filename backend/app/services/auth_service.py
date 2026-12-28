@@ -4,6 +4,7 @@ from datetime import timedelta
 import hashlib
 import logging
 import secrets
+import threading
 from typing import Any, Callable, TypeVar
 from weakref import WeakKeyDictionary
 
@@ -19,6 +20,7 @@ from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtoco
 from app.models.auth import UserRecord
 from app.models.constants import (
     ARGON2_MAX_CONCURRENCY,
+    MAX_FULL_NAME_LENGTH,
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
 )
@@ -29,16 +31,19 @@ from app.services.validators import normalize_email, validate_email
 _T = TypeVar("_T")
 _DUMMY_HASH_BY_HASHER: WeakKeyDictionary[object, str] = WeakKeyDictionary()
 _DEFAULT_HASHER_EXECUTOR: ThreadPoolExecutor | None = None
+_DEFAULT_HASHER_EXECUTOR_LOCK = threading.Lock()
 logger = logging.getLogger(__name__)
 
 
 def _get_default_hasher_executor() -> ThreadPoolExecutor:
     global _DEFAULT_HASHER_EXECUTOR
     if _DEFAULT_HASHER_EXECUTOR is None:
-        _DEFAULT_HASHER_EXECUTOR = ThreadPoolExecutor(
-            max_workers=ARGON2_MAX_CONCURRENCY,
-            thread_name_prefix="argon2",
-        )
+        with _DEFAULT_HASHER_EXECUTOR_LOCK:
+            if _DEFAULT_HASHER_EXECUTOR is None:
+                _DEFAULT_HASHER_EXECUTOR = ThreadPoolExecutor(
+                    max_workers=ARGON2_MAX_CONCURRENCY,
+                    thread_name_prefix="argon2",
+                )
     return _DEFAULT_HASHER_EXECUTOR
 
 
@@ -95,6 +100,10 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             return None
         if not isinstance(full_name, str):
             raise BadRequestError("Full name must be a string")
+        if len(full_name) > MAX_FULL_NAME_LENGTH:
+            raise BadRequestError(
+                f"Full name must be at most {MAX_FULL_NAME_LENGTH} characters long"
+            )
         stripped = full_name.strip()
         return stripped or None
 
@@ -191,10 +200,7 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             password_hash,
         )
         if user is None or not valid_password or not user.is_active:
-            logger.warning(
-                "Login failed: invalid credentials or inactive user email=%s",
-                normalized_email,
-            )
+            logger.warning("Login failed: invalid credentials or inactive user")
             raise UnauthorizedError("Invalid email or password")
 
         token = self._token_generator.generate()

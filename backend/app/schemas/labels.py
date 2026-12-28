@@ -4,9 +4,14 @@ from pydantic import BaseModel, Field, PositiveInt
 from uuid import UUID
 
 
+from app.models.constants import PG_INTEGER_MAX
+
+
 class AssignPromptLabelRequest(BaseModel):
     version_number: PositiveInt = Field(
         ...,
+        ge=1,
+        le=PG_INTEGER_MAX,
         description="Version number the label should point to",
         examples=[1, 2],
     )

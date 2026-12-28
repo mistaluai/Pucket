@@ -6,6 +6,7 @@ from fastapi import status
 
 from app.core.dependencies import get_prompt_label_service
 from app.main import app
+from app.models.constants import PG_INTEGER_MAX
 from app.schemas.labels import AssignPromptLabelRequest
 from app.services.errors import ConflictError, NotFoundError
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
@@ -57,6 +58,7 @@ def test_assign_label_creates_and_updates_pointer(client, owner_headers):
         {"version_number": 0},
         {"version_number": -1},
         {"version_number": "two"},
+        {"version_number": PG_INTEGER_MAX + 1},
     ],
 )
 def test_assign_label_invalid_payload_returns_422(

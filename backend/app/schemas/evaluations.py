@@ -1,13 +1,17 @@
 from datetime import datetime
+import math
 from typing import Any, Dict, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from app.models.constants import (
     MAX_EVAL_SCORES_BYTES,
+    MAX_EVAL_SCORE_MAGNITUDE,
     MAX_INPUT_VARIABLES_BYTES,
     MAX_RAW_OUTPUT_BYTES,
     MAX_SCHEMA_FIELDS_BYTES,
+    PG_BIGINT_MAX,
+    PG_INTEGER_MAX,
 )
 from app.schemas.hygiene import reject_nul_bytes, validate_json_value
 
@@ -112,12 +116,14 @@ class CreateRunRequest(BaseModel):
     source: RunSource
     status: RunStatus
     model: str = Field(..., min_length=1, max_length=100, examples=["gpt-4.1"])
-    latency_ms: int = Field(..., ge=0)
-    input_tokens: int = Field(default=0, ge=0)
-    output_tokens: int = Field(default=0, ge=0)
-    cost_micros: int = Field(default=0, ge=0)
+    latency_ms: int = Field(..., ge=0, le=PG_INTEGER_MAX)
+    input_tokens: int = Field(default=0, ge=0, le=PG_INTEGER_MAX)
+    output_tokens: int = Field(default=0, ge=0, le=PG_INTEGER_MAX)
+    cost_micros: int = Field(default=0, ge=0, le=PG_BIGINT_MAX)
     evaluation_schema_id: Optional[UUID] = None
-    evaluation_schema_version: Optional[int] = Field(default=None, ge=1)
+    evaluation_schema_version: Optional[int] = Field(
+        default=None, ge=1, le=PG_INTEGER_MAX
+    )
     api_key_id: Optional[UUID] = None
     error_code: Optional[str] = Field(default=None, max_length=100)
     eval_scores: Optional[Dict[str, Any]] = None
@@ -153,6 +159,16 @@ class CreateRunRequest(BaseModel):
             return None
         if any(not isinstance(key, str) or not key.strip() for key in value):
             raise ValueError("Evaluation score names must be non-blank strings.")
+        for score in value.values():
+            if (
+                not isinstance(score, bool)
+                and isinstance(score, (int, float))
+                and (isinstance(score, int) or math.isfinite(score))
+                and abs(score) > MAX_EVAL_SCORE_MAGNITUDE
+            ):
+                raise ValueError(
+                    "Evaluation score magnitude exceeds supported numeric range."
+                )
         return validate_json_value(
             value, field_name="Evaluation scores", max_bytes=MAX_EVAL_SCORES_BYTES
         )

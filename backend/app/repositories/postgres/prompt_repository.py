@@ -87,9 +87,13 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         return prompt_to_record(row)
 
     async def get_prompt(
-        self, project_id: UUID, prompt_name: str
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        *,
+        for_update: bool = False,
     ) -> PromptRecord | None:
-        row = await self._prompt(project_id, prompt_name)
+        row = await self._prompt(project_id, prompt_name, lock=for_update)
         return prompt_to_record(row) if row else None
 
     async def list_prompts(

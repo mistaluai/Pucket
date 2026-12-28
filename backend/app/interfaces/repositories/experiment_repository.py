@@ -58,11 +58,20 @@ class ExperimentRepositoryProtocol(Protocol):
         self, project_id: UUID
     ) -> Sequence[PromptExperimentRecord]: ...
 
+    async def has_running_experiment(
+        self, project_id: UUID, prompt_id: UUID
+    ) -> bool: ...
+
+    async def has_active_experiment_with_fallback_label(
+        self, project_id: UUID, prompt_id: UUID, label_value: str
+    ) -> bool: ...
+
     async def set_status(
         self,
         project_id: UUID,
         experiment_id: UUID,
         status: str,
         *,
+        expected_status: str | None = None,
         updated_at: datetime | None = None,
     ) -> PromptExperimentRecord | None: ...

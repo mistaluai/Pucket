@@ -6,7 +6,7 @@ from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.security.auth_security import ClockProtocol
 from app.interfaces.services.prompt_service import PromptServiceProtocol
-from app.models.constants import ActorType
+from app.models.constants import ActorType, MAX_PROMPT_LABELS
 from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.schemas.common import PaginatedResponse, build_pagination
 from app.schemas.prompts import (
@@ -47,6 +47,11 @@ class PromptService(PromptServiceProtocol):
 
         if not isinstance(labels, list):
             raise BadRequestError("Labels must be a list.")
+
+        if len(labels) > MAX_PROMPT_LABELS:
+            raise BadRequestError(
+                f"At most {MAX_PROMPT_LABELS} labels may be assigned when creating a prompt."
+            )
 
         normalized: set[str] = set()
         for label in labels:
@@ -213,7 +218,9 @@ class PromptService(PromptServiceProtocol):
         prompt_name = validate_slug(prompt_name, "Prompt name")
 
         async with self._uow:
-            prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+            prompt = await self._uow.prompts.get_prompt(
+                project_id, prompt_name, for_update=True
+            )
             if prompt is None:
                 raise NotFoundError(
                     f"Prompt '{prompt_name}' not found in project '{project_id}'."
@@ -230,10 +237,8 @@ class PromptService(PromptServiceProtocol):
                 raise ConflictError(
                     f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
                 )
-            experiments = await self._uow.experiments.list_experiments(project_id)
-            if any(
-                exp.prompt_id == prompt.id and exp.status == "running"
-                for exp in experiments
+            if await self._uow.experiments.has_running_experiment(
+                project_id, prompt.id
             ):
                 raise ConflictError(
                     f"Cannot archive prompt '{prompt_name}' while it has a running experiment."

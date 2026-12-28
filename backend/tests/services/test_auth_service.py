@@ -13,6 +13,7 @@ from app.core.dependencies import (
     get_unit_of_work,
 )
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.constants import MAX_EMAIL_LENGTH, MAX_FULL_NAME_LENGTH
 from app.repositories.mock.auth_mock_repository import (
     DuplicateUserError,
     MockAuthRepository,
@@ -336,3 +337,25 @@ async def test_password_hashing_respects_executor_concurrency_bound():
         )
 
     assert peak_active == 2
+
+
+@pytest.mark.asyncio
+async def test_register_rejects_oversized_email_and_full_name():
+    service, _, hasher = _build_service()
+    oversized_email = f"{'a' * MAX_EMAIL_LENGTH}@example.com"
+    oversized_name = "n" * (MAX_FULL_NAME_LENGTH + 1)
+
+    with pytest.raises(BadRequestError, match=str(MAX_EMAIL_LENGTH)):
+        await service.register(
+            email=oversized_email,
+            password="securepassword123",
+            full_name=None,
+        )
+    with pytest.raises(BadRequestError, match=str(MAX_FULL_NAME_LENGTH)):
+        await service.register(
+            email="ok@example.com",
+            password="securepassword123",
+            full_name=oversized_name,
+        )
+
+    assert hasher.hash_calls == 0

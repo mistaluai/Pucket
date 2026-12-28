@@ -6,6 +6,11 @@ from fastapi import status
 
 from app.core.dependencies import get_evaluation_service
 from app.main import app
+from app.models.constants import (
+    MAX_EVAL_SCORE_MAGNITUDE,
+    PG_BIGINT_MAX,
+    PG_INTEGER_MAX,
+)
 from app.repositories.mock.evaluation_mock_repository import (
     SEED_EVALUATION_SCHEMA_ID,
     SEED_RUN_IDS,
@@ -272,6 +277,57 @@ def test_runs_create_list_filter_get_and_payload(client, owner_headers):
             "latency_ms": 10,
             "evaluation_schema_id": str(SEED_EVALUATION_SCHEMA_ID),
             "eval_scores": {"   ": 0.5},
+        },
+        # PG integer overflows
+        {
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": PG_INTEGER_MAX + 1,
+        },
+        {
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "input_tokens": PG_INTEGER_MAX + 1,
+        },
+        {
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "output_tokens": PG_INTEGER_MAX + 1,
+        },
+        {
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "evaluation_schema_id": str(SEED_EVALUATION_SCHEMA_ID),
+            "evaluation_schema_version": PG_INTEGER_MAX + 1,
+        },
+        {
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "cost_micros": PG_BIGINT_MAX + 1,
+        },
+        # Extreme eval_scores magnitude
+        {
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 10,
+            "evaluation_schema_id": str(SEED_EVALUATION_SCHEMA_ID),
+            "eval_scores": {"score": MAX_EVAL_SCORE_MAGNITUDE * 10},
         },
     ],
 )

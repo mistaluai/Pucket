@@ -287,6 +287,146 @@ class ExperimentRepositoryContractTests:
         assert persisted is not None
         assert persisted.status == "draft"
 
+    @pytest.mark.asyncio
+    async def test_set_status_cas_and_active_experiment_predicates(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+        other_project_id: UUID,
+    ) -> None:
+        t1 = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+        t2 = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
+
+        async with uow_factory() as uow:
+            prompt = await uow.prompts.create_prompt(
+                project_id, "predicate-prompt", created_at=t1
+            )
+            other_prompt = await uow.prompts.create_prompt(
+                project_id, "other-prompt", created_at=t1
+            )
+            v1 = await uow.prompts.create_prompt_version(
+                project_id, "predicate-prompt", "v1", created_at=t1
+            )
+            exp = await uow.experiments.create_experiment(
+                project_id=project_id,
+                prompt_id=prompt.id,
+                prompt_name="predicate-prompt",
+                name="fallback-exp",
+                fallback_type="label",
+                fallback_label="stable",
+                created_at=t1,
+            )
+
+        # Draft: not running, but IS an active experiment using fallback label 'stable'
+        async with uow_factory() as uow:
+            assert (
+                await uow.experiments.has_running_experiment(project_id, prompt.id)
+                is False
+            )
+            assert (
+                await uow.experiments.has_active_experiment_with_fallback_label(
+                    project_id, prompt.id, "stable"
+                )
+                is True
+            )
+            assert (
+                await uow.experiments.has_active_experiment_with_fallback_label(
+                    project_id, prompt.id, "other-label"
+                )
+                is False
+            )
+            assert (
+                await uow.experiments.has_active_experiment_with_fallback_label(
+                    project_id, other_prompt.id, "stable"
+                )
+                is False
+            )
+            assert (
+                await uow.experiments.has_active_experiment_with_fallback_label(
+                    other_project_id, prompt.id, "stable"
+                )
+                is False
+            )
+
+            # CAS mismatch returns None without mutating
+            assert (
+                await uow.experiments.set_status(
+                    project_id,
+                    exp.id,
+                    "running",
+                    expected_status="paused",
+                    updated_at=t2,
+                )
+                is None
+            )
+            unchanged = await uow.experiments.get_experiment(project_id, exp.id)
+            assert unchanged is not None
+            assert unchanged.status == "draft"
+
+            # CAS match transitions to running
+            running = await uow.experiments.set_status(
+                project_id,
+                exp.id,
+                "running",
+                expected_status="draft",
+                updated_at=t2,
+            )
+            assert running is not None
+            assert running.status == "running"
+            assert (
+                await uow.experiments.has_running_experiment(project_id, prompt.id)
+                is True
+            )
+            assert (
+                await uow.experiments.has_running_experiment(
+                    other_project_id, prompt.id
+                )
+                is False
+            )
+            assert (
+                await uow.experiments.has_running_experiment(
+                    project_id, other_prompt.id
+                )
+                is False
+            )
+
+        # Transition to completed clears both predicates
+        async with uow_factory() as uow:
+            await uow.experiments.set_status(
+                project_id,
+                exp.id,
+                "completed",
+                expected_status="running",
+                updated_at=t2,
+            )
+            assert (
+                await uow.experiments.has_running_experiment(project_id, prompt.id)
+                is False
+            )
+            assert (
+                await uow.experiments.has_active_experiment_with_fallback_label(
+                    project_id, prompt.id, "stable"
+                )
+                is False
+            )
+
+            # Version fallback experiment does not match label predicate
+            await uow.experiments.create_experiment(
+                project_id=project_id,
+                prompt_id=prompt.id,
+                prompt_name="predicate-prompt",
+                name="version-fallback-exp",
+                fallback_type="version",
+                fallback_version_id=v1.id,
+                created_at=t2,
+            )
+            assert (
+                await uow.experiments.has_active_experiment_with_fallback_label(
+                    project_id, prompt.id, "stable"
+                )
+                is False
+            )
+
 
 class TestMockExperimentRepositoryContract(ExperimentRepositoryContractTests):
     """Run the shared Experiment repository contract suite against MockExperimentRepository."""

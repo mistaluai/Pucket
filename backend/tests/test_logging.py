@@ -42,19 +42,21 @@ def test_request_logging_generates_id_and_does_not_log_query_values(client, capl
     assert all("query-value" not in msg for msg in messages)
 
 
-def test_auth_failure_logs_event_without_password(caplog, client):
+def test_auth_failure_logs_event_without_password_or_email(caplog, client):
+    email = "missing@example.com"
     password = "logging-secret-password"
 
     with caplog.at_level(logging.WARNING, logger="app.services.auth_service"):
         response = client.post(
             "/auth/login",
-            json={"email": "missing@example.com", "password": password},
+            json={"email": email, "password": password},
         )
 
     assert response.status_code == 401
     messages = _messages(caplog, "app.services.auth_service")
     assert any("Login failed" in msg for msg in messages)
     assert all(password not in msg for msg in messages)
+    assert all(email not in msg for msg in messages)
 
 
 def test_mutation_logs_event_without_prompt_content(client, owner_headers, caplog):

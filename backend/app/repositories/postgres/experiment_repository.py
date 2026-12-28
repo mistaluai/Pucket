@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +32,11 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
         return value
 
     async def _query(
-        self, project_id: UUID, experiment_id: UUID | None = None
+        self,
+        project_id: UUID,
+        experiment_id: UUID | None = None,
+        *,
+        lock: bool = False,
     ) -> tuple[PromptExperiment, str] | None:
         query = (
             select(PromptExperiment, Prompt.name)
@@ -45,6 +49,8 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
         )
         if experiment_id is not None:
             query = query.where(PromptExperiment.id == experiment_id)
+        if lock:
+            query = query.with_for_update(of=PromptExperiment)
         row = (await self.session.execute(query)).first()
         return (row[0], row[1]) if row is not None else None
 
@@ -229,18 +235,51 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
         ).all()
         return [experiment_to_record(row, name) for row, name in rows]
 
+    async def has_running_experiment(self, project_id: UUID, prompt_id: UUID) -> bool:
+        result = await self.session.scalar(
+            select(
+                exists().where(
+                    PromptExperiment.project_id == project_id,
+                    PromptExperiment.prompt_id == prompt_id,
+                    PromptExperiment.status == "running",
+                    PromptExperiment.deleted_at.is_(None),
+                )
+            )
+        )
+        return bool(result)
+
+    async def has_active_experiment_with_fallback_label(
+        self, project_id: UUID, prompt_id: UUID, label_value: str
+    ) -> bool:
+        result = await self.session.scalar(
+            select(
+                exists().where(
+                    PromptExperiment.project_id == project_id,
+                    PromptExperiment.prompt_id == prompt_id,
+                    PromptExperiment.status != "completed",
+                    PromptExperiment.fallback_type == "label",
+                    PromptExperiment.fallback_label == label_value,
+                    PromptExperiment.deleted_at.is_(None),
+                )
+            )
+        )
+        return bool(result)
+
     async def set_status(
         self,
         project_id: UUID,
         experiment_id: UUID,
         status: str,
         *,
+        expected_status: str | None = None,
         updated_at: datetime | None = None,
     ) -> PromptExperimentRecord | None:
-        pair = await self._query(project_id, experiment_id)
+        pair = await self._query(project_id, experiment_id, lock=True)
         if pair is None:
             return None
         row, prompt_name = pair
+        if expected_status is not None and row.status != expected_status:
+            return None
         row.status = status
         row.updated_at = (
             self._aware(updated_at, "updated_at")

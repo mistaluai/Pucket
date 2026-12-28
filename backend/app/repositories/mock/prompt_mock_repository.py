@@ -320,9 +320,14 @@ class MockPromptRepository:
         )
 
     async def get_prompt(
-        self, project_id: UUID, prompt_name: str
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        *,
+        for_update: bool = False,
     ) -> PromptRecord | None:
         """Retrieve a prompt by project ID and prompt name."""
+        _ = for_update
         prompt_id = self._prompt_index.get((project_id, prompt_name))
         if prompt_id is None:
             return None

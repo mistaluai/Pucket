@@ -469,3 +469,40 @@ async def test_compare_does_not_split_on_unicode_line_separator(
     assert result.template_diff.whitespace_only_changes is False
     assert result.template_diff.removed_lines == 1
     assert result.template_diff.added_lines == 2
+
+
+@pytest.mark.asyncio
+async def test_compare_rejects_pg_integer_overflow_and_excessive_diff_lines(
+    repo: MockPromptRepository,
+    comparison_service: PromptComparisonService,
+):
+    from app.models.constants import MAX_DIFF_LINES, PG_INTEGER_MAX
+
+    with pytest.raises(BadRequestError, match="maximum supported value"):
+        await comparison_service.compare_versions(
+            SEED_PROJECT_ID, "code-reviewer", str(PG_INTEGER_MAX + 1), "1"
+        )
+
+    half_plus_one = "\n".join(f"line-{i}" for i in range(MAX_DIFF_LINES // 2 + 1))
+    await repo.create_prompt(SEED_PROJECT_ID, "huge-diff")
+    await repo.create_prompt_version(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="huge-diff",
+        template=half_plus_one,
+        config={},
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
+    )
+    await repo.create_prompt_version(
+        project_id=SEED_PROJECT_ID,
+        prompt_name="huge-diff",
+        template=half_plus_one + "\nextra",
+        config={},
+        created_by=SEED_OWNER_ID,
+        created_by_type="user",
+    )
+
+    with pytest.raises(BadRequestError, match="maximum diffable line count"):
+        await comparison_service.compare_versions(
+            SEED_PROJECT_ID, "huge-diff", "1", "2"
+        )

@@ -532,9 +532,9 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                         r.prompt_version_id,
                         kv.key AS score_name,
                         COUNT(*) AS score_count,
-                        AVG((kv.value::text)::double precision) AS score_avg,
-                        MIN((kv.value::text)::double precision) AS score_min,
-                        MAX((kv.value::text)::double precision) AS score_max
+                        AVG((kv.value::text)::numeric) AS score_avg,
+                        MIN((kv.value::text)::numeric) AS score_min,
+                        MAX((kv.value::text)::numeric) AS score_max
                     FROM runs r
                     CROSS JOIN LATERAL jsonb_each(r.eval_scores) AS kv(key, value)
                     WHERE r.project_id = :project_id

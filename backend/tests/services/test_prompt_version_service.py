@@ -234,7 +234,9 @@ async def test_get_version_by_label_checks_prompt_only_once(
 
     assert response.version_number == 1
     assert response.prompt_name == "welcome-email"
-    get_prompt_spy.assert_awaited_once_with(SEED_PROJECT_ID, "welcome-email")
+    get_prompt_spy.assert_awaited_once_with(
+        SEED_PROJECT_ID, "welcome-email", for_update=False
+    )
     get_label_version_spy.assert_awaited_once_with(
         project_id=SEED_PROJECT_ID,
         prompt_name="welcome-email",

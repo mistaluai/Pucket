@@ -245,16 +245,39 @@ class MockExperimentRepository:
         records.sort(key=lambda record: (record.created_at, record.id))
         return records
 
+    async def has_running_experiment(self, project_id: UUID, prompt_id: UUID) -> bool:
+        return any(
+            record.project_id == project_id
+            and record.prompt_id == prompt_id
+            and record.status == "running"
+            for record in self._experiments.values()
+        )
+
+    async def has_active_experiment_with_fallback_label(
+        self, project_id: UUID, prompt_id: UUID, label_value: str
+    ) -> bool:
+        return any(
+            record.project_id == project_id
+            and record.prompt_id == prompt_id
+            and record.status != "completed"
+            and record.fallback_type == "label"
+            and record.fallback_label == label_value
+            for record in self._experiments.values()
+        )
+
     async def set_status(
         self,
         project_id: UUID,
         experiment_id: UUID,
         status: str,
         *,
+        expected_status: str | None = None,
         updated_at: datetime | None = None,
     ) -> PromptExperimentRecord | None:
         record = await self.get_experiment(project_id, experiment_id)
         if record is None:
+            return None
+        if expected_status is not None and record.status != expected_status:
             return None
         updated = replace(
             record,

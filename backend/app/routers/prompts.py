@@ -15,6 +15,7 @@ from app.schemas.prompts import (
 )
 from app.schemas.projects import ProjectRole
 from app.routers.params import SlugPath
+from app.models.constants import MAX_PAGE_NUMBER
 from app.models.project import ProjectMemberRecord
 
 router = APIRouter(prefix="/projects/{project_id}/prompts", tags=["prompts"])
@@ -47,7 +48,7 @@ async def create_prompt(
 )
 async def list_prompts(
     project_id: UUID,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE_NUMBER),
     page_size: int = Query(10, ge=1, le=100),
     include_archived: bool = Query(False),
     service: PromptServiceProtocol = Depends(get_prompt_service),

@@ -278,3 +278,26 @@ async def test_experiment_operations_emit_consistent_info_logs(
     assert any(
         message.startswith("Prompt experiment resolved:") for message in messages
     )
+
+
+@pytest.mark.asyncio
+async def test_update_status_raises_conflict_on_concurrent_status_change(
+    repositories,
+    service: ExperimentService,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _, experiments = repositories
+    created = await service.create_experiment(SEED_PROJECT_ID, _request(name="cas-exp"))
+    original_set_status = experiments.set_status
+
+    async def concurrent_transition(*args: Any, **kwargs: Any):
+        # Simulate another transaction moving the row to 'running' first.
+        await original_set_status(SEED_PROJECT_ID, created.id, "running")
+        return await original_set_status(*args, **kwargs)
+
+    monkeypatch.setattr(experiments, "set_status", concurrent_transition)
+
+    with pytest.raises(ConflictError, match="changed concurrently"):
+        await service.update_status(
+            SEED_PROJECT_ID, created.id, ExperimentStatusRequest(status="running")
+        )

@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 
 from app.interfaces.repositories.errors import DuplicateEntityError
+from app.models.constants import MAX_PROMPT_LABELS
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import (
@@ -22,7 +23,10 @@ PROJECT_A_ID = UUID("77777777-7777-7777-7777-777777777701")
 
 @pytest.fixture()
 def service() -> PromptService:
-    return PromptService(MockUnitOfWork(prompts=MockPromptRepository()))
+    prompts = MockPromptRepository()
+    return PromptService(
+        MockUnitOfWork(prompts=prompts, experiments=MockExperimentRepository(prompts))
+    )
 
 
 @pytest.mark.asyncio
@@ -202,7 +206,9 @@ async def test_archive_prompt_checks_active_labels_in_single_repo_call(
     monkeypatch: pytest.MonkeyPatch,
 ):
     repo = MockPromptRepository()
-    svc = PromptService(MockUnitOfWork(prompts=repo))
+    svc = PromptService(
+        MockUnitOfWork(prompts=repo, experiments=MockExperimentRepository(repo))
+    )
 
     await svc.create_prompt_with_v1(
         project_id=PROJECT_A_ID,
@@ -443,3 +449,37 @@ async def test_create_prompt_allows_non_reserved_alphanumeric_labels(
     )
 
     assert response.labels == {"2026-release": 1, "latest-beta": 1, "v1": 1}
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_rejects_too_many_labels(service: PromptService):
+    too_many = [f"label-{i}" for i in range(MAX_PROMPT_LABELS + 1)]
+    with pytest.raises(BadRequestError, match=str(MAX_PROMPT_LABELS)):
+        await service.create_prompt_with_v1(
+            project_id=PROJECT_A_ID,
+            name="too-many-labels",
+            template="Hello",
+            created_by=SEED_OWNER_ID,
+            labels=too_many,
+        )
+
+
+@pytest.mark.asyncio
+async def test_archive_prompt_uses_has_running_experiment_predicate(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    prompts = MockPromptRepository()
+    experiments = MockExperimentRepository(prompts)
+    svc = PromptService(MockUnitOfWork(prompts=prompts, experiments=experiments))
+
+    has_running_spy = AsyncMock(wraps=experiments.has_running_experiment)
+    list_experiments_spy = AsyncMock(wraps=experiments.list_experiments)
+    monkeypatch.setattr(experiments, "has_running_experiment", has_running_spy)
+    monkeypatch.setattr(experiments, "list_experiments", list_experiments_spy)
+
+    # Seeded code-reviewer has a running experiment
+    with pytest.raises(ConflictError, match="running experiment"):
+        await svc.archive_prompt(SEED_PROJECT_ID, "code-reviewer")
+
+    has_running_spy.assert_awaited_once()
+    list_experiments_spy.assert_not_awaited()

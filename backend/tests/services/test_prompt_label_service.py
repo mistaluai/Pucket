@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import MockPromptRepository
 from app.repositories.mock.unit_of_work import MockUnitOfWork
@@ -14,7 +15,10 @@ from app.services.prompt_label_service import PromptLabelService
 
 @pytest.fixture()
 def service() -> PromptLabelService:
-    return PromptLabelService(MockUnitOfWork(prompts=MockPromptRepository()))
+    prompts = MockPromptRepository()
+    return PromptLabelService(
+        MockUnitOfWork(prompts=prompts, experiments=MockExperimentRepository(prompts))
+    )
 
 
 @pytest.mark.asyncio
@@ -45,7 +49,9 @@ async def test_assign_label_uses_atomic_upsert_without_fetching_all_labels(
     repo = MockPromptRepository()
     get_labels_spy = AsyncMock(wraps=repo.get_labels_for_prompt)
     monkeypatch.setattr(repo, "get_labels_for_prompt", get_labels_spy)
-    svc = PromptLabelService(MockUnitOfWork(prompts=repo))
+    svc = PromptLabelService(
+        MockUnitOfWork(prompts=repo, experiments=MockExperimentRepository(repo))
+    )
 
     assigned = await svc.assign_label(
         SEED_PROJECT_ID,
@@ -211,3 +217,35 @@ async def test_assign_label_rejects_bool_and_non_int_version_number(
             "production",
             AssignPromptLabelRequest.model_construct(version_number=bad_version),
         )
+
+
+@pytest.mark.asyncio
+async def test_delete_label_blocked_for_active_experiment_fallback_until_completed():
+    prompts = MockPromptRepository()
+    experiments = MockExperimentRepository(prompts)
+    uow = MockUnitOfWork(prompts=prompts, experiments=experiments)
+    svc = PromptLabelService(uow)
+
+    await prompts.upsert_label(SEED_PROJECT_ID, "code-reviewer", "fallback-lbl", 1)
+    prompt = await prompts.get_prompt(SEED_PROJECT_ID, "code-reviewer")
+    assert prompt is not None
+    exp = await experiments.create_experiment(
+        project_id=SEED_PROJECT_ID,
+        prompt_id=prompt.id,
+        prompt_name="code-reviewer",
+        name="fallback-exp",
+        fallback_type="label",
+        fallback_label="fallback-lbl",
+    )
+
+    # Blocked while draft / running / paused
+    for status_value in ("draft", "running", "paused"):
+        if status_value != "draft":
+            await experiments.set_status(SEED_PROJECT_ID, exp.id, status_value)
+        with pytest.raises(ConflictError, match="fallback"):
+            await svc.delete_label(SEED_PROJECT_ID, "code-reviewer", "fallback-lbl")
+
+    # Allowed once completed
+    await experiments.set_status(SEED_PROJECT_ID, exp.id, "completed")
+    deleted = await svc.delete_label(SEED_PROJECT_ID, "code-reviewer", "fallback-lbl")
+    assert deleted.status == "deleted"

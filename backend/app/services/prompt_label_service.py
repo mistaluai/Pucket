@@ -27,9 +27,15 @@ class PromptLabelService(PromptLabelServiceProtocol):
         self._uow = uow
 
     async def _require_active_prompt(
-        self, project_id: UUID, prompt_name: str
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        *,
+        for_update: bool = False,
     ) -> PromptRecord:
-        prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+        prompt = await self._uow.prompts.get_prompt(
+            project_id, prompt_name, for_update=for_update
+        )
         if prompt is None:
             raise NotFoundError(
                 f"Prompt '{prompt_name}' not found in project '{project_id}'."
@@ -62,7 +68,7 @@ class PromptLabelService(PromptLabelServiceProtocol):
         version_number = self._validate_request(request)
 
         async with self._uow:
-            await self._require_active_prompt(project_id, prompt_name)
+            await self._require_active_prompt(project_id, prompt_name, for_update=True)
 
             version = await self._uow.prompts.get_prompt_version(
                 project_id=project_id,
@@ -116,7 +122,15 @@ class PromptLabelService(PromptLabelServiceProtocol):
         label_value = validate_label(label_value)
 
         async with self._uow:
-            await self._require_active_prompt(project_id, prompt_name)
+            prompt = await self._require_active_prompt(
+                project_id, prompt_name, for_update=True
+            )
+            if await self._uow.experiments.has_active_experiment_with_fallback_label(
+                project_id, prompt.id, label_value
+            ):
+                raise ConflictError(
+                    f"Cannot delete label '{label_value}' while it is used as a fallback by an active experiment."
+                )
 
             deleted = await self._uow.prompts.delete_label(
                 project_id=project_id,

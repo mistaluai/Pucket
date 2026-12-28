@@ -99,6 +99,7 @@ def test_create_app_uses_injected_settings():
 
 def test_unhandled_exception_returns_safe_500_and_logs_error(caplog):
     test_app = create_app()
+    request_id = "req-500-trace-id"
 
     @test_app.get("/boom")
     async def boom() -> None:
@@ -106,15 +107,19 @@ def test_unhandled_exception_returns_safe_500_and_logs_error(caplog):
 
     with caplog.at_level(logging.ERROR, logger="app.main"):
         with TestClient(test_app, raise_server_exceptions=False) as test_client:
-            response = test_client.get("/boom")
+            response = test_client.get("/boom", headers={"X-Request-ID": request_id})
 
     assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
     assert response.json() == {"detail": "Internal server error"}
+    assert response.headers.get("x-request-id") == request_id
     assert "secret-db-connection-string" not in response.text
-    assert any(
-        "Unhandled error on GET /boom" in record.getMessage()
+    error_records = [
+        record
         for record in caplog.records
-    )
+        if "Unhandled error on GET /boom" in record.getMessage()
+    ]
+    assert error_records
+    assert error_records[-1].request_id == request_id
 
 
 def test_access_denied_logs_warning_without_leaking_token(

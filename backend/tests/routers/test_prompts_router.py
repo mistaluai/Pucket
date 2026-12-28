@@ -5,6 +5,7 @@ import pytest
 from fastapi import status
 
 from app.main import app
+from app.models.constants import MAX_PAGE_NUMBER, MAX_PROMPT_LABELS
 from app.routers.prompts import get_prompt_service
 from app.services.errors import ConflictError, NotFoundError
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
@@ -106,6 +107,11 @@ def test_create_prompt_invalid_slug_returns_422(client, bad_slug, owner_headers)
         {"name": "valid-slug", "template": "hi", "labels": ["latest"]},
         {"name": "valid-slug", "template": "hi", "labels": ["1"]},
         {"name": "valid-slug", "template": "hi", "labels": ["01"]},
+        {
+            "name": "valid-slug",
+            "template": "hi",
+            "labels": [f"lbl-{i}" for i in range(MAX_PROMPT_LABELS + 1)],
+        },
     ],
 )
 def test_create_prompt_schema_validation_returns_422(
@@ -251,6 +257,7 @@ def test_list_prompts_empty_project_returns_zero_total_pages(
     [
         {"page": 0},
         {"page": -1},
+        {"page": MAX_PAGE_NUMBER + 1},
         {"page_size": 0},
         {"page_size": 101},
         {"page": "abc"},

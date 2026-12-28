@@ -5,6 +5,9 @@ from uuid import UUID
 from app.models.constants import (
     ActorType,
     EMAIL_PATTERN,
+    MAX_EMAIL_LENGTH,
+    MAX_PAGE_NUMBER,
+    PG_INTEGER_MAX,
     RESERVED_LABEL_NAMES,
     SLUG_MAX_LENGTH,
     SLUG_PATTERN,
@@ -59,6 +62,8 @@ def validate_pagination(
 ) -> None:
     if isinstance(page, bool) or not isinstance(page, int) or page < 1:
         raise BadRequestError("Page must be greater than or equal to 1.")
+    if page > MAX_PAGE_NUMBER:
+        raise BadRequestError(f"Page must be at most {MAX_PAGE_NUMBER}.")
     if (
         isinstance(page_size, bool)
         or not isinstance(page_size, int)
@@ -82,6 +87,8 @@ def validate_non_blank_str(
 def validate_positive_int(value: int, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise BadRequestError(f"{field_name} must be a positive integer.")
+    if value > PG_INTEGER_MAX:
+        raise BadRequestError(f"{field_name} must be at most {PG_INTEGER_MAX}.")
     return value
 
 
@@ -93,6 +100,10 @@ def validate_email(value: str) -> str:
     if not isinstance(value, str):
         raise BadRequestError("Invalid email address")
     normalized = normalize_email(value)
+    if len(value) > MAX_EMAIL_LENGTH or len(normalized) > MAX_EMAIL_LENGTH:
+        raise BadRequestError(
+            f"Email must be at most {MAX_EMAIL_LENGTH} characters long"
+        )
     if not _EMAIL_RE.fullmatch(normalized):
         raise BadRequestError("Invalid email address")
     return normalized
