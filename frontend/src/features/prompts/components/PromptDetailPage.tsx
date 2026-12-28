@@ -22,6 +22,7 @@ import {
   parseAndValidateConfigJson,
   validatePromptTemplate,
 } from '../utils'
+import { ArchivePromptDialog } from './ArchivePromptDialog'
 import { PromptComparePanel } from './PromptComparePanel'
 import { PromptLabelBadge } from './PromptLabelBadge'
 import { PromptLabelsPanel } from './PromptLabelsPanel'
@@ -130,6 +131,7 @@ export function PromptDetailPage({
   const [savedVersionNumber, setSavedVersionNumber] = useState<number | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [pendingVersionSwitch, setPendingVersionSwitch] = useState<number | null>(null)
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false)
 
   const templateId = useId()
   const configId = useId()
@@ -1001,17 +1003,62 @@ export function PromptDetailPage({
           )}
 
           {activeTab === 'labels' && (
-            <PromptLabelsPanel
-              projectId={projectId}
-              promptName={promptName}
-              labels={labels}
-              versions={versions}
-              latestVersion={latestVersionNumber}
-              onLabelsChanged={(nextLabels) => setLabels(nextLabels)}
-            />
+            <div className="prompt-labels-tab">
+              <PromptLabelsPanel
+                projectId={projectId}
+                promptName={promptName}
+                labels={labels}
+                versions={versions}
+                latestVersion={latestVersionNumber}
+                onLabelsChanged={(nextLabels) => setLabels(nextLabels)}
+              />
+              {!isArchived && (
+                <section className="prompt-labels-card prompt-danger-card" aria-label="Archive prompt">
+                  <div className="prompt-danger-card__row">
+                    <div className="prompt-labels-card__header">
+                      <h2>Archive prompt</h2>
+                      <p>
+                        Hide <code translate="no">{promptName}</code> from the active prompts list.
+                        All active labels must be removed first.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="danger-button projects-create-btn"
+                      onClick={() => setArchiveDialogOpen(true)}
+                    >
+                      Archive prompt
+                    </button>
+                  </div>
+                </section>
+              )}
+            </div>
           )}
         </>
       )}
+
+      <ArchivePromptDialog
+        projectId={projectId}
+        prompt={
+          archiveDialogOpen
+            ? {
+                project_id: projectId,
+                name: promptName,
+                archived: isArchived,
+                latest_version: latestVersionNumber,
+                labels,
+                created_at: promptSummary?.created_at ?? '',
+                updated_at: promptSummary?.updated_at ?? '',
+              }
+            : null
+        }
+        onClose={() => setArchiveDialogOpen(false)}
+        onArchived={() => {
+          setIsArchived(true)
+          navigate(promptsHref)
+        }}
+        onManageLabels={() => handleTabChange('labels')}
+      />
     </div>
   )
 }
