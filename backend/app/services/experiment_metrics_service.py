@@ -102,8 +102,9 @@ class ExperimentMetricsService(ExperimentMetricsServiceProtocol):
                         [run.cost_micros for run in variant_runs]
                     ),
                     evaluation_scores={
-                        name: self._aggregate(values)
+                        name: agg
                         for name, values in evaluation_values.items()
+                        if (agg := self._aggregate(values)) is not None
                     },
                 )
             )

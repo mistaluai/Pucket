@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, literal_column, select
@@ -33,7 +33,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         return value
 
     @staticmethod
-    def _raise_translated_integrity(exc: IntegrityError) -> None:
+    def _raise_translated_integrity(exc: IntegrityError) -> NoReturn:
         translated = translate_integrity_error(exc)
         if translated is not None:
             raise translated from exc
@@ -119,7 +119,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
                 .limit(page_size)
             )
         ).all()
-        return [prompt_to_record(row) for row in rows], int(total or 0)
+        return [prompt_to_record(row) for row in rows], total or 0
 
     async def archive_prompt(
         self,
@@ -171,7 +171,8 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             )
         else:
             query = query.where(PromptVersion.id == version_id)
-        return (await self.session.execute(query)).first()
+        row = (await self.session.execute(query)).first()
+        return (row[0], row[1]) if row is not None else None
 
     async def create_prompt_version(
         self,
@@ -277,9 +278,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
                 .limit(page_size)
             )
         ).all()
-        return [prompt_version_to_record(row, prompt.name) for row in rows], int(
-            total or 0
-        )
+        return [prompt_version_to_record(row, prompt.name) for row in rows], total or 0
 
     async def upsert_label(
         self,

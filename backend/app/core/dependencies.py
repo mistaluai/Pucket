@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, cast
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -100,7 +100,7 @@ def get_project_authorizer() -> ProjectAuthorizer:
     return _project_authorizer
 
 
-def get_unit_of_work(request: Request = None) -> UnitOfWorkProtocol:
+def get_unit_of_work(request: Request = cast(Request, None)) -> UnitOfWorkProtocol:
     """Return the production UoW when the app owns a database engine.
 
     Direct calls without an application request retain mock wiring for unit tests.

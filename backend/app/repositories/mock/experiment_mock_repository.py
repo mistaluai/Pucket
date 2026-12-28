@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from app.interfaces.repositories.errors import DuplicateEntityError
@@ -13,6 +13,7 @@ from app.models.experiment import (
     FallbackType,
     PromptExperimentRecord,
     PromptExperimentVariantRecord,
+    ExperimentStatus,
 )
 from app.repositories.mock.prompt_mock_repository import (
     SEED_REVIEWER_V1_ID,
@@ -224,6 +225,10 @@ class MockExperimentRepository:
         record = await self.get_experiment(project_id, experiment_id)
         if record is None:
             return None
-        updated = replace(record, status=status, updated_at=updated_at or self._now())
+        updated = replace(
+            record,
+            status=cast(ExperimentStatus, status),
+            updated_at=updated_at or self._now(),
+        )
         self._experiments[experiment_id] = updated
         return self._copy_experiment(updated)

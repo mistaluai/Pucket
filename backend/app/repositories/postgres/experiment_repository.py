@@ -44,7 +44,8 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
         )
         if experiment_id is not None:
             query = query.where(PromptExperiment.id == experiment_id)
-        return (await self.session.execute(query)).first()
+        row = (await self.session.execute(query)).first()
+        return (row[0], row[1]) if row is not None else None
 
     async def _prompt_for_experiment(
         self, project_id: UUID, prompt_id: UUID, prompt_name: str

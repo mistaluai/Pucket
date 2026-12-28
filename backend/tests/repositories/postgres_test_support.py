@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.db.session import create_engine, session_factory_for_engine
 from app.repositories.postgres.unit_of_work import PostgresUnitOfWork
+from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 
 
 def _resolve_test_database_url() -> str:
@@ -64,7 +65,7 @@ def postgres_uow_factory(
 
 
 async def seed_user_records(
-    uow_factory: Callable[[], PostgresUnitOfWork], count: int
+    uow_factory: Callable[[], UnitOfWorkProtocol], count: int
 ) -> list[UUID]:
     async with uow_factory() as uow:
         records = [
@@ -78,7 +79,7 @@ async def seed_user_records(
 
 
 async def seed_projects(
-    uow_factory: Callable[[], PostgresUnitOfWork], owner_ids: list[UUID]
+    uow_factory: Callable[[], UnitOfWorkProtocol], owner_ids: list[UUID]
 ) -> list[UUID]:
     async with uow_factory() as uow:
         projects = [

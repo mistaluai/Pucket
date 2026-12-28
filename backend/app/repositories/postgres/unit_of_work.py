@@ -1,12 +1,39 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.interfaces.repositories.auth_repository import AuthRepositoryProtocol
+from app.interfaces.repositories.evaluation_repository import (
+    EvaluationRepositoryProtocol,
+)
+from app.interfaces.repositories.experiment_repository import (
+    ExperimentRepositoryProtocol,
+)
+from app.interfaces.repositories.project_repository import ProjectRepositoryProtocol
+from app.interfaces.repositories.prompt_repository import PromptRepositoryProtocol
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+
+if TYPE_CHECKING:
+    from app.repositories.postgres.auth_repository import PostgresAuthRepository
+    from app.repositories.postgres.evaluation_repository import (
+        PostgresEvaluationRepository,
+    )
+    from app.repositories.postgres.experiment_repository import (
+        PostgresExperimentRepository,
+    )
+    from app.repositories.postgres.project_repository import PostgresProjectRepository
+    from app.repositories.postgres.prompt_repository import PostgresPromptRepository
+
+    _RepositoryTuple = tuple[
+        PostgresAuthRepository,
+        PostgresProjectRepository,
+        PostgresPromptRepository,
+        PostgresEvaluationRepository,
+        PostgresExperimentRepository,
+    ]
 
 
 class PostgresUnitOfWork(UnitOfWorkProtocol):
@@ -15,7 +42,7 @@ class PostgresUnitOfWork(UnitOfWorkProtocol):
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
-        self._repositories = None
+        self._repositories: _RepositoryTuple | None = None
         self._entered = False
 
     async def __aenter__(self) -> Self:
@@ -23,9 +50,15 @@ class PostgresUnitOfWork(UnitOfWorkProtocol):
             raise RuntimeError("UnitOfWork is not reentrant")
         self._session = self._session_factory()
         from app.repositories.postgres.auth_repository import PostgresAuthRepository
-        from app.repositories.postgres.evaluation_repository import PostgresEvaluationRepository
-        from app.repositories.postgres.experiment_repository import PostgresExperimentRepository
-        from app.repositories.postgres.project_repository import PostgresProjectRepository
+        from app.repositories.postgres.evaluation_repository import (
+            PostgresEvaluationRepository,
+        )
+        from app.repositories.postgres.experiment_repository import (
+            PostgresExperimentRepository,
+        )
+        from app.repositories.postgres.project_repository import (
+            PostgresProjectRepository,
+        )
         from app.repositories.postgres.prompt_repository import PostgresPromptRepository
 
         self._repositories = (
@@ -38,23 +71,37 @@ class PostgresUnitOfWork(UnitOfWorkProtocol):
         self._entered = True
         return self
 
-    def _repo(self, index: int):
+    def _active_repositories(self) -> _RepositoryTuple:
         if not self._entered or self._repositories is None:
             raise RuntimeError("UnitOfWork is not active")
-        return self._repositories[index]
+        return self._repositories
 
     @property
-    def auth(self): return self._repo(0)
-    @property
-    def projects(self): return self._repo(1)
-    @property
-    def prompts(self): return self._repo(2)
-    @property
-    def evaluations(self): return self._repo(3)
-    @property
-    def experiments(self): return self._repo(4)
+    def auth(self) -> AuthRepositoryProtocol:
+        return self._active_repositories()[0]
 
-    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None) -> None:
+    @property
+    def projects(self) -> ProjectRepositoryProtocol:
+        return self._active_repositories()[1]
+
+    @property
+    def prompts(self) -> PromptRepositoryProtocol:
+        return self._active_repositories()[2]
+
+    @property
+    def evaluations(self) -> EvaluationRepositoryProtocol:
+        return self._active_repositories()[3]
+
+    @property
+    def experiments(self) -> ExperimentRepositoryProtocol:
+        return self._active_repositories()[4]
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         try:
             if exc_type is None:
                 await self.commit()

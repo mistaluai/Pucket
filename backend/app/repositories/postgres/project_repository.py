@@ -14,6 +14,8 @@ from app.models.sentinel import UNSET, UnsetType
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import member_to_record, project_to_record
 
+from typing import NoReturn
+
 
 class PostgresProjectRepository(ProjectRepositoryProtocol):
     """PostgreSQL persistence for projects and project memberships."""
@@ -28,7 +30,7 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         return value
 
     @staticmethod
-    def _raise_translated_integrity(exc: IntegrityError) -> None:
+    def _raise_translated_integrity(exc: IntegrityError) -> NoReturn:
         translated = translate_integrity_error(exc)
         if translated is not None:
             raise translated from exc

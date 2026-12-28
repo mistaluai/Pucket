@@ -5,7 +5,7 @@ import copy
 import json
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, or_, select
@@ -65,11 +65,11 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                 datetime.fromisoformat(created_at), "Cursor timestamp"
             )
             return timestamp, UUID(row_id)
-        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        except (ValueError, TypeError) as exc:
             raise ValueError("Invalid pagination cursor.") from exc
 
     @staticmethod
-    def _raise_translated_integrity(exc: IntegrityError) -> None:
+    def _raise_translated_integrity(exc: IntegrityError) -> NoReturn:
         translated = translate_integrity_error(exc)
         if translated is not None:
             raise translated from exc
@@ -359,6 +359,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             )
         if (
             evaluation_schema_id is not None
+            and evaluation_schema_version is not None
             and await self.get_schema_version(
                 project_id, evaluation_schema_id, evaluation_schema_version
             )

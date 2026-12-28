@@ -8,7 +8,6 @@ from app.db.models import (
     Prompt,
     PromptExperiment,
     PromptExperimentVariant,
-    PromptLabel,
     PromptVersion,
     Run,
     RunPayload,
@@ -22,10 +21,17 @@ from app.models.evaluation import (
     RunPayloadRecord,
     RunRecord,
 )
-from app.models.experiment import PromptExperimentRecord, PromptExperimentVariantRecord
+from app.models.experiment import (
+    ExperimentStatus,
+    FallbackType,
+    PromptExperimentRecord,
+    PromptExperimentVariantRecord,
+)
 from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
 from app.models.prompt import PromptRecord, PromptVersionRecord
 import copy
+from typing import cast
+from app.models.constants import ActorType
 
 
 def user_to_record(row: User) -> UserRecord:
@@ -89,7 +95,7 @@ def prompt_version_to_record(
         row.change_summary,
         row.created_by,
         row.created_at,
-        row.created_by_type,
+        cast(ActorType | None, row.created_by_type),
     )
 
 
@@ -153,8 +159,8 @@ def experiment_to_record(
         row.prompt_id,
         prompt_name,
         row.name,
-        row.status,
-        row.fallback_type,
+        cast(ExperimentStatus, row.status),
+        cast(FallbackType, row.fallback_type),
         row.fallback_version_id,
         row.fallback_label,
         row.created_at,
