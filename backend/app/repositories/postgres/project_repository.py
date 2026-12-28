@@ -123,7 +123,7 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         return project_to_record(row)
 
     async def delete_project(self, project_id: UUID) -> bool:
-        """Hard-delete a project; the schema cascades dependent project data."""
+        """Soft-delete a project by setting deleted_at."""
         row = await self.session.scalar(
             select(Project).where(
                 Project.id == project_id, Project.deleted_at.is_(None)
@@ -131,7 +131,9 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         )
         if row is None:
             return False
-        await self.session.delete(row)
+        now = max(datetime.now(timezone.utc), row.created_at)
+        row.deleted_at = now
+        row.updated_at = now
         await self.session.flush()
         return True
 
@@ -188,8 +190,12 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
 
     async def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
         row = await self.session.scalar(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+            select(ProjectMember)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.user_id == user_id,
+                Project.deleted_at.is_(None),
             )
         )
         if row is None:
