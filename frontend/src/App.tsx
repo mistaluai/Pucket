@@ -15,7 +15,7 @@ function RoutedApp() {
   const path = useCurrentPath()
   if (path === '/login') return <LoginPage />
   if (path === '/signup') return <SignupPage />
-  return <ProtectedRoute><ApplicationShell /></ProtectedRoute>
+  return <ProtectedRoute><ApplicationShell path={path} /></ProtectedRoute>
 }
 
 export default function App() {
