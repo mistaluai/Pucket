@@ -1,0 +1,229 @@
+import { useEffect, useMemo, useState } from 'react'
+import { SelectMenu } from '../../../components/ui/SelectMenu'
+import type { SelectOption } from '../../../components/ui/SelectMenu'
+import { ApiError } from '../../../lib/api/client'
+import { useAuth } from '../../auth/AuthContext'
+import { readSessionToken } from '../../auth/sessionStorage'
+import { formatDateTime } from '../../projects/utils'
+import { promptApi } from '../api/promptApi'
+import type { PromptComparisonResponse, PromptVersionSummary } from '../api/promptApi'
+
+type PromptComparePanelProps = {
+  projectId: string
+  promptName: string
+  versions: PromptVersionSummary[]
+  labels: Record<string, number>
+  baseRef: string
+  targetRef: string
+  onBaseChange: (ref: string) => void
+  onTargetChange: (ref: string) => void
+}
+
+function formatJsonValue(value: unknown): string {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+export function PromptComparePanel({
+  projectId,
+  promptName,
+  versions,
+  labels,
+  baseRef,
+  targetRef,
+  onBaseChange,
+  onTargetChange,
+}: PromptComparePanelProps) {
+  const { logout } = useAuth()
+  const [comparison, setComparison] = useState<PromptComparisonResponse | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
+
+  const refOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [{ value: 'latest', label: 'latest' }]
+    const labelEntries = Object.entries(labels).sort(([a], [b]) => a.localeCompare(b))
+    for (const [labelName, ver] of labelEntries) {
+      opts.push({ value: labelName, label: `${labelName} (v${ver})` })
+    }
+    for (const v of versions) {
+      opts.push({ value: String(v.version_number), label: `v${v.version_number}` })
+    }
+    return opts
+  }, [versions, labels])
+
+  useEffect(() => {
+    if (!baseRef || !targetRef) return
+    const token = readSessionToken()
+    if (!token) {
+      setIsLoading(false)
+      return
+    }
+
+    const controller = new AbortController()
+    setIsLoading(true)
+    setError(null)
+
+    promptApi
+      .compareVersions(projectId, promptName, baseRef, targetRef, token, controller.signal)
+      .then(
+        (res) => {
+          setComparison(res)
+          setIsLoading(false)
+        },
+        (err: unknown) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return
+          if (err instanceof ApiError) {
+            if (err.status === 401) {
+              logout()
+              return
+            }
+            setError(err.message)
+          } else {
+            setError('Could not compare prompt versions. Check your connection and try again.')
+          }
+          setIsLoading(false)
+        },
+      )
+
+    return () => controller.abort()
+  }, [projectId, promptName, baseRef, targetRef, retryTick, logout])
+
+  const addedConfigEntries = comparison ? Object.entries(comparison.config_diff.added) : []
+  const removedConfigEntries = comparison ? Object.entries(comparison.config_diff.removed) : []
+  const changedConfigEntries = comparison ? Object.entries(comparison.config_diff.changed) : []
+
+  return (
+    <div className="prompt-compare">
+      <div className="prompt-compare__controls">
+        <SelectMenu
+          label="Base"
+          value={baseRef}
+          options={refOptions}
+          onChange={onBaseChange}
+        />
+        <span className="prompt-compare__arrow" aria-hidden="true">
+          →
+        </span>
+        <SelectMenu
+          label="Target"
+          value={targetRef}
+          options={refOptions}
+          onChange={onTargetChange}
+        />
+      </div>
+
+      {isLoading ? (
+        <div className="projects-skeleton" aria-busy="true" aria-label="Loading comparison">
+          <div className="projects-skeleton__row" />
+          <div className="projects-skeleton__row" />
+          <div className="projects-skeleton__row" />
+        </div>
+      ) : error ? (
+        <div className="shell-empty-state" role="alert">
+          <h2>Comparison unavailable</h2>
+          <p>{error}</p>
+          <button
+            type="button"
+            className="secondary-button empty-state-action"
+            onClick={() => setRetryTick((t) => t + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : comparison ? (
+        <div className="prompt-compare__results">
+          <div className="prompt-compare__summary">
+            <div className="prompt-compare__versions">
+              <span>
+                Base: <strong translate="no">v{comparison.base.version_number}</strong> (
+                {formatDateTime(comparison.base.created_at)})
+              </span>
+              <span>
+                Target: <strong translate="no">v{comparison.target.version_number}</strong> (
+                {formatDateTime(comparison.target.created_at)})
+              </span>
+            </div>
+            <div className="prompt-compare__stats tabular-nums">
+              <span className="diff-stat diff-stat--added">
+                +{comparison.template_diff.added_lines}
+              </span>
+              <span className="diff-stat diff-stat--removed">
+                -{comparison.template_diff.removed_lines}
+              </span>
+              <span className="diff-stat diff-stat--unchanged">
+                {comparison.template_diff.unchanged_lines} unchanged
+              </span>
+              {comparison.template_diff.whitespace_only_changes && (
+                <span className="prompt-archived-badge">Whitespace only</span>
+              )}
+            </div>
+          </div>
+
+          <section className="prompt-compare__section" aria-label="Template diff">
+            <h2 className="prompt-compare__section-title">Template diff</h2>
+            {!comparison.template_diff.has_changes ? (
+              <p className="field-hint">No template differences between these versions.</p>
+            ) : (
+              <div className="prompt-diff-box" role="region" aria-label="Template line diff">
+                {comparison.template_diff.lines.map((line, index) => (
+                  <div
+                    key={`${index}-${line.type}`}
+                    className={`prompt-diff-line prompt-diff-line--${line.type}`}
+                  >
+                    <span className="prompt-diff-line__num tabular-nums">
+                      {line.base_line ?? ''}
+                    </span>
+                    <span className="prompt-diff-line__num tabular-nums">
+                      {line.target_line ?? ''}
+                    </span>
+                    <span className="prompt-diff-line__marker" aria-hidden="true">
+                      {line.type === 'added' ? '+' : line.type === 'removed' ? '−' : ' '}
+                    </span>
+                    <span className="prompt-diff-line__content">{line.content || ' '}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="prompt-compare__section" aria-label="Configuration diff">
+            <h2 className="prompt-compare__section-title">Configuration changes</h2>
+            {!comparison.config_diff.has_changes ? (
+              <p className="field-hint">No configuration changes between these versions.</p>
+            ) : (
+              <div className="prompt-config-diff">
+                {addedConfigEntries.map(([key, val]) => (
+                  <div key={`add-${key}`} className="prompt-config-diff__row is-added">
+                    <span className="prompt-config-diff__badge">Added</span>
+                    <code translate="no">{key}</code>
+                    <code className="prompt-config-diff__val">{formatJsonValue(val)}</code>
+                  </div>
+                ))}
+                {removedConfigEntries.map(([key, val]) => (
+                  <div key={`rem-${key}`} className="prompt-config-diff__row is-removed">
+                    <span className="prompt-config-diff__badge">Removed</span>
+                    <code translate="no">{key}</code>
+                    <code className="prompt-config-diff__val">{formatJsonValue(val)}</code>
+                  </div>
+                ))}
+                {changedConfigEntries.map(([key, change]) => (
+                  <div key={`chg-${key}`} className="prompt-config-diff__row is-changed">
+                    <span className="prompt-config-diff__badge">Changed</span>
+                    <code translate="no">{key}</code>
+                    <code className="prompt-config-diff__val">
+                      {formatJsonValue(change.base)} → {formatJsonValue(change.target)}
+                    </code>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : null}
+    </div>
+  )
+}
