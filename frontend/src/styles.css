@@ -2568,3 +2568,14 @@
   background: var(--surface-elevated);
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 }
+
+.code-editor--compact .code-editor__surface,
+.code-editor--compact .code-editor__preview-wrap {
+  height: 180px;
+  min-height: 140px;
+}
+
+.prompts-slug-suggestion {
+  display: flex;
+  align-items: center;
+}

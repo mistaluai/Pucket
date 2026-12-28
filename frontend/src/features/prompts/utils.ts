@@ -18,6 +18,17 @@ export function promptPath(projectId: string, promptName: string): string {
   return `/projects/${projectId}/prompts/${encodeURIComponent(promptName)}`
 }
 
+export function toPromptSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, SLUG_MAX_LENGTH)
+}
+
 export function validatePromptName(value: string): string | null {
   const trimmed = value.trim()
   if (!trimmed) return 'Enter a prompt name.'

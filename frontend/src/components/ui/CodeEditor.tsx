@@ -11,6 +11,7 @@ type CodeEditorProps = {
   disabled?: boolean
   invalid?: boolean
   rows?: number
+  compact?: boolean
   textareaRef?: RefObject<HTMLTextAreaElement | null>
 }
 
@@ -23,6 +24,7 @@ export function CodeEditor({
   disabled = false,
   invalid = false,
   rows = 16,
+  compact = false,
   textareaRef,
 }: CodeEditorProps) {
   const [mode, setMode] = useState<'write' | 'preview'>('write')
@@ -49,7 +51,7 @@ export function CodeEditor({
 
   return (
     <div
-      className={`code-editor${invalid ? ' is-invalid' : ''}${disabled ? ' is-disabled' : ''}`}
+      className={`code-editor${compact ? ' code-editor--compact' : ''}${invalid ? ' is-invalid' : ''}${disabled ? ' is-disabled' : ''}`}
     >
       <div className="code-editor__toolbar">
         <div className="code-editor__tabs" role="tablist" aria-label="Template editor mode">

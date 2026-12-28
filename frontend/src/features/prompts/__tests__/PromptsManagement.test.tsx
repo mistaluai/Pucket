@@ -305,6 +305,7 @@ describe('Prompts Management', () => {
     expect(within(dialog).getByText('Enter a prompt name.')).toBeInTheDocument()
 
     await user.type(within(dialog).getByLabelText('Prompt name'), 'Invalid Name!')
+    expect(within(dialog).getByRole('button', { name: /Use invalid-name/i })).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText('Initial template'), 'Hello {{name}}')
     await user.click(within(dialog).getByRole('button', { name: 'Create prompt' }))
     expect(
