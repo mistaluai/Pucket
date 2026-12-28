@@ -5,6 +5,21 @@ export const MAX_CONFIG_BYTES = 32_768
 export const MAX_CHANGE_SUMMARY_LENGTH = 500
 export const RESERVED_LABEL_NAMES = new Set(['latest'])
 
+export function formatActorType(actorType: 'user' | 'api_key' | 'agent' | 'worker' | null): string {
+  switch (actorType) {
+    case 'user':
+      return 'User'
+    case 'api_key':
+      return 'API key'
+    case 'agent':
+      return 'Agent'
+    case 'worker':
+      return 'Worker'
+    default:
+      return '—'
+  }
+}
+
 export function extractTemplateVariables(template: string): string[] {
   const matches = template.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)
   const unique = new Set<string>()

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
 import { MarkdownPreview } from './MarkdownPreview'
 
 type CodeEditorProps = {
@@ -49,6 +49,26 @@ export function CodeEditor({
     gutterRef.current.scrollTop = el.scrollTop
   }, [resolvedRef])
 
+  const handleKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+      if (event.key === 'Tab' && !event.shiftKey) {
+        event.preventDefault()
+        const el = event.currentTarget
+        const start = el.selectionStart
+        const end = el.selectionEnd
+        const nextValue = `${value.slice(0, start)}  ${value.slice(end)}`
+        onChange(nextValue)
+        requestAnimationFrame(() => {
+          el.selectionStart = start + 2
+          el.selectionEnd = start + 2
+        })
+      } else if (event.key === 'Escape') {
+        event.currentTarget.blur()
+      }
+    },
+    [value, onChange],
+  )
+
   return (
     <div
       className={`code-editor${compact ? ' code-editor--compact' : ''}${invalid ? ' is-invalid' : ''}${disabled ? ' is-disabled' : ''}`}
@@ -97,6 +117,7 @@ export function CodeEditor({
             autoCorrect="off"
             value={value}
             onChange={(event) => onChange(event.target.value)}
+            onKeyDown={handleKeyDown}
             onScroll={syncScroll}
             placeholder={placeholder}
             aria-invalid={invalid}
