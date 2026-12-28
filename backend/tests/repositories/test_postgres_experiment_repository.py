@@ -309,3 +309,124 @@ async def test_composite_ownership_fks_reject_cross_project_prompt_references(
                     "prompt_id": prompt.id,
                 },
             )
+
+
+def _make_experiment_read_barrier_uow(
+    inner: Any,
+    on_read: asyncio.Event,
+    proceed: asyncio.Event,
+) -> UnitOfWorkProtocol:
+    class _BarrierExperimentProxy:
+        def __init__(self, target: Any) -> None:
+            self._inner = target
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+        async def get_experiment(self, *args: Any, **kwargs: Any) -> Any:
+            result = await self._inner.get_experiment(*args, **kwargs)
+            on_read.set()
+            await asyncio.wait_for(proceed.wait(), timeout=5.0)
+            return result
+
+    class _BarrierUoW:
+        def __init__(self, target: Any) -> None:
+            self._inner = target
+
+        async def __aenter__(self) -> "_BarrierUoW":
+            await self._inner.__aenter__()
+            return self
+
+        async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> Any:
+            return await self._inner.__aexit__(exc_type, exc, tb)
+
+        @property
+        def experiments(self) -> _BarrierExperimentProxy:
+            return _BarrierExperimentProxy(self._inner.experiments)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+    return cast(UnitOfWorkProtocol, _BarrierUoW(inner))
+
+
+@pytest.mark.asyncio
+async def test_update_status_cas_prevents_concurrent_overwrite_on_postgres(
+    postgres_uow_factory,
+):
+    users = await seed_user_records(postgres_uow_factory, 1)
+    (project_id,) = await seed_projects(postgres_uow_factory, users)
+
+    async with postgres_uow_factory() as uow:
+        prompt = await uow.prompts.create_prompt(project_id, "cas-race-prompt")
+        v1 = await uow.prompts.create_prompt_version(
+            project_id, "cas-race-prompt", "v1"
+        )
+        v2 = await uow.prompts.create_prompt_version(
+            project_id, "cas-race-prompt", "v2"
+        )
+        exp = await uow.experiments.create_experiment(
+            project_id=project_id,
+            prompt_id=prompt.id,
+            prompt_name="cas-race-prompt",
+            name="cas-race-exp",
+            fallback_type="version",
+            fallback_version_id=v1.id,
+        )
+        await uow.experiments.create_variant(
+            project_id=project_id,
+            experiment_id=exp.id,
+            prompt_version_id=v1.id,
+            version_number=1,
+            key="control",
+            traffic_weight=50,
+        )
+        await uow.experiments.create_variant(
+            project_id=project_id,
+            experiment_id=exp.id,
+            prompt_version_id=v2.id,
+            version_number=2,
+            key="treatment",
+            traffic_weight=50,
+        )
+        running = await uow.experiments.set_status(project_id, exp.id, "running")
+        assert running is not None and running.status == "running"
+
+    s1_read = asyncio.Event()
+    s2_read = asyncio.Event()
+    release_s1 = asyncio.Event()
+    release_s2 = asyncio.Event()
+
+    session1_task = asyncio.create_task(
+        ExperimentService(
+            _make_experiment_read_barrier_uow(
+                postgres_uow_factory(), s1_read, release_s1
+            )
+        ).update_status(project_id, exp.id, ExperimentStatusRequest(status="completed"))
+    )
+    session2_task = asyncio.create_task(
+        ExperimentService(
+            _make_experiment_read_barrier_uow(
+                postgres_uow_factory(), s2_read, release_s2
+            )
+        ).update_status(project_id, exp.id, ExperimentStatusRequest(status="paused"))
+    )
+
+    # Ensure both transactions read status == "running" before either calls set_status.
+    await asyncio.wait_for(asyncio.gather(s1_read.wait(), s2_read.wait()), timeout=5.0)
+
+    # Let session 1 transition running -> completed and commit first.
+    release_s1.set()
+    completed = await asyncio.wait_for(session1_task, timeout=5.0)
+    assert completed.status == "completed"
+
+    # Now let session 2 attempt running -> paused with expected_status="running".
+    release_s2.set()
+    with pytest.raises(ConflictError, match="changed concurrently"):
+        await asyncio.wait_for(session2_task, timeout=5.0)
+
+    # Fresh read confirms status remained "completed" and was never overwritten.
+    async with postgres_uow_factory() as uow:
+        persisted = await uow.experiments.get_experiment(project_id, exp.id)
+    assert persisted is not None
+    assert persisted.status == "completed"

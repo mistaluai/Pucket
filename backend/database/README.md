@@ -1,18 +1,20 @@
 # Database schema
 
-The single initial Alembic revision contains the complete database definition.
-The schema is intentionally replaced as a whole while the project is
-pre-release; do not edit an applied revision in a deployed environment or add
-incremental revisions until the schema is stable.
+The database schema is managed with Alembic migrations starting from the
+`0001_initial_schema` baseline followed by incremental revisions (`0002`–`0005`:
+`0002_pg_compat`, `0003_run_partition`, `0004_harden_schema`,
+`0005_constraints_fks`) applied in sequence by `alembic upgrade head`. Do not
+edit already-applied revisions; add new incremental revisions for future schema
+changes.
 
 ```bash
 docker compose down -v
 docker compose up -d --build --force-recreate db migrate api
 ```
 
-The one-shot `migrate` service applies Alembic before the API starts. Normal
-development restarts should use `docker compose up -d`; do not use `down -v`
-unless you intentionally want to destroy the local database.
+The one-shot `migrate` service runs `alembic upgrade head` before the API
+starts. Normal development restarts should use `docker compose up -d`; do not
+use `down -v` unless you intentionally want to destroy the local database.
 
 The schema includes default partitions for `runs` and `run_payloads`. A
 production partition manager should create monthly partitions before each

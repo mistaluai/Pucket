@@ -1,14 +1,25 @@
 # Alembic
 
-The project currently has one initial revision, `0001_initial_schema`.
-It contains the complete replacement schema.
+The schema starts from the baseline revision `0001_initial_schema` and evolves
+through incremental revisions applied in sequence by `alembic upgrade head`:
 
-For a clean local database replacement:
+- `0001_initial_schema`: baseline schema (tables, indexes, constraints,
+  partitioned `runs` / `run_payloads`, default partitions, triggers).
+- `0002_pg_compat`: preserve repository-supplied `updated_at` timestamps and
+  allow nullable `runs.eval_scores`.
+- `0003_run_partition`: align `runs_default` with the nullable
+  `ck_runs_scores_object` constraint.
+- `0004_harden_schema`: relax `ck_runs_error_shape`, allow polymorphic
+  `prompt_versions` creators, and drop duplicate prompt FK.
+- `0005_constraints_fks`: align CHECK constraint names with `app/db/models.py`
+  and add composite `(prompt_id, project_id)` ownership foreign keys.
+
+For a clean local database reset:
 
 ```bash
 docker compose down -v
 docker compose up -d --build --force-recreate db migrate api
 ```
 
-The one-shot `migrate` service applies Alembic before the API starts. Normal
-development restarts should use `docker compose up -d`.
+The one-shot `migrate` service runs `alembic upgrade head` before the API
+starts. Normal development restarts should use `docker compose up -d`.
