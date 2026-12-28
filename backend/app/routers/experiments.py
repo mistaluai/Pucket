@@ -11,11 +11,12 @@ from app.interfaces.services.experiment_metrics_service import (
     ExperimentMetricsServiceProtocol,
 )
 from app.interfaces.services.experiment_service import ExperimentServiceProtocol
+from app.schemas.common import ListResponse
 from app.schemas.experiments import (
     CreateExperimentRequest,
+    ExperimentMetricsResponse,
     ExperimentResponse,
     ExperimentStatusRequest,
-    ExperimentMetricsResponse,
     ResolveExperimentRequest,
     ResolvedPromptResponse,
 )
@@ -43,13 +44,13 @@ async def create_experiment(
 
 @router.get(
     "",
-    response_model=list[ExperimentResponse],
+    response_model=ListResponse[ExperimentResponse],
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_experiments(
     project_id: UUID,
     service: ExperimentServiceProtocol = Depends(get_experiment_service),
-) -> list[ExperimentResponse]:
+) -> ListResponse[ExperimentResponse]:
     return await service.list_experiments(project_id)
 
 

@@ -23,6 +23,17 @@ class PromptExperimentRecord:
     created_at: datetime
     updated_at: datetime
 
+    def __post_init__(self) -> None:
+        if self.fallback_type == "version":
+            if self.fallback_version_id is None or self.fallback_label is not None:
+                raise ValueError(
+                    "Version fallback requires fallback_version_id and forbids fallback_label."
+                )
+        elif self.fallback_label is None or self.fallback_version_id is not None:
+            raise ValueError(
+                "Label fallback requires fallback_label and forbids fallback_version_id."
+            )
+
 
 @dataclass(frozen=True)
 class PromptExperimentVariantRecord:

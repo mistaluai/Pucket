@@ -1,6 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
+from app.schemas.common import ListResponse
 from app.schemas.experiments import (
     CreateExperimentRequest,
     ExperimentResponse,
@@ -18,7 +19,9 @@ class ExperimentServiceProtocol(Protocol):
         self, project_id: UUID, experiment_id: UUID
     ) -> ExperimentResponse: ...
 
-    async def list_experiments(self, project_id: UUID) -> list[ExperimentResponse]: ...
+    async def list_experiments(
+        self, project_id: UUID
+    ) -> ListResponse[ExperimentResponse]: ...
 
     async def update_status(
         self,

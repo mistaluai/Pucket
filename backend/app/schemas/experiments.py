@@ -1,19 +1,23 @@
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.models.constants import (
+    MAX_EXPERIMENT_VARIANTS,
+    SLUG_MAX_LENGTH,
+    SLUG_PATTERN,
+)
+from app.models.experiment import ExperimentStatus, FallbackType
 from app.schemas.hygiene import reject_nul_bytes
-
-ExperimentStatus = Literal["draft", "running", "paused", "completed"]
-FallbackType = Literal["version", "label"]
+from app.schemas.prompts import LabelName
 
 
 class ExperimentVariantRequest(BaseModel):
     prompt_version_id: UUID
     key: str = Field(..., min_length=1, max_length=100)
-    traffic_weight: int = Field(..., ge=0, le=100)
+    traffic_weight: int = Field(..., ge=1, le=99)
 
     @field_validator("key")
     @classmethod
@@ -27,29 +31,27 @@ class ExperimentVariantRequest(BaseModel):
 
 class CreateExperimentRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
-    prompt_name: str = Field(..., min_length=1, max_length=100)
-    variants: list[ExperimentVariantRequest] = Field(..., min_length=2)
+    prompt_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=SLUG_MAX_LENGTH,
+        pattern=SLUG_PATTERN,
+    )
+    variants: list[ExperimentVariantRequest] = Field(
+        ..., min_length=2, max_length=MAX_EXPERIMENT_VARIANTS
+    )
     fallback_type: FallbackType
     fallback_version_id: Optional[UUID] = None
-    fallback_label: Optional[str] = Field(default=None, max_length=100)
+    fallback_label: Optional[LabelName] = None
 
-    @field_validator("name", "prompt_name")
+    @field_validator("name")
     @classmethod
     def validate_name(cls, value: str) -> str:
         reject_nul_bytes(value, "Experiment name")
         value = value.strip()
         if not value:
-            raise ValueError("Value cannot be blank")
+            raise ValueError("Experiment name cannot be blank")
         return value
-
-    @field_validator("fallback_label")
-    @classmethod
-    def validate_fallback_label(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return None
-        reject_nul_bytes(value, "Fallback label")
-        value = value.strip()
-        return value or None
 
     @model_validator(mode="after")
     def validate_fallback(self) -> "CreateExperimentRequest":

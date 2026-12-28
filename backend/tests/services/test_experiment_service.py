@@ -4,24 +4,22 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.repositories.mock.experiment_mock_repository import (
-    MockExperimentRepository,
-    SEED_EXPERIMENT_ID,
-)
+from app.models.constants import MAX_EXPERIMENT_VARIANTS
+from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
+from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     SEED_REVIEWER_V1_ID,
     SEED_REVIEWER_V2_ID,
     SEED_WELCOME_V1_ID,
 )
-from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.experiments import (
     CreateExperimentRequest,
     ExperimentStatusRequest,
     ExperimentVariantRequest,
 )
-from app.services.errors import BadRequestError, ConflictError, NotFoundError
+from app.services.errors import BadRequestError, ConflictError
 from app.services.experiment_service import ExperimentService
 
 
@@ -76,10 +74,33 @@ async def test_create_get_and_list_experiment(service: ExperimentService):
     assert sum(variant.traffic_weight for variant in created.variants) == 100
     fetched = await service.get_experiment(SEED_PROJECT_ID, created.id)
     assert fetched.id == created.id
-    assert any(
-        item.id == created.id
-        for item in await service.list_experiments(SEED_PROJECT_ID)
+    listed = await service.list_experiments(SEED_PROJECT_ID)
+    assert any(item.id == created.id for item in listed.items)
+
+
+@pytest.mark.asyncio
+async def test_create_experiment_duplicate_name_raises_conflict(
+    service: ExperimentService,
+):
+    await service.create_experiment(SEED_PROJECT_ID, _request(name="dup-exp"))
+    with pytest.raises(ConflictError):
+        await service.create_experiment(SEED_PROJECT_ID, _request(name="dup-exp"))
+
+
+@pytest.mark.asyncio
+async def test_cannot_start_experiment_after_prompt_is_archived(
+    repositories, service: ExperimentService
+):
+    prompts, _ = repositories
+    created = await service.create_experiment(
+        SEED_PROJECT_ID, _request(name="archived-after-create")
     )
+    await prompts.archive_prompt(SEED_PROJECT_ID, "code-reviewer")
+
+    with pytest.raises(ConflictError, match="archived prompt"):
+        await service.update_status(
+            SEED_PROJECT_ID, created.id, ExperimentStatusRequest(status="running")
+        )
 
 
 @pytest.mark.asyncio
@@ -175,22 +196,44 @@ async def test_create_rejects_cross_prompt_versions_and_invalid_fallback(
         )
 
 
-def test_schema_rejects_non_100_weights_and_invalid_fallback_shape():
+def test_schema_rejects_non_100_weights_zero_weight_too_many_variants_and_bad_fallback():
     with pytest.raises(ValidationError, match="exactly 100"):
         CreateExperimentRequest(
             name="bad-weights",
             prompt_name="code-reviewer",
             variants=[
-                {
-                    "prompt_version_id": SEED_REVIEWER_V1_ID,
-                    "key": "a",
-                    "traffic_weight": 40,
-                },
-                {
-                    "prompt_version_id": SEED_REVIEWER_V2_ID,
-                    "key": "b",
-                    "traffic_weight": 40,
-                },
+                ExperimentVariantRequest(
+                    prompt_version_id=SEED_REVIEWER_V1_ID,
+                    key="a",
+                    traffic_weight=40,
+                ),
+                ExperimentVariantRequest(
+                    prompt_version_id=SEED_REVIEWER_V2_ID,
+                    key="b",
+                    traffic_weight=40,
+                ),
+            ],
+            fallback_type="version",
+            fallback_version_id=SEED_REVIEWER_V1_ID,
+        )
+    bad_variant: dict[str, Any] = {
+        "prompt_version_id": SEED_REVIEWER_V1_ID,
+        "key": "zero",
+        "traffic_weight": 0,
+    }
+    with pytest.raises(ValidationError):
+        ExperimentVariantRequest.model_validate(bad_variant)
+    with pytest.raises(ValidationError):
+        CreateExperimentRequest(
+            name="too-many",
+            prompt_name="code-reviewer",
+            variants=[
+                ExperimentVariantRequest(
+                    prompt_version_id=uuid4(),
+                    key=f"v{i}",
+                    traffic_weight=1,
+                )
+                for i in range(MAX_EXPERIMENT_VARIANTS + 1)
             ],
             fallback_type="version",
             fallback_version_id=SEED_REVIEWER_V1_ID,
@@ -200,16 +243,16 @@ def test_schema_rejects_non_100_weights_and_invalid_fallback_shape():
             name="bad-fallback",
             prompt_name="code-reviewer",
             variants=[
-                {
-                    "prompt_version_id": SEED_REVIEWER_V1_ID,
-                    "key": "a",
-                    "traffic_weight": 50,
-                },
-                {
-                    "prompt_version_id": SEED_REVIEWER_V2_ID,
-                    "key": "b",
-                    "traffic_weight": 50,
-                },
+                ExperimentVariantRequest(
+                    prompt_version_id=SEED_REVIEWER_V1_ID,
+                    key="a",
+                    traffic_weight=50,
+                ),
+                ExperimentVariantRequest(
+                    prompt_version_id=SEED_REVIEWER_V2_ID,
+                    key="b",
+                    traffic_weight=50,
+                ),
             ],
             fallback_type="label",
             fallback_version_id=SEED_REVIEWER_V1_ID,
