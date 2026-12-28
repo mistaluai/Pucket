@@ -30,6 +30,16 @@ const ProjectTeamPage = lazy(() =>
     default: m.ProjectTeamPage,
   })),
 )
+const PromptsPage = lazy(() =>
+  import('../prompts/components/PromptsPage').then((m) => ({
+    default: m.PromptsPage,
+  })),
+)
+const PromptDetailPage = lazy(() =>
+  import('../prompts/components/PromptDetailPage').then((m) => ({
+    default: m.PromptDetailPage,
+  })),
+)
 
 type IconName =
   | 'grid'
@@ -87,6 +97,11 @@ function getProjectId(path: string): string | null {
 
 function getSegment(path: string): string {
   return path.match(/^\/projects\/[^/]+\/([^/]+)/)?.[1] ?? 'overview'
+}
+
+function getPromptName(path: string): string | null {
+  const match = path.match(/^\/projects\/[^/]+\/prompts\/([^/]+)$/)
+  return match ? decodeURIComponent(match[1]) : null
 }
 
 function useCurrentPath() {
@@ -724,9 +739,13 @@ function ShellContent({
   const displayName = user?.full_name || user?.email?.split('@')[0] || 'Account'
   const isProjectsIndex = path === '/projects'
   const segment = getSegment(path)
+  const promptName = getPromptName(path)
   const knownRoute = navItems.some((item) => item.segment === segment)
   const validProjectPath =
-    path === '/' || isProjectsIndex || /^\/projects\/[^/]+(?:\/[^/]+)?$/.test(path)
+    path === '/' ||
+    isProjectsIndex ||
+    /^\/projects\/[^/]+(?:\/[^/]+)?$/.test(path) ||
+    /^\/projects\/[^/]+\/prompts\/[^/]+$/.test(path)
 
   const headerContext = isProjectsIndex ? (
     'Projects'
@@ -756,6 +775,18 @@ function ShellContent({
     }
     if (segment === 'team') {
       return <ProjectTeamPage projectId={projectId} fallbackProject={activeProject} />
+    }
+    if (segment === 'prompts') {
+      if (promptName) {
+        return (
+          <PromptDetailPage
+            projectId={projectId}
+            promptName={promptName}
+            project={activeProject}
+          />
+        )
+      }
+      return <PromptsPage projectId={projectId} project={activeProject} />
     }
     if (!isLoading && !activeProject) {
       return <ProjectOverviewPage projectId={projectId} fallbackProject={null} />
