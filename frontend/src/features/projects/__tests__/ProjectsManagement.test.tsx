@@ -389,4 +389,88 @@ describe('Projects Management', () => {
     await user.click(screen.getAllByRole('button', { name: 'Close navigation' })[0])
     expect(document.querySelector('.shell-sidebar-layer.is-open')).not.toBeInTheDocument()
   })
+
+  it('allows owner to view, add, and remove collaborators, and restricts collaborator on Team page', async () => {
+    let membersList = [...alphaMembers]
+    const newMember: ProjectMember = {
+      user_id: 'user-3',
+      email: 'new@pucket.dev',
+      full_name: 'Jordan Kim',
+      role: 'collaborator',
+      joined_at: '2026-02-15T10:00:00Z',
+    }
+
+    setupFetchMock((path, init) => {
+      if (path === '/projects') return jsonResponse({ items: [projectAlpha, projectBeta] })
+      if (path === `/projects/${projectAlpha.id}`) return jsonResponse(projectAlpha)
+      if (path === `/projects/${projectAlpha.id}/members` && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({ items: membersList })
+      }
+      if (path === `/projects/${projectAlpha.id}/members` && init?.method === 'POST') {
+        const body = JSON.parse(init.body as string) as { email: string }
+        if (body.email === 'missing@pucket.dev') {
+          return jsonResponse({ detail: "User with email 'missing@pucket.dev' not found." }, 404)
+        }
+        membersList = [...membersList, newMember]
+        return jsonResponse(newMember, 201)
+      }
+      if (path === `/projects/${projectAlpha.id}/members/${newMember.user_id}` && init?.method === 'DELETE') {
+        membersList = membersList.filter((m) => m.user_id !== newMember.user_id)
+        return jsonResponse({ status: 'removed', user_id: newMember.user_id })
+      }
+      if (path === `/projects/${projectBeta.id}`) return jsonResponse(projectBeta)
+      if (path === `/projects/${projectBeta.id}/members`) return jsonResponse({ items: alphaMembers })
+      return jsonResponse({}, 404)
+    })
+
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', `/projects/${projectAlpha.id}/team`)
+    render(<App />)
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('Sam Lee')).toBeInTheDocument()
+    // Owner row should not have a Remove button; only collaborator row has one
+    expect(within(table).getAllByRole('button', { name: 'Remove' })).toHaveLength(1)
+
+    // Validation check
+    await user.click(screen.getByRole('button', { name: 'Add collaborator' }))
+    expect(screen.getByText('Enter a collaborator email address.')).toBeInTheDocument()
+
+    // Backend 404 error check
+    const emailInput = screen.getByLabelText('Collaborator email')
+    await user.type(emailInput, 'missing@pucket.dev')
+    await user.click(screen.getByRole('button', { name: 'Add collaborator' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "User with email 'missing@pucket.dev' not found.",
+    )
+
+    // Successful add
+    await user.clear(emailInput)
+    await user.type(emailInput, 'new@pucket.dev')
+    await user.click(screen.getByRole('button', { name: 'Add collaborator' }))
+    expect(await screen.findByText('Added Jordan Kim as a collaborator.')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('Jordan Kim')).toBeInTheDocument()
+
+    // Remove collaborator with confirmation modal
+    const removeButtons = within(screen.getByRole('table')).getAllByRole('button', { name: 'Remove' })
+    await user.click(removeButtons[1])
+    const confirmDialog = await screen.findByRole('dialog', { name: /Remove Jordan Kim\?/ })
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Remove collaborator' }))
+
+    await waitFor(() => {
+      expect(within(screen.getByRole('table')).queryByText('Jordan Kim')).not.toBeInTheDocument()
+    })
+
+    // Collaborator view on projectBeta team page
+    act(() => {
+      window.history.pushState({}, '', `/projects/${projectBeta.id}/team`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+
+    expect(
+      await screen.findByText(/Only project owners can add or remove collaborators/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add collaborator' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+  })
 })

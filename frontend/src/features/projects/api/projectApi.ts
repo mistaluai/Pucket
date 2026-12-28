@@ -35,6 +35,15 @@ export type DeleteProjectResponse = {
   project_id: string
 }
 
+export type AddProjectMemberPayload = {
+  email: string
+}
+
+export type RemoveProjectMemberResponse = {
+  status: 'removed'
+  user_id: string
+}
+
 export type ListResponse<T> = {
   items: T[]
 }
@@ -84,6 +93,27 @@ export const projectApi = {
     return apiRequest<ListResponse<ProjectMember>>(
       `/projects/${projectId}/members`,
       { signal },
+      token,
+    )
+  },
+
+  addMember(projectId: string, payload: AddProjectMemberPayload, token: string) {
+    return apiRequest<ProjectMember>(
+      `/projects/${projectId}/members`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      token,
+    )
+  },
+
+  removeMember(projectId: string, userId: string, token: string) {
+    return apiRequest<RemoveProjectMemberResponse>(
+      `/projects/${projectId}/members/${userId}`,
+      {
+        method: 'DELETE',
+      },
       token,
     )
   },

@@ -25,6 +25,11 @@ const ProjectsPage = lazy(() =>
     default: m.ProjectsPage,
   })),
 )
+const ProjectTeamPage = lazy(() =>
+  import('../projects/components/ProjectTeamPage').then((m) => ({
+    default: m.ProjectTeamPage,
+  })),
+)
 
 type IconName =
   | 'grid'
@@ -748,6 +753,9 @@ function ShellContent({
     }
     if (segment === 'settings') {
       return <ProjectSettingsPage projectId={projectId} fallbackProject={activeProject} />
+    }
+    if (segment === 'team') {
+      return <ProjectTeamPage projectId={projectId} fallbackProject={activeProject} />
     }
     if (!isLoading && !activeProject) {
       return <ProjectOverviewPage projectId={projectId} fallbackProject={null} />
