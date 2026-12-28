@@ -17,6 +17,7 @@ SEED_REVIEWER_V1_ID = UUID("66666666-6666-6666-6666-666666666603")
 SEED_REVIEWER_V2_ID = UUID("66666666-6666-6666-6666-666666666604")
 SEED_ARCHIVED_V1_ID = UUID("66666666-6666-6666-6666-666666666605")
 SEED_STAGING_V1_ID = UUID("66666666-6666-6666-6666-666666666606")
+SEED_REVIEWER_PROMPT_ID = UUID("66666666-6666-6666-6666-666666666600")
 
 
 class DuplicatePromptError(DuplicateEntityError):
@@ -99,6 +100,7 @@ class MockPromptRepository:
         created_at: datetime | None = None,
         archived: bool = False,
         archived_at: datetime | None = None,
+        prompt_id: UUID | None = None,
     ) -> PromptRecord:
         key = (project_id, name)
         if key in self._prompt_index:
@@ -110,9 +112,9 @@ class MockPromptRepository:
                 constraint="uq_prompts_project_id_name",
             )
         timestamp = created_at or self._now()
-        prompt_id = uuid4()
+        resolved_id = prompt_id or uuid4()
         record = PromptRecord(
-            id=prompt_id,
+            id=resolved_id,
             project_id=project_id,
             name=name,
             archived=archived,
@@ -121,9 +123,9 @@ class MockPromptRepository:
             updated_at=archived_at or timestamp,
             archived_at=archived_at,
         )
-        self._prompts[prompt_id] = record
-        self._prompt_index[key] = prompt_id
-        self._versions[prompt_id] = []
+        self._prompts[resolved_id] = record
+        self._prompt_index[key] = resolved_id
+        self._versions[resolved_id] = []
         return self._copy_prompt(record)
 
     def _create_prompt_version_sync(
@@ -230,6 +232,7 @@ class MockPromptRepository:
             project_id=project_id,
             name="code-reviewer",
             created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            prompt_id=SEED_REVIEWER_PROMPT_ID,
         )
         self._create_prompt_version_sync(
             project_id=project_id,

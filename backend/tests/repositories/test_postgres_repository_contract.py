@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 import pytest_asyncio
 
+from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from tests.repositories.postgres_test_support import seed_projects, seed_user_records
 from tests.repositories.test_auth_repository_contract import (
@@ -14,13 +15,15 @@ from tests.repositories.test_auth_repository_contract import (
 from tests.repositories.test_evaluation_repository_contract import (
     EvaluationRepositoryContractTests,
 )
+from tests.repositories.test_experiment_repository_contract import (
+    ExperimentRepositoryContractTests,
+)
 from tests.repositories.test_project_repository_contract import (
     ProjectRepositoryContractTests,
 )
 from tests.repositories.test_prompt_repository_contract import (
     PromptRepositoryContractTests,
 )
-from app.interfaces.repositories.errors import DuplicateEntityError
 
 pytestmark = pytest.mark.postgres
 
@@ -78,6 +81,7 @@ class TestPostgresProjectRepositoryContract(ProjectRepositoryContractTests):
                 fallback_version_id=version.id,
             )
             await uow.experiments.create_variant(
+                project_id=project.id,
                 experiment_id=experiment.id,
                 prompt_version_id=version.id,
                 version_number=1,
@@ -235,3 +239,9 @@ class TestPostgresEvaluationRepositoryContract(
                     run_id=fixed_run_id,
                     created_at=created.created_at,
                 )
+
+
+class TestPostgresExperimentRepositoryContract(
+    _PostgresProjectScopedContract, ExperimentRepositoryContractTests
+):
+    pass

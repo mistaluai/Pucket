@@ -19,6 +19,9 @@ from app.models.evaluation import (
     RunPayloadRecord,
     RunRecord,
 )
+from collections import defaultdict
+from app.models.experiment import NumericAggregateRecord, VariantRunMetricsRecord
+
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import SEED_WELCOME_V1_ID
 
@@ -640,3 +643,63 @@ class MockEvaluationRepository:
             else None
         )
         return [self._copy_run(run) for run in page], next_cursor
+
+    @staticmethod
+    def _aggregate_values(
+        values: list[int | float],
+    ) -> NumericAggregateRecord | None:
+        if not values:
+            return None
+        return NumericAggregateRecord(
+            count=len(values),
+            average=sum(values) / len(values),
+            minimum=float(min(values)),
+            maximum=float(max(values)),
+        )
+
+    async def aggregate_experiment_runs(
+        self,
+        project_id: UUID,
+        experiment_id: UUID,
+    ) -> dict[UUID, VariantRunMetricsRecord]:
+        runs_by_version: dict[UUID, list[RunRecord]] = defaultdict(list)
+        for run in self._runs.values():
+            if run.project_id == project_id and run.experiment_id == experiment_id:
+                runs_by_version[run.prompt_version_id].append(run)
+
+        result: dict[UUID, VariantRunMetricsRecord] = {}
+        for version_id, version_runs in runs_by_version.items():
+            eval_values: dict[str, list[int | float]] = defaultdict(list)
+            for run in version_runs:
+                if run.eval_scores is None:
+                    continue
+                for name, value in run.eval_scores.items():
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
+                        continue
+                    eval_values[name].append(value)
+
+            result[version_id] = VariantRunMetricsRecord(
+                prompt_version_id=version_id,
+                run_count=len(version_runs),
+                success_count=sum(run.status == "success" for run in version_runs),
+                error_count=sum(run.status == "error" for run in version_runs),
+                timeout_count=sum(run.status == "timeout" for run in version_runs),
+                latency_ms=self._aggregate_values(
+                    [run.latency_ms for run in version_runs]
+                ),
+                input_tokens=self._aggregate_values(
+                    [run.input_tokens for run in version_runs]
+                ),
+                output_tokens=self._aggregate_values(
+                    [run.output_tokens for run in version_runs]
+                ),
+                cost_micros=self._aggregate_values(
+                    [run.cost_micros for run in version_runs]
+                ),
+                evaluation_scores={
+                    name: agg
+                    for name, values in eval_values.items()
+                    if (agg := self._aggregate_values(values)) is not None
+                },
+            )
+        return result

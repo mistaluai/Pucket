@@ -503,6 +503,16 @@ class EvaluationService(EvaluationServiceProtocol):
         async with self._uow:
             if evaluation_schema_id is not None:
                 await self._require_schema(project_id, evaluation_schema_id)
+            if experiment_id is not None:
+                if (
+                    await self._uow.experiments.get_experiment(
+                        project_id, experiment_id
+                    )
+                    is None
+                ):
+                    raise NotFoundError(
+                        f"Experiment '{experiment_id}' not found in project '{project_id}'."
+                    )
             try:
                 runs, next_cursor = await self._uow.evaluations.list_runs(
                     project_id=project_id,

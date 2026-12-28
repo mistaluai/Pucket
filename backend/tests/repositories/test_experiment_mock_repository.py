@@ -5,7 +5,10 @@ from app.repositories.mock.experiment_mock_repository import (
     SEED_EXPERIMENT_ID,
 )
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
-from app.repositories.mock.prompt_mock_repository import MockPromptRepository
+from app.repositories.mock.prompt_mock_repository import (
+    MockPromptRepository,
+    SEED_REVIEWER_V1_ID,
+)
 
 
 @pytest.mark.asyncio
@@ -39,6 +42,7 @@ async def test_experiment_repository_reset_restores_seeded_data():
         prompt_name="code-reviewer",
         name="temporary-experiment",
         fallback_type="version",
+        fallback_version_id=SEED_REVIEWER_V1_ID,
     )
 
     assert await repository.get_experiment(SEED_PROJECT_ID, created.id) is not None

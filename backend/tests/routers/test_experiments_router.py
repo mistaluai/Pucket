@@ -6,8 +6,13 @@ from app.repositories.mock.prompt_mock_repository import (
 )
 
 
-def test_experiment_read_resolve_and_metrics_routes(client, collab_headers):
+def test_experiment_read_list_resolve_and_metrics_routes(client, collab_headers):
     base = f"/projects/{SEED_PROJECT_ID}/experiments"
+    listed = client.get(base, headers=collab_headers)
+    assert listed.status_code == 200
+    assert "items" in listed.json()
+    assert any(item["id"] == str(SEED_EXPERIMENT_ID) for item in listed.json()["items"])
+
     response = client.get(f"{base}/{SEED_EXPERIMENT_ID}", headers=collab_headers)
     assert response.status_code == 200
     assert response.json()["status"] == "running"
@@ -29,33 +34,35 @@ def test_experiment_read_resolve_and_metrics_routes(client, collab_headers):
     assert len(metrics.json()["variants"]) == 2
 
 
-def test_experiment_create_lifecycle_and_paused_fallback_route(client, collab_headers):
+def test_experiment_create_duplicate_lifecycle_and_paused_fallback_route(
+    client, collab_headers
+):
     base = f"/projects/{SEED_PROJECT_ID}/experiments"
-    created = client.post(
-        base,
-        headers=collab_headers,
-        json={
-            "name": "router-experiment",
-            "prompt_name": "code-reviewer",
-            "variants": [
-                {
-                    "prompt_version_id": str(SEED_REVIEWER_V1_ID),
-                    "key": "control",
-                    "traffic_weight": 50,
-                },
-                {
-                    "prompt_version_id": str(SEED_REVIEWER_V2_ID),
-                    "key": "treatment",
-                    "traffic_weight": 50,
-                },
-            ],
-            "fallback_type": "version",
-            "fallback_version_id": str(SEED_REVIEWER_V1_ID),
-        },
-    )
+    payload = {
+        "name": "router-experiment",
+        "prompt_name": "code-reviewer",
+        "variants": [
+            {
+                "prompt_version_id": str(SEED_REVIEWER_V1_ID),
+                "key": "control",
+                "traffic_weight": 50,
+            },
+            {
+                "prompt_version_id": str(SEED_REVIEWER_V2_ID),
+                "key": "treatment",
+                "traffic_weight": 50,
+            },
+        ],
+        "fallback_type": "version",
+        "fallback_version_id": str(SEED_REVIEWER_V1_ID),
+    }
+    created = client.post(base, headers=collab_headers, json=payload)
     assert created.status_code == 201
     experiment_id = created.json()["id"]
     assert created.json()["status"] == "draft"
+
+    duplicate = client.post(base, headers=collab_headers, json=payload)
+    assert duplicate.status_code == 409
 
     running = client.patch(
         f"{base}/{experiment_id}/status",

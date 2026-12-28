@@ -37,6 +37,8 @@ from app.repositories.postgres.mappers import (
     schema_to_record,
     schema_version_to_record,
 )
+from sqlalchemy import and_, func, or_, select, text
+from app.models.experiment import NumericAggregateRecord, VariantRunMetricsRecord
 
 
 class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
@@ -486,3 +488,110 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             self._encode_cursor(rows[-1].created_at, rows[-1].id) if has_more else None
         )
         return [run_to_record(row) for row in rows], next_cursor
+
+    async def aggregate_experiment_runs(
+        self,
+        project_id: UUID,
+        experiment_id: UUID,
+    ) -> dict[UUID, VariantRunMetricsRecord]:
+        summary_rows = (
+            await self.session.execute(
+                select(
+                    Run.prompt_version_id,
+                    func.count().label("run_count"),
+                    func.count().filter(Run.status == "success").label("success_count"),
+                    func.count().filter(Run.status == "error").label("error_count"),
+                    func.count().filter(Run.status == "timeout").label("timeout_count"),
+                    func.avg(Run.latency_ms).label("latency_avg"),
+                    func.min(Run.latency_ms).label("latency_min"),
+                    func.max(Run.latency_ms).label("latency_max"),
+                    func.avg(Run.input_tokens).label("input_avg"),
+                    func.min(Run.input_tokens).label("input_min"),
+                    func.max(Run.input_tokens).label("input_max"),
+                    func.avg(Run.output_tokens).label("output_avg"),
+                    func.min(Run.output_tokens).label("output_min"),
+                    func.max(Run.output_tokens).label("output_max"),
+                    func.avg(Run.cost_micros).label("cost_avg"),
+                    func.min(Run.cost_micros).label("cost_min"),
+                    func.max(Run.cost_micros).label("cost_max"),
+                )
+                .where(
+                    Run.project_id == project_id,
+                    Run.experiment_id == experiment_id,
+                )
+                .group_by(Run.prompt_version_id)
+            )
+        ).all()
+
+        if not summary_rows:
+            return {}
+
+        score_rows = (
+            await self.session.execute(
+                text("""
+                    SELECT
+                        r.prompt_version_id,
+                        kv.key AS score_name,
+                        COUNT(*) AS score_count,
+                        AVG((kv.value::text)::double precision) AS score_avg,
+                        MIN((kv.value::text)::double precision) AS score_min,
+                        MAX((kv.value::text)::double precision) AS score_max
+                    FROM runs r
+                    CROSS JOIN LATERAL jsonb_each(r.eval_scores) AS kv(key, value)
+                    WHERE r.project_id = :project_id
+                      AND r.experiment_id = :experiment_id
+                      AND r.eval_scores IS NOT NULL
+                      AND jsonb_typeof(kv.value) = 'number'
+                    GROUP BY r.prompt_version_id, kv.key
+                    """),
+                {"project_id": project_id, "experiment_id": experiment_id},
+            )
+        ).all()
+
+        scores_by_version: dict[UUID, dict[str, NumericAggregateRecord]] = {}
+        for srow in score_rows:
+            scores_by_version.setdefault(srow.prompt_version_id, {})[
+                srow.score_name
+            ] = NumericAggregateRecord(
+                count=int(srow.score_count),
+                average=float(srow.score_avg),
+                minimum=float(srow.score_min),
+                maximum=float(srow.score_max),
+            )
+
+        result: dict[UUID, VariantRunMetricsRecord] = {}
+        for row in summary_rows:
+            run_count = int(row.run_count)
+            result[row.prompt_version_id] = VariantRunMetricsRecord(
+                prompt_version_id=row.prompt_version_id,
+                run_count=run_count,
+                success_count=int(row.success_count),
+                error_count=int(row.error_count),
+                timeout_count=int(row.timeout_count),
+                latency_ms=NumericAggregateRecord(
+                    count=run_count,
+                    average=float(row.latency_avg),
+                    minimum=float(row.latency_min),
+                    maximum=float(row.latency_max),
+                ),
+                input_tokens=NumericAggregateRecord(
+                    count=run_count,
+                    average=float(row.input_avg),
+                    minimum=float(row.input_min),
+                    maximum=float(row.input_max),
+                ),
+                output_tokens=NumericAggregateRecord(
+                    count=run_count,
+                    average=float(row.output_avg),
+                    minimum=float(row.output_min),
+                    maximum=float(row.output_max),
+                ),
+                cost_micros=NumericAggregateRecord(
+                    count=run_count,
+                    average=float(row.cost_avg),
+                    minimum=float(row.cost_min),
+                    maximum=float(row.cost_max),
+                ),
+                evaluation_scores=scores_by_version.get(row.prompt_version_id, {}),
+            )
+        return result
