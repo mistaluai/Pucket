@@ -7,6 +7,8 @@ import pytest
 from app.interfaces.repositories.errors import DuplicateEntityError
 from tests.repositories.postgres_test_support import seed_projects, seed_user_records
 
+pytestmark = pytest.mark.postgres
+
 
 @pytest.mark.asyncio
 async def test_experiment_repository_persists_variants_scopes_queries_and_updates_status(
@@ -53,16 +55,21 @@ async def test_experiment_repository_persists_variants_scopes_queries_and_update
     async with postgres_uow_factory() as uow:
         fetched = await uow.experiments.get_experiment(project_id, experiment.id)
         assert fetched == experiment
-        assert await uow.experiments.get_experiment(other_project_id, experiment.id) is None
-        assert await uow.experiments.get_variants(project_id, experiment.id) == [variant]
+        assert (
+            await uow.experiments.get_experiment(other_project_id, experiment.id)
+            is None
+        )
+        assert await uow.experiments.get_variants(project_id, experiment.id) == [
+            variant
+        ]
         updated = await uow.experiments.set_status(
             project_id, experiment.id, "running", updated_at=timestamp
         )
         assert updated is not None
         assert updated.status == "running"
-        assert [item.id for item in await uow.experiments.list_experiments(project_id)] == [
-            experiment.id
-        ]
+        assert [
+            item.id for item in await uow.experiments.list_experiments(project_id)
+        ] == [experiment.id]
 
 
 @pytest.mark.asyncio

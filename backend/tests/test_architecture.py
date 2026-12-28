@@ -4,6 +4,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 FORBIDDEN_HTTP_PACKAGES = {"fastapi", "starlette"}
 FORBIDDEN_MODEL_PACKAGES = {"fastapi", "starlette", "pydantic", "pydantic_settings"}
+FORBIDDEN_DB_PACKAGES = {"sqlalchemy", "psycopg", "alembic"}
 
 TESTS_DIR = Path(__file__).resolve().parent
 INTERNAL_ROOT_PACKAGES = {
@@ -86,3 +87,21 @@ def test_models_layer_has_no_framework_or_outer_layer_imports():
                 violations.append(f"{rel}: {mod}")
 
     assert violations == [], f"Outer dependencies leaked into app/models: {violations}"
+
+
+def test_inner_layers_and_routers_do_not_import_database_packages():
+    violations: list[str] = []
+    for layer in ("models", "schemas", "services", "routers"):
+        layer_dir = APP_DIR / layer
+        for py_file in sorted(layer_dir.rglob("*.py")):
+            for mod in sorted(_imported_full_modules(py_file)):
+                root = mod.split(".")[0]
+                if (
+                    root in FORBIDDEN_DB_PACKAGES
+                    or mod == "app.db"
+                    or mod.startswith("app.db.")
+                ):
+                    rel = py_file.relative_to(APP_DIR)
+                    violations.append(f"{rel}: {mod}")
+
+    assert violations == [], f"Database layer leaked into inner layers: {violations}"

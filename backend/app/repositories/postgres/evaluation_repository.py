@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, or_, select
@@ -64,11 +65,11 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                 datetime.fromisoformat(created_at), "Cursor timestamp"
             )
             return timestamp, UUID(row_id)
-        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        except (ValueError, TypeError) as exc:
             raise ValueError("Invalid pagination cursor.") from exc
 
     @staticmethod
-    def _raise_translated_integrity(exc: IntegrityError) -> None:
+    def _raise_translated_integrity(exc: IntegrityError) -> NoReturn:
         translated = translate_integrity_error(exc)
         if translated is not None:
             raise translated from exc
@@ -97,9 +98,13 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             updated_at=now,
         )
         version = EvaluationSchemaVersion(
-            schema_id=schema.id, version=1, fields=fields, created_at=now
+            schema_id=schema.id,
+            version=1,
+            fields=copy.deepcopy(fields),
+            created_at=now,
         )
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 self.session.add_all([schema, version])
                 await self.session.flush()
@@ -183,6 +188,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
         if row is None:
             return None
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 changed = False
                 if name is not None and name.strip() != row.name:
@@ -193,7 +199,6 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                     changed = True
                 if changed:
                     row.updated_at = updated_at or datetime.now(timezone.utc)
-                if changed:
                     await self.session.flush()
         except IntegrityError as exc:
             self._raise_translated_integrity(exc)
@@ -249,7 +254,10 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             )
         version = schema.latest_version + 1
         row = EvaluationSchemaVersion(
-            schema_id=schema.id, version=version, fields=fields, created_at=now
+            schema_id=schema.id,
+            version=version,
+            fields=copy.deepcopy(fields),
+            created_at=now,
         )
         schema.latest_version = version
         schema.updated_at = now
@@ -278,30 +286,25 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
     ) -> dict[UUID, EvaluationSchemaVersionRecord]:
         if not schema_ids:
             return {}
-        schemas = (
+        rows = (
             await self.session.scalars(
-                select(EvaluationSchema).where(
+                select(EvaluationSchemaVersion)
+                .join(
+                    EvaluationSchema,
+                    and_(
+                        EvaluationSchema.id == EvaluationSchemaVersion.schema_id,
+                        EvaluationSchema.latest_version
+                        == EvaluationSchemaVersion.version,
+                    ),
+                )
+                .where(
                     EvaluationSchema.project_id == project_id,
                     EvaluationSchema.id.in_(schema_ids),
                     EvaluationSchema.deleted_at.is_(None),
                 )
             )
         ).all()
-        if not schemas:
-            return {}
-        latest_versions = {schema.id: schema.latest_version for schema in schemas}
-        rows = (
-            await self.session.scalars(
-                select(EvaluationSchemaVersion).where(
-                    EvaluationSchemaVersion.schema_id.in_(latest_versions.keys())
-                )
-            )
-        ).all()
-        return {
-            row.schema_id: schema_version_to_record(row)
-            for row in rows
-            if latest_versions.get(row.schema_id) == row.version
-        }
+        return {row.schema_id: schema_version_to_record(row) for row in rows}
 
     async def list_schema_versions(
         self, project_id: UUID, schema_id: UUID
@@ -356,6 +359,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             )
         if (
             evaluation_schema_id is not None
+            and evaluation_schema_version is not None
             and await self.get_schema_version(
                 project_id, evaluation_schema_id, evaluation_schema_version
             )
@@ -384,16 +388,21 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_micros=cost_micros,
-            eval_scores=eval_scores,
+            eval_scores=copy.deepcopy(eval_scores) if eval_scores is not None else None,
         )
         payload = RunPayload(
             run_id=run.id,
             created_at=now,
-            input_variables=input_variables or {},
-            raw_output=raw_output,
+            input_variables=copy.deepcopy(input_variables) if input_variables else {},
+            raw_output=copy.deepcopy(raw_output),
         )
-        self.session.add_all([run, payload])
-        await self.session.flush()
+        try:
+            await self.session.flush()
+            async with self.session.begin_nested():
+                self.session.add_all([run, payload])
+                await self.session.flush()
+        except IntegrityError as exc:
+            self._raise_translated_integrity(exc)
         return run_to_record(run)
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:

@@ -78,6 +78,7 @@ async def test_metrics_aggregate_each_variant_and_ignore_non_numeric_scores():
     assert control.success_count == 1
     assert control.error_count == 1
     assert control.timeout_count == 0
+    assert control.latency_ms is not None
     assert control.latency_ms.average == 200
     assert control.evaluation_scores["quality"].average == 0.8
     assert "label" not in control.evaluation_scores

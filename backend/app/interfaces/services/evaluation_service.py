@@ -69,6 +69,7 @@ class EvaluationServiceProtocol(Protocol):
         *,
         prompt_name: Optional[str] = None,
         prompt_version_id: Optional[UUID] = None,
+        experiment_id: Optional[UUID] = None,
         status: Optional[RunStatus] = None,
         source: Optional[RunSource] = None,
         model: Optional[str] = None,

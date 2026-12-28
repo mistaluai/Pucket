@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, cast
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -43,6 +43,7 @@ from app.services.prompt_comparison_service import PromptComparisonService
 from app.services.prompt_label_service import PromptLabelService
 from app.services.prompt_service import PromptService
 from app.services.prompt_version_service import PromptVersionService
+from app.core.logging import user_id_var
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -100,7 +101,7 @@ def get_project_authorizer() -> ProjectAuthorizer:
     return _project_authorizer
 
 
-def get_unit_of_work(request: Request = None) -> UnitOfWorkProtocol:
+def get_unit_of_work(request: Request = cast(Request, None)) -> UnitOfWorkProtocol:
     """Return the production UoW when the app owns a database engine.
 
     Direct calls without an application request retain mock wiring for unit tests.
@@ -209,6 +210,7 @@ async def get_current_user(
 
     user = await auth_service.resolve_token(credentials.credentials)
     request.state.user_id = user.id
+    user_id_var.set(str(user.id))
     return user
 
 

@@ -63,9 +63,11 @@ class PostgresAuthRepository(AuthRepositoryProtocol):
             email=email.strip().casefold(),
             password_hash=password_hash,
             full_name=full_name.strip() or None if full_name is not None else None,
-            created_at=self._aware(created_at, "created_at")
-            if created_at is not None
-            else datetime.now(timezone.utc),
+            created_at=(
+                self._aware(created_at, "created_at")
+                if created_at is not None
+                else datetime.now(timezone.utc)
+            ),
         )
         await self._flush_translated(row)
         return user_to_record(row)
@@ -96,7 +98,9 @@ class PostgresAuthRepository(AuthRepositoryProtocol):
         return session_to_record(row)
 
     async def get_by_token_hash(self, token_hash: str) -> SessionRecord | None:
-        row = await self.session.scalar(select(Session).where(Session.token_hash == token_hash))
+        row = await self.session.scalar(
+            select(Session).where(Session.token_hash == token_hash)
+        )
         return session_to_record(row) if row else None
 
     async def revoke(

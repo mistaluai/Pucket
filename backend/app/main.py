@@ -29,6 +29,8 @@ from app.services.errors import (
     NotFoundError,
     UnauthorizedError,
 )
+import asyncio
+from app.core.logging import configure_logging
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +39,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown lifecycle."""
     logger.info("Starting %s", application.title)
-    application.state.db_engine = create_engine(
-        application.state.settings.database_url
-    )
+    application.state.db_engine = create_engine(application.state.settings.database_url)
     application.state.db_session_factory = session_factory_for_engine(
         application.state.db_engine
     )
@@ -135,19 +135,35 @@ def register_routes(application: FastAPI) -> None:
 
     @application.get("/health", status_code=status.HTTP_200_OK, tags=["health"])
     async def health_check() -> JSONResponse:
-        """Return alive only when the API lifecycle and database are healthy."""
+        """Liveness probe: confirm the API process has started."""
+        if getattr(application.state, "started", False):
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content={"status": "ok"},
+            )
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unavailable"},
+        )
+
+    @application.get("/health/ready", status_code=status.HTTP_200_OK, tags=["health"])
+    async def readiness_check() -> JSONResponse:
+        """Readiness probe: return alive only when API and database are healthy."""
         api_healthy = bool(getattr(application.state, "started", False))
         database_healthy = False
+
+        async def _ping_database(engine: Any) -> None:
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
 
         if api_healthy:
             engine = getattr(application.state, "db_engine", None)
             if engine is not None:
                 try:
-                    async with engine.connect() as connection:
-                        await connection.execute(text("SELECT 1"))
+                    await asyncio.wait_for(_ping_database(engine), timeout=2.0)
                     database_healthy = True
                 except Exception:
-                    logger.exception("Database health check failed")
+                    logger.exception("Database readiness check failed")
 
         if api_healthy and database_healthy:
             return JSONResponse(
@@ -176,6 +192,7 @@ def register_routes(application: FastAPI) -> None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the FastAPI application instance."""
     resolved_settings = settings or Settings()
+    configure_logging(resolved_settings.log_level)
     application = FastAPI(
         title=resolved_settings.app_name,
         debug=resolved_settings.debug,

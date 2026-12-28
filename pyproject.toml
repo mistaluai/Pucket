@@ -16,6 +16,9 @@ search-path = ["backend"]
 [tool.pytest.ini_options]
 pythonpath = ["backend"]
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "postgres: integration tests requiring a disposable PostgreSQL test database",
+]
 filterwarnings = [
     "error::RuntimeWarning",
     "error::pytest.PytestUnraisableExceptionWarning",

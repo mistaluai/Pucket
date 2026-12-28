@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, literal_column, select
@@ -16,6 +16,8 @@ from app.models.constants import ActorType
 from app.models.prompt import PromptRecord, PromptVersionRecord
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import prompt_to_record, prompt_version_to_record
+
+import copy
 
 
 class PostgresPromptRepository(PromptRepositoryProtocol):
@@ -31,7 +33,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         return value
 
     @staticmethod
-    def _raise_translated_integrity(exc: IntegrityError) -> None:
+    def _raise_translated_integrity(exc: IntegrityError) -> NoReturn:
         translated = translate_integrity_error(exc)
         if translated is not None:
             raise translated from exc
@@ -62,21 +64,26 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             if created_at is not None
             else datetime.now(timezone.utc)
         )
+        normalized_archived_at = (
+            self._aware(archived_at, "archived_at") if archived_at is not None else None
+        )
         row = Prompt(
             id=uuid4(),
             project_id=project_id,
             name=name,
             archived=archived,
-            archived_at=archived_at,
+            archived_at=normalized_archived_at,
             created_at=timestamp,
-            updated_at=timestamp,
+            updated_at=normalized_archived_at or timestamp,
         )
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 self.session.add(row)
                 await self.session.flush()
         except IntegrityError as exc:
             self._raise_translated_integrity(exc)
+
         return prompt_to_record(row)
 
     async def get_prompt(
@@ -112,7 +119,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
                 .limit(page_size)
             )
         ).all()
-        return [prompt_to_record(row) for row in rows], int(total or 0)
+        return [prompt_to_record(row) for row in rows], total or 0
 
     async def archive_prompt(
         self,
@@ -164,7 +171,8 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             )
         else:
             query = query.where(PromptVersion.id == version_id)
-        return (await self.session.execute(query)).first()
+        row = (await self.session.execute(query)).first()
+        return (row[0], row[1]) if row is not None else None
 
     async def create_prompt_version(
         self,
@@ -180,9 +188,15 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
     ) -> PromptVersionRecord:
         prompt = await self._prompt(project_id, prompt_name, lock=True)
         if prompt is None:
-            raise KeyError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise KeyError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
         if prompt.archived:
             raise ValueError(f"Cannot add versions to archived prompt '{prompt_name}'.")
+        if (created_by is None) != (created_by_type is None):
+            raise ValueError(
+                "created_by and created_by_type must both be set or both be None."
+            )
 
         timestamp = (
             self._aware(created_at, "created_at")
@@ -196,14 +210,15 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             project_id=project_id,
             version_number=version_number,
             template=template,
-            config=config or {},
+            config=copy.deepcopy(config) if config is not None else {},
             change_summary=change_summary,
             created_by=created_by,
-            created_by_type=created_by_type or "user",
+            created_by_type=created_by_type,
             created_at=timestamp,
         )
 
         try:
+            await self.session.flush()
             # Keep the counter update and immutable insert in the same savepoint.
             async with self.session.begin_nested():
                 prompt.latest_version = version_number
@@ -263,9 +278,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
                 .limit(page_size)
             )
         ).all()
-        return [prompt_version_to_record(row, prompt.name) for row in rows], int(
-            total or 0
-        )
+        return [prompt_version_to_record(row, prompt.name) for row in rows], total or 0
 
     async def upsert_label(
         self,
@@ -276,7 +289,9 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
     ) -> bool:
         prompt = await self._prompt(project_id, prompt_name)
         if prompt is None:
-            raise KeyError(f"Prompt '{prompt_name}' not found in project '{project_id}'.")
+            raise KeyError(
+                f"Prompt '{prompt_name}' not found in project '{project_id}'."
+            )
 
         version_exists = await self.session.scalar(
             select(PromptVersion.id).where(
@@ -303,6 +318,7 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         ).returning(literal_column("(xmax = 0)").label("created"))
 
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 created = bool((await self.session.execute(statement)).scalar_one())
         except IntegrityError as exc:
@@ -369,4 +385,3 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
         await self.session.delete(row)
         await self.session.flush()
         return True
-

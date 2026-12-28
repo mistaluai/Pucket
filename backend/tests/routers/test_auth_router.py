@@ -196,7 +196,8 @@ def test_login_success_returns_bearer_token(client):
     assert first_login.status_code == status.HTTP_200_OK
     data = first_login.json()
     assert data["token_type"] == "bearer"
-    assert data["access_token"].startswith("mock-token-")
+    assert data["access_token"].startswith("pck_")
+    assert len(data["access_token"]) >= 40
     assert second_login.status_code == status.HTTP_200_OK
     assert second_login.json()["access_token"] != data["access_token"]
 

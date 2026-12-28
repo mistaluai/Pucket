@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.logging import request_id_var, user_id_var
 
 request_logger = logging.getLogger("app.request")
 
@@ -114,6 +115,9 @@ class RequestLoggingMiddleware:
         started = perf_counter()
         request_id = self._request_id(scope)
         scope.setdefault("state", {})["request_id"] = request_id
+        request_id_token = request_id_var.set(request_id)
+        user_id_token = user_id_var.set(None)
+
         status_code = 500
         response_started = False
 
@@ -143,9 +147,7 @@ class RequestLoggingMiddleware:
             level = (
                 logging.ERROR
                 if status_code >= 500
-                else logging.WARNING
-                if status_code in (401, 403, 413)
-                else logging.INFO
+                else logging.WARNING if status_code in (401, 403, 413) else logging.INFO
             )
             request_logger.log(
                 level,
@@ -160,6 +162,8 @@ class RequestLoggingMiddleware:
                     "response_started": response_started,
                 },
             )
+            request_id_var.reset(request_id_token)
+            user_id_var.reset(user_id_token)
 
     @staticmethod
     def _request_id(scope: Scope) -> str:
@@ -169,8 +173,10 @@ class RequestLoggingMiddleware:
                     candidate = value.decode("ascii").strip()
                 except UnicodeDecodeError:
                     break
-                if candidate and len(candidate) <= 128 and all(
-                    char.isalnum() or char in "-_." for char in candidate
+                if (
+                    candidate
+                    and len(candidate) <= 128
+                    and all(char.isalnum() or char in "-_." for char in candidate)
                 ):
                     return candidate
                 break

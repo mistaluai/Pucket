@@ -14,6 +14,8 @@ from app.models.sentinel import UNSET, UnsetType
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import member_to_record, project_to_record
 
+from typing import NoReturn
+
 
 class PostgresProjectRepository(ProjectRepositoryProtocol):
     """PostgreSQL persistence for projects and project memberships."""
@@ -28,7 +30,7 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         return value
 
     @staticmethod
-    def _raise_translated_integrity(exc: IntegrityError) -> None:
+    def _raise_translated_integrity(exc: IntegrityError) -> NoReturn:
         translated = translate_integrity_error(exc)
         if translated is not None:
             raise translated from exc
@@ -61,6 +63,7 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
             joined_at=timestamp,
         )
         try:
+            await self.session.flush()
             async with self.session.begin_nested():
                 self.session.add_all([project, member])
                 await self.session.flush()
@@ -123,7 +126,7 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         return project_to_record(row)
 
     async def delete_project(self, project_id: UUID) -> bool:
-        """Hard-delete a project; the schema cascades dependent project data."""
+        """Soft-delete a project by setting deleted_at."""
         row = await self.session.scalar(
             select(Project).where(
                 Project.id == project_id, Project.deleted_at.is_(None)
@@ -131,7 +134,9 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         )
         if row is None:
             return False
-        await self.session.delete(row)
+        now = max(datetime.now(timezone.utc), row.created_at)
+        row.deleted_at = now
+        row.updated_at = now
         await self.session.flush()
         return True
 
@@ -188,8 +193,12 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
 
     async def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
         row = await self.session.scalar(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+            select(ProjectMember)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.user_id == user_id,
+                Project.deleted_at.is_(None),
             )
         )
         if row is None:

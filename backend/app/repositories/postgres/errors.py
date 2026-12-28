@@ -23,6 +23,8 @@ def translate_integrity_error(exc: IntegrityError) -> DuplicateEntityError | Non
             "experiment_variant",
             "prompt_version_id",
         ),
+        "runs_pkey": ("run", "id"),
+        "runs_default_pkey": ("run", "id"),
     }
     if constraint not in mapping:
         return None

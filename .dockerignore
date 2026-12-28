@@ -5,7 +5,8 @@
 __pycache__
 *.py[cod]
 *.egg-info
-.env
+**/.env
+**/.env.*
 backend/tests
 backend/bruno
 context.txt

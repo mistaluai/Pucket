@@ -1,6 +1,5 @@
 import hashlib
 import logging
-from typing import cast
 from uuid import UUID
 
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
@@ -59,8 +58,8 @@ class ExperimentService(ExperimentServiceProtocol):
             prompt_id=experiment.prompt_id,
             prompt_name=experiment.prompt_name,
             name=experiment.name,
-            status=cast(ExperimentStatus, experiment.status),
-            fallback_type=cast(FallbackType, experiment.fallback_type),
+            status=experiment.status,
+            fallback_type=experiment.fallback_type,
             fallback_version_id=experiment.fallback_version_id,
             fallback_label=experiment.fallback_label,
             variants=[self._variant_response(v) for v in variants],
@@ -111,9 +110,14 @@ class ExperimentService(ExperimentServiceProtocol):
                 versions.append(version)
 
             if request.fallback_type == "version":
+                if request.fallback_version_id is None:
+                    raise BadRequestError(
+                        "Fallback version ID is required for version fallback."
+                    )
                 fallback = await self._uow.prompts.get_prompt_version_by_id(
                     project_id, request.fallback_version_id
                 )
+
                 if fallback is None or fallback.prompt_id != prompt.id:
                     raise BadRequestError(
                         "Fallback version must belong to the selected prompt."
@@ -280,6 +284,8 @@ class ExperimentService(ExperimentServiceProtocol):
 
     async def _resolve_fallback(self, experiment: PromptExperimentRecord):
         if experiment.fallback_type == "version":
+            if experiment.fallback_version_id is None:
+                raise ConflictError("Experiment fallback could not be resolved.")
             version = await self._uow.prompts.get_prompt_version_by_id(
                 experiment.project_id, experiment.fallback_version_id
             )

@@ -27,7 +27,9 @@ class ProjectAuthorizer:
         """Enforce project existence and minimum role inside an active transaction."""
         project = await projects.get_project(project_id)
         if project is None:
-            logger.warning("Project authorization failed: project_id=%s not found", project_id)
+            logger.warning(
+                "Project authorization failed: project_id=%s not found", project_id
+            )
             raise NotFoundError(f"Project '{project_id}' not found.")
 
         member = await projects.get_member(project_id, actor_id)

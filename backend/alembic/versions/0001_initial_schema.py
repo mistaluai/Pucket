@@ -390,4 +390,3 @@ def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS sessions CASCADE")
     op.execute("DROP TABLE IF EXISTS users CASCADE")
     op.execute("DROP EXTENSION IF EXISTS citext")
-
