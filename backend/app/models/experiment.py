@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -46,3 +46,29 @@ class PromptExperimentVariantRecord:
     key: str
     traffic_weight: int
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class NumericAggregateRecord:
+    """Descriptive numeric statistics computed across runs."""
+
+    count: int
+    average: float
+    minimum: float
+    maximum: float
+
+
+@dataclass(frozen=True)
+class VariantRunMetricsRecord:
+    """Aggregated run metrics for one prompt_version_id within an experiment."""
+
+    prompt_version_id: UUID
+    run_count: int
+    success_count: int
+    error_count: int
+    timeout_count: int
+    latency_ms: NumericAggregateRecord | None = None
+    input_tokens: NumericAggregateRecord | None = None
+    output_tokens: NumericAggregateRecord | None = None
+    cost_micros: NumericAggregateRecord | None = None
+    evaluation_scores: dict[str, NumericAggregateRecord] = field(default_factory=dict)

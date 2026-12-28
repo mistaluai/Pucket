@@ -199,7 +199,19 @@ class ExperimentService(ExperimentServiceProtocol):
         project_id = validate_uuid(project_id, "Project ID")
         async with self._uow:
             experiments = await self._uow.experiments.list_experiments(project_id)
-            items = [await self._response(experiment) for experiment in experiments]
+            variants_by_experiment = (
+                await self._uow.experiments.get_variants_for_experiments(
+                    project_id, [exp.id for exp in experiments]
+                )
+                if experiments
+                else {}
+            )
+            items = [
+                self._build_response(
+                    experiment, variants_by_experiment.get(experiment.id, [])
+                )
+                for experiment in experiments
+            ]
         return ListResponse(items=items)
 
     async def update_status(

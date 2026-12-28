@@ -18,6 +18,7 @@ from app.models.experiment import (
 )
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import experiment_to_record, variant_to_record
+from collections.abc import Sequence
 
 
 class PostgresExperimentRepository(ExperimentRepositoryProtocol):
@@ -180,6 +181,37 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
             )
         ).all()
         return [variant_to_record(row) for row in rows]
+
+    async def get_variants_for_experiments(
+        self,
+        project_id: UUID,
+        experiment_ids: Sequence[UUID],
+    ) -> dict[UUID, list[PromptExperimentVariantRecord]]:
+        if not experiment_ids:
+            return {}
+        rows = (
+            await self.session.scalars(
+                select(PromptExperimentVariant)
+                .join(
+                    PromptExperiment,
+                    PromptExperiment.id == PromptExperimentVariant.experiment_id,
+                )
+                .where(
+                    PromptExperiment.project_id == project_id,
+                    PromptExperiment.id.in_(experiment_ids),
+                    PromptExperiment.deleted_at.is_(None),
+                )
+                .order_by(
+                    PromptExperimentVariant.experiment_id,
+                    PromptExperimentVariant.created_at,
+                    PromptExperimentVariant.id,
+                )
+            )
+        ).all()
+        result: dict[UUID, list[PromptExperimentVariantRecord]] = {}
+        for row in rows:
+            result.setdefault(row.experiment_id, []).append(variant_to_record(row))
+        return result
 
     async def list_experiments(self, project_id: UUID) -> list[PromptExperimentRecord]:
         rows = (

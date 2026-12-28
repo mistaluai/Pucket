@@ -21,6 +21,7 @@ from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
 )
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from collections.abc import Sequence
 
 SEED_EXPERIMENT_ID = UUID("55555555-5555-5555-5555-555555555551")
 SEED_CONTROL_VARIANT_ID = UUID("55555555-5555-5555-5555-555555555552")
@@ -206,6 +207,24 @@ class MockExperimentRepository:
             self._copy_variant(variant)
             for variant in self._variants.get(experiment_id, [])
         ]
+
+    async def get_variants_for_experiments(
+        self,
+        project_id: UUID,
+        experiment_ids: Sequence[UUID],
+    ) -> dict[UUID, list[PromptExperimentVariantRecord]]:
+        if not experiment_ids:
+            return {}
+        result: dict[UUID, list[PromptExperimentVariantRecord]] = {}
+        for exp_id in experiment_ids:
+            experiment = self._experiments.get(exp_id)
+            if experiment is None or experiment.project_id != project_id:
+                continue
+            result[exp_id] = [
+                self._copy_variant(variant)
+                for variant in self._variants.get(exp_id, [])
+            ]
+        return result
 
     async def list_experiments(self, project_id: UUID) -> list[PromptExperimentRecord]:
         return [

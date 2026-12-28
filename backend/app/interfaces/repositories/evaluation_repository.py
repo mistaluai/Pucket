@@ -10,6 +10,8 @@ from app.models.evaluation import (
     RunRecord,
 )
 
+from app.models.experiment import VariantRunMetricsRecord
+
 
 class EvaluationRepositoryProtocol(Protocol):
     """Storage-agnostic async repository contract for evaluation schemas and runs."""
@@ -158,4 +160,12 @@ class EvaluationRepositoryProtocol(Protocol):
         limit: int = 50,
     ) -> tuple[list[RunRecord], str | None]:
         """Return cursor-paginated runs ordered by (created_at DESC, id DESC)."""
+        ...
+
+    async def aggregate_experiment_runs(
+        self,
+        project_id: UUID,
+        experiment_id: UUID,
+    ) -> dict[UUID, VariantRunMetricsRecord]:
+        """Aggregate run metrics grouped by prompt_version_id for an experiment."""
         ...

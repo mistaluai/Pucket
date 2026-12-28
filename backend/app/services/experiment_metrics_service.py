@@ -1,4 +1,3 @@
-from collections import defaultdict
 import logging
 from uuid import UUID
 
@@ -6,6 +5,7 @@ from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.services.experiment_metrics_service import (
     ExperimentMetricsServiceProtocol,
 )
+from app.models.experiment import NumericAggregateRecord
 from app.schemas.experiments import (
     ExperimentMetricsResponse,
     ExperimentVariantMetricsResponse,
@@ -24,14 +24,16 @@ class ExperimentMetricsService(ExperimentMetricsServiceProtocol):
         self._uow = uow
 
     @staticmethod
-    def _aggregate(values: list[int | float]) -> NumericAggregateResponse | None:
-        if not values:
+    def _to_aggregate_response(
+        record: NumericAggregateRecord | None,
+    ) -> NumericAggregateResponse | None:
+        if record is None:
             return None
         return NumericAggregateResponse(
-            count=len(values),
-            average=sum(values) / len(values),
-            minimum=float(min(values)),
-            maximum=float(max(values)),
+            count=record.count,
+            average=record.average,
+            minimum=record.minimum,
+            maximum=record.maximum,
         )
 
     async def get_metrics(
@@ -51,63 +53,56 @@ class ExperimentMetricsService(ExperimentMetricsServiceProtocol):
             variants = await self._uow.experiments.get_variants(
                 project_id, experiment_id
             )
-            runs = []
-            cursor = None
-            while True:
-                page, cursor = await self._uow.evaluations.list_runs(
+            aggregates_by_version = (
+                await self._uow.evaluations.aggregate_experiment_runs(
                     project_id=project_id,
                     experiment_id=experiment_id,
-                    cursor=cursor,
-                    limit=100,
                 )
-                runs.extend(page)
-                if cursor is None:
-                    break
-
-        runs_by_version = defaultdict(list)
-        for run in runs:
-            runs_by_version[run.prompt_version_id].append(run)
+            )
 
         responses = []
         for variant in variants:
-            variant_runs = runs_by_version[variant.prompt_version_id]
-            evaluation_values: dict[str, list[int | float]] = defaultdict(list)
-            for run in variant_runs:
-                if run.eval_scores is None:
-                    continue
-                for name, value in run.eval_scores.items():
-                    if isinstance(value, bool) or not isinstance(value, (int, float)):
-                        continue
-                    evaluation_values[name].append(value)
-            responses.append(
-                ExperimentVariantMetricsResponse(
-                    variant_id=variant.id,
-                    variant_key=variant.key,
-                    prompt_version_id=variant.prompt_version_id,
-                    version_number=variant.version_number,
-                    run_count=len(variant_runs),
-                    success_count=sum(run.status == "success" for run in variant_runs),
-                    error_count=sum(run.status == "error" for run in variant_runs),
-                    timeout_count=sum(run.status == "timeout" for run in variant_runs),
-                    latency_ms=self._aggregate(
-                        [run.latency_ms for run in variant_runs]
-                    ),
-                    input_tokens=self._aggregate(
-                        [run.input_tokens for run in variant_runs]
-                    ),
-                    output_tokens=self._aggregate(
-                        [run.output_tokens for run in variant_runs]
-                    ),
-                    cost_micros=self._aggregate(
-                        [run.cost_micros for run in variant_runs]
-                    ),
-                    evaluation_scores={
-                        name: agg
-                        for name, values in evaluation_values.items()
-                        if (agg := self._aggregate(values)) is not None
-                    },
+            agg = aggregates_by_version.get(variant.prompt_version_id)
+            if agg is None:
+                responses.append(
+                    ExperimentVariantMetricsResponse(
+                        variant_id=variant.id,
+                        variant_key=variant.key,
+                        prompt_version_id=variant.prompt_version_id,
+                        version_number=variant.version_number,
+                        run_count=0,
+                        success_count=0,
+                        error_count=0,
+                        timeout_count=0,
+                    )
                 )
-            )
+            else:
+                responses.append(
+                    ExperimentVariantMetricsResponse(
+                        variant_id=variant.id,
+                        variant_key=variant.key,
+                        prompt_version_id=variant.prompt_version_id,
+                        version_number=variant.version_number,
+                        run_count=agg.run_count,
+                        success_count=agg.success_count,
+                        error_count=agg.error_count,
+                        timeout_count=agg.timeout_count,
+                        latency_ms=self._to_aggregate_response(agg.latency_ms),
+                        input_tokens=self._to_aggregate_response(agg.input_tokens),
+                        output_tokens=self._to_aggregate_response(agg.output_tokens),
+                        cost_micros=self._to_aggregate_response(agg.cost_micros),
+                        evaluation_scores={
+                            name: NumericAggregateResponse(
+                                count=score.count,
+                                average=score.average,
+                                minimum=score.minimum,
+                                maximum=score.maximum,
+                            )
+                            for name, score in agg.evaluation_scores.items()
+                        },
+                    )
+                )
+
         response = ExperimentMetricsResponse(
             experiment_id=experiment_id,
             variants=responses,

@@ -47,6 +47,12 @@ class ExperimentRepositoryProtocol(Protocol):
         self, project_id: UUID, experiment_id: UUID
     ) -> list[PromptExperimentVariantRecord]: ...
 
+    async def get_variants_for_experiments(
+        self,
+        project_id: UUID,
+        experiment_ids: Sequence[UUID],
+    ) -> dict[UUID, list[PromptExperimentVariantRecord]]: ...
+
     async def list_experiments(
         self, project_id: UUID
     ) -> Sequence[PromptExperimentRecord]: ...
