@@ -57,6 +57,9 @@
   --focus-width: 2px;
   --focus-offset: 2px;
 
+  /* Typography */
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
   /* Motion */
   --duration-fast: 120ms;
   --duration-control: 150ms;

@@ -371,7 +371,7 @@
 .shell-collapse-button, .shell-mobile-menu, .shell-mobile-close { display: none; }
 .shell-search-trigger { display: flex; height: 32px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--muted-foreground); cursor: pointer; font-size: 12px; }
 .shell-search-trigger:hover { border-color: var(--border-strong); color: var(--foreground); }
-.shell-search-trigger kbd, .command-footer kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-secondary); color: var(--muted-foreground); font-family: inherit; font-size: 10px; }
+.shell-search-trigger kbd, .command-footer kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-secondary); color: var(--muted-foreground); font-family: inherit; font-size: 11px; }
 .shell-user-menu { display: flex; align-items: center; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .shell-user-menu__name { margin-left: var(--space-2); max-width: 140px; overflow: hidden; color: var(--foreground); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .shell-user-menu-wrap { position: relative; }
@@ -1162,7 +1162,7 @@
   border-radius: var(--radius-badge);
   background: var(--surface-secondary);
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
 }
 

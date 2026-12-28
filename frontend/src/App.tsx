@@ -13,6 +13,10 @@ function useCurrentPath() {
 
 function RoutedApp() {
   const path = useCurrentPath()
+  useEffect(() => {
+    if (path === '/login') document.title = 'Sign in — Pucket'
+    else if (path === '/signup') document.title = 'Sign up — Pucket'
+  }, [path])
   if (path === '/login') return <LoginPage />
   if (path === '/signup') return <SignupPage />
   return <ProtectedRoute><ApplicationShell path={path} /></ProtectedRoute>
