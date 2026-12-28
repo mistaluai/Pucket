@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 

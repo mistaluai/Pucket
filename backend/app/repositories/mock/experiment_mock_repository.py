@@ -237,11 +237,13 @@ class MockExperimentRepository:
         return result
 
     async def list_experiments(self, project_id: UUID) -> list[PromptExperimentRecord]:
-        return [
+        records = [
             self._copy_experiment(record)
             for record in self._experiments.values()
             if record.project_id == project_id
         ]
+        records.sort(key=lambda record: (record.created_at, record.id))
+        return records
 
     async def set_status(
         self,

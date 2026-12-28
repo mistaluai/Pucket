@@ -17,6 +17,7 @@ from app.schemas.prompt_version import CreatePromptVersionRequest
 from app.services.errors import ConflictError, NotFoundError
 from app.services.prompt_service import PromptService
 from app.services.prompt_version_service import PromptVersionService
+from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
 
 PROJ_ALPHA_ID = UUID("77777777-7777-7777-7777-777777777710")
 PROJ_MISSING_ID = UUID("77777777-7777-7777-7777-777777777711")
@@ -32,7 +33,9 @@ def repo() -> MockPromptRepository:
 @pytest.fixture()
 def services(repo: MockPromptRepository) -> tuple[PromptService, PromptVersionService]:
     return (
-        PromptService(MockUnitOfWork(prompts=repo)),
+        PromptService(
+            MockUnitOfWork(prompts=repo, experiments=MockExperimentRepository(repo))
+        ),
         PromptVersionService(MockUnitOfWork(prompts=repo)),
     )
 

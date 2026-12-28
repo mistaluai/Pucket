@@ -3,6 +3,7 @@ from typing import Protocol
 from uuid import UUID
 
 from app.models.auth import SessionRecord, UserRecord
+from collections.abc import Sequence
 
 
 class UserRepositoryProtocol(Protocol):
@@ -27,6 +28,10 @@ class UserRepositoryProtocol(Protocol):
 
         Raises DuplicateEntityError if the normalized email already exists.
         """
+        ...
+
+    async def get_by_ids(self, user_ids: Sequence[UUID]) -> dict[UUID, UserRecord]:
+        """Batch-fetch users by UUIDs, returning {user_id: UserRecord}."""
         ...
 
 

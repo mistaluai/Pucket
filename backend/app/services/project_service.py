@@ -206,9 +206,13 @@ class ProjectService(ProjectServiceProtocol):
                 actor_id=actor_id,
                 min_role=ProjectRole.COLLABORATOR,
             )
+            members = await self._uow.projects.list_members(project_id)
+            users_by_id = await self._uow.auth.get_by_ids(
+                [member.user_id for member in members]
+            )
             items: List[ProjectMemberResponse] = []
-            for member in await self._uow.projects.list_members(project_id):
-                user = await self._uow.auth.get_by_id(member.user_id)
+            for member in members:
+                user = users_by_id.get(member.user_id)
                 if user is not None:
                     items.append(
                         ProjectMemberResponse(
@@ -219,6 +223,7 @@ class ProjectService(ProjectServiceProtocol):
                             joined_at=member.joined_at,
                         )
                     )
+
         return ListResponse(items=items)
 
     async def add_member(

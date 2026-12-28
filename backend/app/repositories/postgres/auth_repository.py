@@ -11,6 +11,8 @@ from app.models.auth import SessionRecord, UserRecord
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import session_to_record, user_to_record
 
+from collections.abc import Sequence
+
 
 class PostgresAuthRepository(AuthRepositoryProtocol):
     def __init__(self, session: AsyncSession) -> None:
@@ -71,6 +73,14 @@ class PostgresAuthRepository(AuthRepositoryProtocol):
         )
         await self._flush_translated(row)
         return user_to_record(row)
+
+    async def get_by_ids(self, user_ids: Sequence[UUID]) -> dict[UUID, UserRecord]:
+        if not user_ids:
+            return {}
+        rows = (
+            await self.session.scalars(select(User).where(User.id.in_(user_ids)))
+        ).all()
+        return {row.id: user_to_record(row) for row in rows}
 
     async def create_session(
         self,

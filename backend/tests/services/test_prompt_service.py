@@ -15,6 +15,7 @@ from app.repositories.mock.prompt_mock_repository import (
 from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.services.errors import BadRequestError, ConflictError, NotFoundError
 from app.services.prompt_service import PromptService
+from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
 
 PROJECT_A_ID = UUID("77777777-7777-7777-7777-777777777701")
 
@@ -309,8 +310,14 @@ async def test_prompt_service_uses_injected_clock_for_create_and_archive():
     created_time = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
     archived_time = datetime(2026, 12, 18, 11, 30, tzinfo=timezone.utc)
     clock = FakeClock(created_time)
-    svc = PromptService(MockUnitOfWork(prompts=MockPromptRepository()), clock=clock)
-
+    prompt_repo = MockPromptRepository()
+    svc = PromptService(
+        MockUnitOfWork(
+            prompts=prompt_repo,
+            experiments=MockExperimentRepository(prompt_repo),
+        ),
+        clock=clock,
+    )
     created = await svc.create_prompt_with_v1(
         project_id=PROJECT_A_ID,
         name="clocked-prompt",

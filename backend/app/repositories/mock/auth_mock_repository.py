@@ -8,6 +8,7 @@ from pwdlib import PasswordHash
 
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.models.auth import SessionRecord, UserRecord
+from collections.abc import Sequence
 
 SEED_OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 SEED_COLLAB_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -90,6 +91,15 @@ class MockAuthRepository:
 
     async def get_by_id(self, user_id: UUID) -> UserRecord | None:
         return self._users_by_id.get(user_id)
+
+    async def get_by_ids(self, user_ids: Sequence[UUID]) -> dict[UUID, UserRecord]:
+        if not user_ids:
+            return {}
+        return {
+            uid: user
+            for uid in user_ids
+            if (user := self._users_by_id.get(uid)) is not None
+        }
 
     async def create_user(
         self,

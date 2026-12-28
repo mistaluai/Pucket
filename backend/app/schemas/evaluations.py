@@ -138,7 +138,11 @@ class CreateRunRequest(BaseModel):
     def validate_error_code(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        return reject_nul_bytes(value, "Error code")
+        reject_nul_bytes(value, "Error code")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Error code cannot be blank.")
+        return cleaned
 
     @field_validator("eval_scores")
     @classmethod

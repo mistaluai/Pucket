@@ -184,9 +184,9 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
         full_name="New Member",
     )
     get_by_email_spy = AsyncMock(wraps=auth_repo.get_by_email)
-    get_by_id_spy = AsyncMock(wraps=auth_repo.get_by_id)
+    get_by_ids_spy = AsyncMock(wraps=auth_repo.get_by_ids)
     monkeypatch.setattr(auth_repo, "get_by_email", get_by_email_spy)
-    monkeypatch.setattr(auth_repo, "get_by_id", get_by_id_spy)
+    monkeypatch.setattr(auth_repo, "get_by_ids", get_by_ids_spy)
 
     added = await service.add_member(
         SEED_PROJECT_ID,
@@ -199,7 +199,7 @@ async def test_members_lifecycle_uses_user_repository_protocol_methods(
 
     members = await service.list_members(SEED_PROJECT_ID, actor_id=SEED_OWNER_ID)
     assert new_user.id in [member.user_id for member in members.items]
-    assert get_by_id_spy.await_count == 3
+    get_by_ids_spy.assert_awaited_once()
 
     with pytest.raises(ConflictError):
         await service.add_member(
