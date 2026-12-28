@@ -810,7 +810,20 @@ export function PromptsPage({
               {filteredPrompts.map((prompt) => {
                 const detailHref = promptPath(projectId, prompt.name)
                 return (
-                  <tr key={prompt.name}>
+                  <tr
+                    key={prompt.name}
+                    className="prompts-table__row"
+                    onClick={(event) => {
+                      const target = event.target as HTMLElement
+                      if (target.closest('a, button, input, select, [role="menu"]')) return
+                      if (window.getSelection()?.toString()) return
+                      if (event.metaKey || event.ctrlKey) {
+                        window.open(detailHref, '_blank', 'noopener,noreferrer')
+                        return
+                      }
+                      navigate(detailHref)
+                    }}
+                  >
                     <td>
                       <div className="prompts-name-cell">
                         <a

@@ -259,10 +259,11 @@ export function PromptDetailPage({
       .then(
         (detail) => {
           setLoadedVersion(detail)
-          setTemplateDraft(detail.template)
+          setTemplateDraft(detail.template ?? '')
+          const safeConfig = detail.config ?? {}
           setConfigDraft(
-            Object.keys(detail.config).length > 0
-              ? JSON.stringify(detail.config, null, 2)
+            Object.keys(safeConfig).length > 0
+              ? JSON.stringify(safeConfig, null, 2)
               : '{}',
           )
           setChangeSummaryDraft('')

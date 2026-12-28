@@ -418,10 +418,38 @@ describe('Prompts Management', () => {
           pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
         })
       }
-      if (path.startsWith(`/projects/${projectBeta.id}/prompts`)) {
+      if (path.startsWith(`/projects/${projectBeta.id}/prompts?`)) {
         return jsonResponse({
           items: [promptBetaOnly],
           pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        })
+      }
+      if (path.startsWith(`/projects/${projectBeta.id}/prompts/invoice-parser/versions?`)) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'beta-v1',
+              version_number: 1,
+              change_summary: 'Initial prompt version',
+              created_by: 'user-1',
+              created_at: '2026-02-04T10:00:00Z',
+              created_by_type: 'user',
+            },
+          ],
+          pagination: { page: 1, page_size: 20, total_items: 1, total_pages: 1 },
+        })
+      }
+      if (path === `/projects/${projectBeta.id}/prompts/invoice-parser/versions/1`) {
+        return jsonResponse({
+          id: 'beta-v1',
+          prompt_name: 'invoice-parser',
+          version_number: 1,
+          template: 'Parse {{invoice}}',
+          config: {},
+          change_summary: 'Initial prompt version',
+          created_by: 'user-1',
+          created_at: '2026-02-04T10:00:00Z',
+          created_by_type: 'user',
         })
       }
       if (path === `/projects/${projectBeta.id}`) {
@@ -451,6 +479,12 @@ describe('Prompts Management', () => {
 
     expect(await screen.findByText('invoice-parser')).toBeInTheDocument()
     expect(screen.queryByText('triage-classifier')).not.toBeInTheDocument()
+
+    // Clicking anywhere on the row navigates to the prompt detail page
+    await user.click(screen.getByRole('cell', { name: 'v1' }))
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/projects/${projectBeta.id}/prompts/invoice-parser`)
+    })
   })
 
   it('renders PromptDetailPage with editor, saves new version, lists versions, and compares diffs', async () => {

@@ -2428,3 +2428,14 @@
   display: flex;
   align-items: center;
 }
+
+/* Clickable prompt table rows */
+.prompts-table__row {
+  cursor: pointer;
+}
+
+.prompts-table__row:hover .prompts-slug-link {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
