@@ -65,6 +65,7 @@ export function SelectMenu({
   const [highlightedIndex, setHighlightedIndex] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const listboxRef = useRef<HTMLDivElement>(null)
   const labelId = useId()
   const triggerId = useId()
   const listboxId = useId()
@@ -95,6 +96,12 @@ export function SelectMenu({
     }
   }, [open, options, value])
 
+  useEffect(() => {
+    if (!open || !listboxRef.current) return
+    const items = listboxRef.current.querySelectorAll<HTMLElement>('[role="option"]')
+    items[highlightedIndex]?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, highlightedIndex])
+
   function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (disabled || options.length === 0) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -108,7 +115,13 @@ export function SelectMenu({
           ? (prev + 1) % options.length
           : (prev - 1 + options.length) % options.length,
       )
-    } else if (event.key === 'Enter' && open) {
+    } else if (event.key === 'Home' && open) {
+      event.preventDefault()
+      setHighlightedIndex(0)
+    } else if (event.key === 'End' && open) {
+      event.preventDefault()
+      setHighlightedIndex(options.length - 1)
+    } else if ((event.key === 'Enter' || event.key === ' ') && open) {
       event.preventDefault()
       const target = options[highlightedIndex]
       if (target) {
@@ -147,6 +160,7 @@ export function SelectMenu({
       {open && (
         <div
           id={listboxId}
+          ref={listboxRef}
           role="listbox"
           aria-labelledby={labelId}
           className={`ui-select__popover ui-select__popover--${placement} ui-select__popover--${align}`}

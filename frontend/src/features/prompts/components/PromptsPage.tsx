@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { SelectMenu } from '../../../components/ui/SelectMenu'
 import { ToggleSwitch } from '../../../components/ui/ToggleSwitch'
@@ -245,6 +245,28 @@ function PromptActionMenu({
     }
   }, [open, updatePosition])
 
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    )
+    if (items.length === 0) return
+    const currentIdx = items.indexOf(document.activeElement as HTMLElement)
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      items[(currentIdx + 1) % items.length]?.focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      items[(currentIdx - 1 + items.length) % items.length]?.focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0]?.focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items[items.length - 1]?.focus()
+    }
+  }
+
   return (
     <div className="action-menu-wrap" ref={wrapRef}>
       <button
@@ -260,7 +282,13 @@ function PromptActionMenu({
       </button>
       {open &&
         createPortal(
-          <div className="action-menu" role="menu" ref={menuRef} style={menuStyle}>
+          <div
+            className="action-menu"
+            role="menu"
+            ref={menuRef}
+            style={menuStyle}
+            onKeyDown={handleMenuKeyDown}
+          >
             <a
               href={detailHref}
               role="menuitem"
@@ -366,11 +394,13 @@ export function PromptsPage({
 
   const searchId = useId()
   const prevProjectIdRef = useRef(projectId)
+  const hasLoadedRef = useRef(false)
 
   // Reset state immediately when switching projects to prevent stale data leaks.
   useEffect(() => {
     if (prevProjectIdRef.current !== projectId) {
       prevProjectIdRef.current = projectId
+      hasLoadedRef.current = false
       const urlState = readUrlState()
       setPrompts([])
       setPagination(null)
@@ -396,8 +426,7 @@ export function PromptsPage({
     }
 
     const controller = new AbortController()
-    const hasExistingData = prompts.length > 0 && prevProjectIdRef.current === projectId
-    if (hasExistingData) {
+    if (hasLoadedRef.current) {
       setIsRefetching(true)
     } else {
       setIsLoading(true)
@@ -413,6 +442,7 @@ export function PromptsPage({
       )
       .then(
         (response) => {
+          hasLoadedRef.current = true
           setPrompts(response.items)
           setPagination(response.pagination)
           setIsLoading(false)
@@ -435,7 +465,6 @@ export function PromptsPage({
       )
 
     return () => controller.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, page, pageSize, includeArchived, refreshTick, logout])
 
   const updateUrl = useCallback(

@@ -275,7 +275,7 @@ export function PromptLabelsPanel({
         {labelEntries.length === 0 ? (
           <p className="field-hint">No labels are currently assigned to this prompt.</p>
         ) : (
-          <div className="projects-table-wrap">
+          <div className="prompts-table-scroll">
             <table className="projects-table prompts-table prompt-versions-table">
               <thead>
                 <tr>

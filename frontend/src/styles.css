@@ -1633,6 +1633,7 @@
   min-width: 100%;
   max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -1954,6 +1955,13 @@
   white-space: nowrap;
 }
 
+.prompts-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
 .prompt-version-row-actions {
   display: inline-flex;
   align-items: center;
@@ -2148,7 +2156,7 @@
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.code-editor:focus-within {
+.code-editor:has(:focus-visible) {
   border-color: var(--brand);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 22%, transparent);
 }
@@ -2177,7 +2185,7 @@
 
 .code-editor__tab {
   padding: 5px var(--space-3);
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
   color: var(--muted-foreground);
@@ -2191,9 +2199,9 @@
 }
 
 .code-editor__tab.is-active {
+  border-color: var(--border);
   background: var(--surface);
   color: var(--strong-foreground);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
 }
 
 .code-editor__badge {
@@ -2260,6 +2268,7 @@
   white-space: pre-wrap;
   word-wrap: break-word;
   overflow-y: auto;
+  overscroll-behavior: contain;
   resize: none;
   outline: none;
 }
@@ -2273,6 +2282,7 @@
   min-height: 180px;
   max-height: 75vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   resize: vertical;
   padding: var(--space-4);
   background: var(--surface);

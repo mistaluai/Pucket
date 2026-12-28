@@ -21,7 +21,6 @@ import {
   parseAndValidateConfigJson,
   validatePromptTemplate,
 } from '../utils'
-import { ManageLabelsDialog } from './ManageLabelsDialog'
 import { PromptComparePanel } from './PromptComparePanel'
 import { PromptLabelBadge } from './PromptLabelBadge'
 import { PromptLabelsPanel } from './PromptLabelsPanel'
@@ -129,7 +128,6 @@ export function PromptDetailPage({
   const [saveError, setSaveError] = useState('')
   const [savedVersionNumber, setSavedVersionNumber] = useState<number | null>(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [labelsDialogOpen, setLabelsDialogOpen] = useState(false)
 
   const templateId = useId()
   const configId = useId()
@@ -178,6 +176,28 @@ export function PromptDetailPage({
     setIsLoading(true)
     setLoadError(null)
 
+    async function findPromptSummary(authToken: string) {
+      const firstPage = await promptApi.list(
+        projectId,
+        { page: 1, pageSize: 100, includeArchived: true },
+        authToken,
+        controller.signal,
+      )
+      let found = firstPage.items.find((item) => item.name === promptName) ?? null
+      let currentPage = 2
+      while (!found && currentPage <= firstPage.pagination.total_pages) {
+        const nextPage = await promptApi.list(
+          projectId,
+          { page: currentPage, pageSize: 100, includeArchived: true },
+          authToken,
+          controller.signal,
+        )
+        found = nextPage.items.find((item) => item.name === promptName) ?? null
+        currentPage += 1
+      }
+      return found
+    }
+
     Promise.all([
       promptApi.listVersions(
         projectId,
@@ -186,18 +206,12 @@ export function PromptDetailPage({
         token,
         controller.signal,
       ),
-      promptApi.list(
-        projectId,
-        { page: 1, pageSize: 100, includeArchived: true },
-        token,
-        controller.signal,
-      ),
+      findPromptSummary(token),
     ]).then(
-      ([versionsRes, listRes]) => {
+      ([versionsRes, matched]) => {
         setVersions(versionsRes.items)
         setVersionsPagination(versionsRes.pagination)
 
-        const matched = listRes.items.find((item) => item.name === promptName) ?? null
         setPromptSummary(matched)
         if (matched) {
           setLabels(matched.labels)
@@ -328,6 +342,15 @@ export function PromptDetailPage({
     )
   }, [loadedVersion, templateDraft, configDraft, changeSummaryDraft])
 
+  useEffect(() => {
+    if (!isDirty) return
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [isDirty])
+
   function handleTabChange(nextTab: DetailTab) {
     setActiveTab(nextTab)
     updateUrl({ tab: nextTab })
@@ -424,16 +447,6 @@ export function PromptDetailPage({
     return a.localeCompare(b)
   })
   const lineCount = templateDraft ? templateDraft.split('\n').length : 0
-
-  const syntheticPromptForLabels: PromptSummary = {
-    project_id: projectId,
-    name: promptName,
-    archived: isArchived,
-    latest_version: latestVersionNumber,
-    labels,
-    created_at: promptSummary?.created_at ?? '',
-    updated_at: promptSummary?.updated_at ?? '',
-  }
 
   return (
     <div className="shell-page">
@@ -756,7 +769,7 @@ export function PromptDetailPage({
 
           {activeTab === 'versions' && (
             <div className="prompt-versions-tab">
-              <div className="projects-table-wrap">
+              <div className="prompts-table-scroll">
                 <table className="projects-table prompts-table prompt-versions-table">
                   <thead>
                     <tr>
@@ -903,13 +916,6 @@ export function PromptDetailPage({
           )}
         </>
       )}
-
-      <ManageLabelsDialog
-        projectId={projectId}
-        prompt={labelsDialogOpen ? syntheticPromptForLabels : null}
-        onClose={() => setLabelsDialogOpen(false)}
-        onLabelsChanged={(_name, nextLabels) => setLabels(nextLabels)}
-      />
     </div>
   )
 }
