@@ -7,7 +7,7 @@ import { ApiError } from '../../../lib/api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { readSessionToken } from '../../auth/sessionStorage'
 import type { Project } from '../../projects/api/projectApi'
-import { formatDateTime, navigate, projectPath } from '../../projects/utils'
+import { formatDateTime, formatFullDateTime, navigate, projectPath } from '../../projects/utils'
 import { promptApi } from '../api/promptApi'
 import type {
   PaginationMeta,
@@ -515,13 +515,16 @@ export function PromptDetailPage({
             <a href={promptsHref} onClick={(event) => handleLinkClick(event, promptsHref)}>
               Prompts
             </a>
-            <span>/</span>
-            <span translate="no">{promptName}</span>
           </p>
           <div className="prompt-detail-title-row">
             <h1 className="mono-input" translate="no">
               {promptName}
             </h1>
+            {latestVersionNumber > 0 && (
+              <span className="prompt-version-badge mono-input tabular-nums" translate="no">
+                v{latestVersionNumber} latest
+              </span>
+            )}
             {isArchived && <span className="prompt-archived-badge">Archived</span>}
           </div>
           {sortedLabelEntries.length > 0 && (
@@ -534,6 +537,15 @@ export function PromptDetailPage({
         </div>
 
         <div className="prompt-detail-header-actions">
+          {!isArchived && !isLoading && !loadError && (
+            <button
+              type="button"
+              className="secondary-button projects-create-btn prompt-archive-header-btn"
+              onClick={() => setArchiveDialogOpen(true)}
+            >
+              Archive prompt
+            </button>
+          )}
           <a
             href={promptsHref}
             className="secondary-button projects-create-btn"
@@ -881,7 +893,7 @@ export function PromptDetailPage({
                         .sort(([a], [b]) => a.localeCompare(b))
                       return (
                         <tr key={ver.id}>
-                          <td>
+                          <td data-label="Version">
                             <div className="prompts-name-cell">
                               <strong className="mono-input tabular-nums" translate="no">
                                 v{ver.version_number}
@@ -891,7 +903,7 @@ export function PromptDetailPage({
                               )}
                             </div>
                           </td>
-                          <td>
+                          <td data-label="Labels">
                             {verLabels.length === 0 ? (
                               <span className="prompts-muted">—</span>
                             ) : (
@@ -902,19 +914,28 @@ export function PromptDetailPage({
                               </div>
                             )}
                           </td>
-                          <td>
+                          <td data-label="Summary">
                             {ver.change_summary ? (
-                              ver.change_summary
+                              <span
+                                className="prompt-version-summary"
+                                title={ver.change_summary}
+                              >
+                                {ver.change_summary}
+                              </span>
                             ) : (
                               <span className="prompts-muted">—</span>
                             )}
                           </td>
-                          <td>
+                          <td data-label="Source">
                             <span className="prompts-muted">
                               {formatActorType(ver.created_by_type)}
                             </span>
                           </td>
-                          <td className="projects-table__date">
+                          <td
+                            data-label="Created"
+                            className="projects-table__date"
+                            title={formatFullDateTime(ver.created_at)}
+                          >
                             {formatDateTime(ver.created_at)}
                           </td>
                           <td className="projects-table__actions-col">
@@ -924,7 +945,7 @@ export function PromptDetailPage({
                                 className="secondary-button secondary-button--sm"
                                 onClick={() => handleVersionSelect(ver.version_number)}
                               >
-                                Open in editor
+                                Load in editor
                               </button>
                               <button
                                 type="button"
@@ -1012,26 +1033,6 @@ export function PromptDetailPage({
                 latestVersion={latestVersionNumber}
                 onLabelsChanged={(nextLabels) => setLabels(nextLabels)}
               />
-              {!isArchived && (
-                <section className="prompt-labels-card prompt-danger-card" aria-label="Archive prompt">
-                  <div className="prompt-danger-card__row">
-                    <div className="prompt-labels-card__header">
-                      <h2>Archive prompt</h2>
-                      <p>
-                        Hide <code translate="no">{promptName}</code> from the active prompts list.
-                        All active labels must be removed first.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="danger-button projects-create-btn"
-                      onClick={() => setArchiveDialogOpen(true)}
-                    >
-                      Archive prompt
-                    </button>
-                  </div>
-                </section>
-              )}
             </div>
           )}
         </>

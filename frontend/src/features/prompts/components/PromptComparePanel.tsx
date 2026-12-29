@@ -5,7 +5,7 @@ import { ToggleSwitch } from '../../../components/ui/ToggleSwitch'
 import { ApiError } from '../../../lib/api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { readSessionToken } from '../../auth/sessionStorage'
-import { formatDateTime } from '../../projects/utils'
+import { formatDateTime, formatFullDateTime } from '../../projects/utils'
 import { promptApi } from '../api/promptApi'
 import type { PromptComparisonResponse, PromptVersionSummary } from '../api/promptApi'
 
@@ -65,13 +65,28 @@ export function PromptComparePanel({
   const [copiedDiff, setCopiedDiff] = useState(false)
 
   const refOptions = useMemo<SelectOption[]>(() => {
-    const opts: SelectOption[] = [{ value: 'latest', label: 'latest' }]
+    const latestNum = versions.reduce(
+      (max, v) => Math.max(max, v.version_number),
+      0,
+    )
+    const opts: SelectOption[] = [
+      { value: 'latest', label: latestNum > 0 ? `latest (v${latestNum})` : 'latest' },
+    ]
     const labelEntries = Object.entries(labels).sort(([a], [b]) => a.localeCompare(b))
     for (const [labelName, ver] of labelEntries) {
       opts.push({ value: labelName, label: `${labelName} (v${ver})` })
     }
     for (const v of versions) {
-      opts.push({ value: String(v.version_number), label: `v${v.version_number}` })
+      const summary = v.change_summary?.trim()
+      const truncated =
+        summary && summary.length > 36 ? `${summary.slice(0, 35)}…` : summary
+      const meta = truncated
+        ? `${formatDateTime(v.created_at)} · ${truncated}`
+        : formatDateTime(v.created_at)
+      opts.push({
+        value: String(v.version_number),
+        label: `v${v.version_number} · ${meta}`,
+      })
     }
     return opts
   }, [versions, labels])
@@ -196,20 +211,26 @@ export function PromptComparePanel({
           <div className="prompt-compare__summary">
             <div className="prompt-compare__versions">
               <span>
-                Base: <strong translate="no">v{comparison.base.version_number}</strong> (
-                {formatDateTime(comparison.base.created_at)})
+                Base: <strong translate="no">v{comparison.base.version_number}</strong>{' '}
+                <span title={formatFullDateTime(comparison.base.created_at)}>
+                  ({formatDateTime(comparison.base.created_at)})
+                </span>
               </span>
               <span>
-                Target: <strong translate="no">v{comparison.target.version_number}</strong> (
-                {formatDateTime(comparison.target.created_at)})
+                Target: <strong translate="no">v{comparison.target.version_number}</strong>{' '}
+                <span title={formatFullDateTime(comparison.target.created_at)}>
+                  ({formatDateTime(comparison.target.created_at)})
+                </span>
               </span>
             </div>
             <div className="prompt-compare__stats tabular-nums">
               <span className="diff-stat diff-stat--added">
-                +{comparison.template_diff.added_lines}
+                +{comparison.template_diff.added_lines}{' '}
+                {comparison.template_diff.added_lines === 1 ? 'addition' : 'additions'}
               </span>
               <span className="diff-stat diff-stat--removed">
-                -{comparison.template_diff.removed_lines}
+                -{comparison.template_diff.removed_lines}{' '}
+                {comparison.template_diff.removed_lines === 1 ? 'deletion' : 'deletions'}
               </span>
               <span className="diff-stat diff-stat--unchanged">
                 {comparison.template_diff.unchanged_lines} unchanged
