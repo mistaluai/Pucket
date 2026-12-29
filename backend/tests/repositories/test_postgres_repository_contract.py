@@ -9,6 +9,9 @@ import pytest_asyncio
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from tests.repositories.postgres_test_support import seed_projects, seed_user_records
+from tests.repositories.test_api_key_repository_contract import (
+    ApiKeyRepositoryContractTests,
+)
 from tests.repositories.test_auth_repository_contract import (
     AuthRepositoryContractTests,
 )
@@ -34,6 +37,87 @@ class TestPostgresAuthRepositoryContract(AuthRepositoryContractTests):
     @pytest.fixture()
     def uow_factory(self, postgres_uow_factory: UowFactory) -> UowFactory:
         return postgres_uow_factory
+
+
+class TestPostgresApiKeyRepositoryContract(ApiKeyRepositoryContractTests):
+    @pytest.fixture()
+    def uow_factory(self, postgres_uow_factory: UowFactory) -> UowFactory:
+        return postgres_uow_factory
+
+    @pytest_asyncio.fixture()
+    async def fixture_user_ids(self, postgres_uow_factory: UowFactory) -> list[UUID]:
+        return await seed_user_records(postgres_uow_factory, 1)
+
+    @pytest.fixture()
+    def creator_id(self, fixture_user_ids: list[UUID]) -> UUID:
+        return fixture_user_ids[0]
+
+    @pytest_asyncio.fixture()
+    async def fixture_project_ids(
+        self, postgres_uow_factory: UowFactory, creator_id: UUID
+    ) -> list[UUID]:
+        return await seed_projects(postgres_uow_factory, [creator_id, creator_id])
+
+    @pytest.fixture()
+    def project_id(self, fixture_project_ids: list[UUID]) -> UUID:
+        return fixture_project_ids[0]
+
+    @pytest.fixture()
+    def other_project_id(self, fixture_project_ids: list[UUID]) -> UUID:
+        return fixture_project_ids[1]
+
+    @pytest.mark.asyncio
+    async def test_create_run_persists_user_id_and_api_key_id(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+        creator_id: UUID,
+    ) -> None:
+        async with uow_factory() as uow:
+            await uow.prompts.create_prompt(project_id, "attributed-prompt")
+            version = await uow.prompts.create_prompt_version(
+                project_id, "attributed-prompt", "Hello {{name}}"
+            )
+            api_key = await uow.api_keys.create_api_key(
+                project_id=project_id,
+                name="sdk-run-key",
+                key_prefix="pck_key_run1",
+                key_hash="h" * 64,
+                created_by=creator_id,
+            )
+            user_run = await uow.evaluations.create_run(
+                project_id=project_id,
+                prompt_version_id=version.id,
+                source="playground",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=10,
+                user_id=creator_id,
+            )
+            key_run = await uow.evaluations.create_run(
+                project_id=project_id,
+                prompt_version_id=version.id,
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=12,
+                api_key_id=api_key.id,
+            )
+
+        assert user_run.user_id == creator_id
+        assert user_run.api_key_id is None
+        assert key_run.api_key_id == api_key.id
+        assert key_run.user_id is None
+
+        async with uow_factory() as uow:
+            fetched_user_run = await uow.evaluations.get_run(project_id, user_run.id)
+            fetched_key_run = await uow.evaluations.get_run(project_id, key_run.id)
+            assert (
+                fetched_user_run is not None and fetched_user_run.user_id == creator_id
+            )
+            assert (
+                fetched_key_run is not None and fetched_key_run.api_key_id == api_key.id
+            )
 
 
 class TestPostgresProjectRepositoryContract(ProjectRepositoryContractTests):

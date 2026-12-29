@@ -34,6 +34,11 @@ MAX_EVAL_SCORE_MAGNITUDE = 10**100
 
 ARGON2_MAX_CONCURRENCY = 4
 
+API_KEY_PREFIX = "pck_key_"
+API_KEY_DISPLAY_PREFIX_LENGTH = 12
+API_KEY_LAST_USED_DEBOUNCE_SECONDS = 300
+MAX_API_KEY_NAME_LENGTH = 100
+
 
 ActorType = Literal["user", "api_key", "agent", "worker"]
 VALID_ACTOR_TYPES = frozenset({"user", "api_key", "agent", "worker"})

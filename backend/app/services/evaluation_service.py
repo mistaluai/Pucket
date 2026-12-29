@@ -10,6 +10,7 @@ from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.security.auth_security import ClockProtocol
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
 from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
+from app.models.context import ExecutionContext
 from app.models.evaluation import (
     EvaluationSchemaRecord,
     EvaluationSchemaVersionRecord,
@@ -28,7 +29,13 @@ from app.schemas.evaluations import (
     UpdateEvaluationSchemaRequest,
 )
 from app.security.clock import SystemClock
-from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
+from app.services.errors import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    GoneError,
+    NotFoundError,
+)
 from app.services.validators import (
     validate_non_blank_str,
     validate_positive_int,
@@ -141,6 +148,7 @@ class EvaluationService(EvaluationServiceProtocol):
             evaluation_schema_id=run.evaluation_schema_id,
             evaluation_schema_version=run.evaluation_schema_version,
             api_key_id=run.api_key_id,
+            user_id=run.user_id,
             source=cast(RunSource, run.source),
             status=cast(RunStatus, run.status),
             error_code=run.error_code,
@@ -359,9 +367,18 @@ class EvaluationService(EvaluationServiceProtocol):
         return response
 
     async def create_run(
-        self, project_id: UUID, request: CreateRunRequest
+        self,
+        project_id: UUID,
+        request: CreateRunRequest,
+        *,
+        context: ExecutionContext | None = None,
     ) -> RunResponse:
         project_id = validate_uuid(project_id, "Project ID")
+        if context is not None and context.project_id != project_id:
+            raise ForbiddenError(
+                "Execution context is not authorized for this project.",
+                code="API_KEY_PROJECT_MISMATCH",
+            )
         prompt_version_id = validate_uuid(
             request.prompt_version_id, "Prompt version ID"
         )
@@ -445,7 +462,8 @@ class EvaluationService(EvaluationServiceProtocol):
                     cost_micros=request.cost_micros,
                     evaluation_schema_id=schema_id,
                     evaluation_schema_version=resolved_version,
-                    api_key_id=request.api_key_id,
+                    api_key_id=context.api_key_id if context is not None else None,
+                    user_id=context.user_id if context is not None else None,
                     error_code=request.error_code,
                     eval_scores=request.eval_scores,
                     input_variables=request.input_variables,

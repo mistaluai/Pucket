@@ -42,6 +42,7 @@ class RunRecord:
     output_tokens: int
     cost_micros: int
     eval_scores: Optional[Dict[str, Any]]
+    user_id: Optional[UUID] = None
 
 
 @dataclass(frozen=True)

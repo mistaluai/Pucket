@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.interfaces.repositories.api_key_repository import ApiKeyRepositoryProtocol
 from app.interfaces.repositories.auth_repository import AuthRepositoryProtocol
 from app.interfaces.repositories.evaluation_repository import (
     EvaluationRepositoryProtocol,
@@ -17,6 +18,7 @@ from app.interfaces.repositories.prompt_repository import PromptRepositoryProtoc
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 
 if TYPE_CHECKING:
+    from app.repositories.postgres.api_key_repository import PostgresApiKeyRepository
     from app.repositories.postgres.auth_repository import PostgresAuthRepository
     from app.repositories.postgres.evaluation_repository import (
         PostgresEvaluationRepository,
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
 
     _RepositoryTuple = tuple[
         PostgresAuthRepository,
+        PostgresApiKeyRepository,
         PostgresProjectRepository,
         PostgresPromptRepository,
         PostgresEvaluationRepository,
@@ -49,6 +52,9 @@ class PostgresUnitOfWork(UnitOfWorkProtocol):
         if self._entered:
             raise RuntimeError("UnitOfWork is not reentrant")
         self._session = self._session_factory()
+        from app.repositories.postgres.api_key_repository import (
+            PostgresApiKeyRepository,
+        )
         from app.repositories.postgres.auth_repository import PostgresAuthRepository
         from app.repositories.postgres.evaluation_repository import (
             PostgresEvaluationRepository,
@@ -63,6 +69,7 @@ class PostgresUnitOfWork(UnitOfWorkProtocol):
 
         self._repositories = (
             PostgresAuthRepository(self._session),
+            PostgresApiKeyRepository(self._session),
             PostgresProjectRepository(self._session),
             PostgresPromptRepository(self._session),
             PostgresEvaluationRepository(self._session),
@@ -81,20 +88,24 @@ class PostgresUnitOfWork(UnitOfWorkProtocol):
         return self._active_repositories()[0]
 
     @property
-    def projects(self) -> ProjectRepositoryProtocol:
+    def api_keys(self) -> ApiKeyRepositoryProtocol:
         return self._active_repositories()[1]
 
     @property
-    def prompts(self) -> PromptRepositoryProtocol:
+    def projects(self) -> ProjectRepositoryProtocol:
         return self._active_repositories()[2]
 
     @property
-    def evaluations(self) -> EvaluationRepositoryProtocol:
+    def prompts(self) -> PromptRepositoryProtocol:
         return self._active_repositories()[3]
 
     @property
-    def experiments(self) -> ExperimentRepositoryProtocol:
+    def evaluations(self) -> EvaluationRepositoryProtocol:
         return self._active_repositories()[4]
+
+    @property
+    def experiments(self) -> ExperimentRepositoryProtocol:
+        return self._active_repositories()[5]
 
     async def __aexit__(
         self,

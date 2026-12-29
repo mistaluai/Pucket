@@ -123,6 +123,7 @@ class EvaluationRepositoryProtocol(Protocol):
         evaluation_schema_id: UUID | None = None,
         evaluation_schema_version: int | None = None,
         api_key_id: UUID | None = None,
+        user_id: UUID | None = None,
         error_code: str | None = None,
         eval_scores: dict[str, Any] | None = None,
         input_variables: dict[str, Any] | None = None,

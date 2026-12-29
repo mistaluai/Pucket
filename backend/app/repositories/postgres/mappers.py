@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.db.models import (
+    ApiKey,
     EvaluationSchema,
     EvaluationSchemaVersion,
     Project,
@@ -14,6 +15,7 @@ from app.db.models import (
     Session,
     User,
 )
+from app.models.api_key import ApiKeyRecord
 from app.models.auth import SessionRecord, UserRecord
 from app.models.evaluation import (
     EvaluationSchemaRecord,
@@ -52,6 +54,20 @@ def session_to_record(row: Session) -> SessionRecord:
         row.token_hash,
         row.created_at,
         row.expires_at,
+        row.revoked_at,
+    )
+
+
+def api_key_to_record(row: ApiKey) -> ApiKeyRecord:
+    return ApiKeyRecord(
+        row.id,
+        row.project_id,
+        row.name,
+        row.key_prefix,
+        row.key_hash,
+        row.created_by,
+        row.created_at,
+        row.last_used_at,
         row.revoked_at,
     )
 
@@ -138,6 +154,7 @@ def run_to_record(row: Run) -> RunRecord:
         row.output_tokens,
         row.cost_micros,
         copy.deepcopy(row.eval_scores) if row.eval_scores is not None else None,
+        row.user_id,
     )
 
 
