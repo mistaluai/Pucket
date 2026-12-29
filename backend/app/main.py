@@ -14,6 +14,7 @@ from sqlalchemy import text
 from app.core.config import Settings
 from app.db.session import create_engine, session_factory_for_engine
 from app.core.middleware import RequestBodySizeLimitMiddleware, RequestLoggingMiddleware
+from app.routers.api_keys import router as api_keys_router
 from app.routers.auth import router as auth_router
 from app.routers.evaluations import router as evaluations_router
 from app.routers.experiments import router as experiments_router
@@ -190,6 +191,7 @@ def register_routes(application: FastAPI) -> None:
         )
 
     application.include_router(projects_router)
+    application.include_router(api_keys_router)
     application.include_router(prompts_router)
     application.include_router(prompt_version_router)
     application.include_router(labels_router)

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, status
 from app.core.dependencies import (
     get_experiment_metrics_service,
     get_experiment_service,
+    require_execution_context,
     require_project_role,
 )
 from app.interfaces.services.experiment_metrics_service import (
@@ -46,7 +47,7 @@ async def create_experiment(
 @router.get(
     "",
     response_model=CursorPaginatedResponse[ExperimentResponse],
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def list_experiments(
     project_id: UUID,
@@ -60,7 +61,7 @@ async def list_experiments(
 @router.get(
     "/{experiment_id}",
     response_model=ExperimentResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def get_experiment(
     project_id: UUID,
@@ -87,7 +88,7 @@ async def update_experiment_status(
 @router.post(
     "/{experiment_id}/resolve",
     response_model=ResolvedPromptResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def resolve_experiment(
     project_id: UUID,

@@ -2,6 +2,7 @@ from uuid import UUID
 
 from app.core.dependencies import (
     get_prompt_service,
+    require_execution_context,
     require_project_role,
 )
 from fastapi import APIRouter, Depends, Query, status
@@ -44,7 +45,7 @@ async def create_prompt(
 @router.get(
     "",
     response_model=PaginatedResponse[PromptSummaryResponse],
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def list_prompts(
     project_id: UUID,
@@ -65,7 +66,7 @@ async def list_prompts(
     "/{prompt_name}",
     status_code=status.HTTP_200_OK,
     response_model=PromptSummaryResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def get_prompt(
     project_id: UUID,
