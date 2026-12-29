@@ -55,8 +55,12 @@ class ExperimentRepositoryProtocol(Protocol):
     ) -> dict[UUID, list[PromptExperimentVariantRecord]]: ...
 
     async def list_experiments(
-        self, project_id: UUID
-    ) -> Sequence[PromptExperimentRecord]: ...
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[Sequence[PromptExperimentRecord], str | None]: ...
 
     async def has_running_experiment(
         self, project_id: UUID, prompt_id: UUID

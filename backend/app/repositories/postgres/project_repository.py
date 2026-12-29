@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from app.db.models import Project, ProjectMember
 from app.interfaces.repositories.project_repository import ProjectRepositoryProtocol
 from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
 from app.models.sentinel import UNSET, UnsetType
+from app.repositories.cursor import decode_cursor, encode_cursor
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import member_to_record, project_to_record
 
@@ -80,19 +81,41 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
         return project_to_record(row) if row else None
 
     async def list_projects_for_user(
-        self, user_id: UUID
-    ) -> list[tuple[ProjectRecord, ProjectRole]]:
+        self,
+        user_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[tuple[ProjectRecord, ProjectRole]], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Project limit must be between 1 and 100.")
+        query = (
+            select(Project, ProjectMember.role)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(ProjectMember.user_id == user_id, Project.deleted_at.is_(None))
+        )
+        if cursor is not None:
+            cursor_ts, cursor_id = decode_cursor(cursor)
+            query = query.where(
+                or_(
+                    Project.created_at > cursor_ts,
+                    and_(Project.created_at == cursor_ts, Project.id > cursor_id),
+                )
+            )
         rows = (
             await self.session.execute(
-                select(Project, ProjectMember.role)
-                .join(ProjectMember, ProjectMember.project_id == Project.id)
-                .where(ProjectMember.user_id == user_id, Project.deleted_at.is_(None))
-                .order_by(Project.created_at, Project.id)
+                query.order_by(Project.created_at, Project.id).limit(limit + 1)
             )
         ).all()
-        return [
-            (project_to_record(project), ProjectRole(role)) for project, role in rows
-        ]
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = (
+            encode_cursor(rows[-1][0].created_at, rows[-1][0].id) if has_more else None
+        )
+        return (
+            [(project_to_record(project), ProjectRole(role)) for project, role in rows],
+            next_cursor,
+        )
 
     async def update_project(
         self,
@@ -178,18 +201,44 @@ class PostgresProjectRepository(ProjectRepositoryProtocol):
             self._raise_translated_integrity(exc)
         return member_to_record(row)
 
-    async def list_members(self, project_id: UUID) -> list[ProjectMemberRecord]:
+    async def list_members(
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[ProjectMemberRecord], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Member limit must be between 1 and 100.")
+        query = (
+            select(ProjectMember)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .where(ProjectMember.project_id == project_id, Project.deleted_at.is_(None))
+        )
+        if cursor is not None:
+            cursor_ts, cursor_id = decode_cursor(cursor)
+            query = query.where(
+                or_(
+                    ProjectMember.joined_at > cursor_ts,
+                    and_(
+                        ProjectMember.joined_at == cursor_ts,
+                        ProjectMember.user_id > cursor_id,
+                    ),
+                )
+            )
         rows = (
             await self.session.scalars(
-                select(ProjectMember)
-                .join(Project, Project.id == ProjectMember.project_id)
-                .where(
-                    ProjectMember.project_id == project_id, Project.deleted_at.is_(None)
+                query.order_by(ProjectMember.joined_at, ProjectMember.user_id).limit(
+                    limit + 1
                 )
-                .order_by(ProjectMember.joined_at, ProjectMember.user_id)
             )
         ).all()
-        return [member_to_record(row) for row in rows]
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = (
+            encode_cursor(rows[-1].joined_at, rows[-1].user_id) if has_more else None
+        )
+        return [member_to_record(row) for row in rows], next_cursor
 
     async def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
         row = await self.session.scalar(

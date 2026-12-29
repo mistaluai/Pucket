@@ -412,7 +412,7 @@ def test_protected_route_uses_overridden_auth_service(client):
     response = client.get("/projects", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {"items": []}
+    assert response.json() == {"items": [], "next_cursor": None}
 
 
 def test_login_unknown_email_still_verifies_dummy_hash(client):

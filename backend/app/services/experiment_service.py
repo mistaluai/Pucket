@@ -13,7 +13,7 @@ from app.models.experiment import (
     PromptExperimentVariantRecord,
 )
 from app.models.prompt import PromptVersionRecord
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.experiments import (
     CreateExperimentRequest,
     ExperimentResponse,
@@ -197,12 +197,39 @@ class ExperimentService(ExperimentServiceProtocol):
             experiment = await self._require_experiment(project_id, experiment_id)
             return await self._response(experiment)
 
+    @staticmethod
+    def _validate_cursor(cursor: str | None) -> str | None:
+        if cursor is not None and (not isinstance(cursor, str) or not cursor):
+            raise BadRequestError("Cursor must be a non-empty string.")
+        return cursor
+
+    @staticmethod
+    def _validate_limit(limit: int) -> int:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 100
+        ):
+            raise BadRequestError("Limit must be between 1 and 100.")
+        return limit
+
     async def list_experiments(
-        self, project_id: UUID
-    ) -> ListResponse[ExperimentResponse]:
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> CursorPaginatedResponse[ExperimentResponse]:
         project_id = validate_uuid(project_id, "Project ID")
+        cursor = self._validate_cursor(cursor)
+        limit = self._validate_limit(limit)
         async with self._uow:
-            experiments = await self._uow.experiments.list_experiments(project_id)
+            try:
+                experiments, next_cursor = await self._uow.experiments.list_experiments(
+                    project_id, cursor=cursor, limit=limit
+                )
+            except ValueError as exc:
+                raise BadRequestError(str(exc)) from exc
             variants_by_experiment = (
                 await self._uow.experiments.get_variants_for_experiments(
                     project_id, [exp.id for exp in experiments]
@@ -216,7 +243,7 @@ class ExperimentService(ExperimentServiceProtocol):
                 )
                 for experiment in experiments
             ]
-        return ListResponse(items=items)
+        return CursorPaginatedResponse(items=items, next_cursor=next_cursor)
 
     async def update_status(
         self,

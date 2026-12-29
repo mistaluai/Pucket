@@ -103,8 +103,8 @@ class TestPostgresProjectRepositoryContract(ProjectRepositoryContractTests):
 
         async with uow_factory() as uow:
             assert await uow.projects.get_project(project.id) is None
-            assert await uow.projects.list_projects_for_user(owner_id) == []
-            assert await uow.projects.list_members(project.id) == []
+            assert await uow.projects.list_projects_for_user(owner_id) == ([], None)
+            assert await uow.projects.list_members(project.id) == ([], None)
             assert await uow.projects.remove_member(project.id, owner_id) is False
 
 

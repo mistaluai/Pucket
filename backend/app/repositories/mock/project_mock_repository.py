@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.models.project import ProjectMemberRecord, ProjectRecord, ProjectRole
 from app.models.sentinel import UNSET, UnsetType
+from app.repositories.cursor import decode_cursor, encode_cursor
 from app.repositories.mock.auth_mock_repository import SEED_COLLAB_ID, SEED_OWNER_ID
 
 SEED_PROJECT_ID = UUID("55555555-5555-5555-5555-555555555555")
@@ -125,15 +126,33 @@ class MockProjectRepository:
         return self._copy_project(record) if record else None
 
     async def list_projects_for_user(
-        self, user_id: UUID
-    ) -> list[tuple[ProjectRecord, ProjectRole]]:
-        """Return all projects where the user is a member alongside their role."""
+        self,
+        user_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[tuple[ProjectRecord, ProjectRole]], str | None]:
+        """Return paginated projects where the user is a member alongside their role."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Project limit must be between 1 and 100.")
         results: list[tuple[ProjectRecord, ProjectRole]] = []
         for (pid, uid), member in self._members.items():
             if uid == user_id and pid in self._projects:
                 results.append((self._copy_project(self._projects[pid]), member.role))
-        results.sort(key=lambda item: (item[0].created_at, str(item[0].id)))
-        return results
+        results.sort(key=lambda item: (item[0].created_at, item[0].id))
+        if cursor is not None:
+            cursor_ts, cursor_id = decode_cursor(cursor)
+            results = [
+                item
+                for item in results
+                if (item[0].created_at, item[0].id) > (cursor_ts, cursor_id)
+            ]
+        has_more = len(results) > limit
+        page = results[:limit]
+        next_cursor = (
+            encode_cursor(page[-1][0].created_at, page[-1][0].id) if has_more else None
+        )
+        return page, next_cursor
 
     async def update_project(
         self,
@@ -210,15 +229,35 @@ class MockProjectRepository:
         self._members[key] = member
         return self._copy_member(member)
 
-    async def list_members(self, project_id: UUID) -> list[ProjectMemberRecord]:
-        """List all members belonging to a project."""
+    async def list_members(
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[ProjectMemberRecord], str | None]:
+        """Return paginated members belonging to a project."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Member limit must be between 1 and 100.")
         members = [
             self._copy_member(member)
             for (pid, _), member in self._members.items()
             if pid == project_id
         ]
-        members.sort(key=lambda m: (m.joined_at, str(m.user_id)))
-        return members
+        members.sort(key=lambda m: (m.joined_at, m.user_id))
+        if cursor is not None:
+            cursor_ts, cursor_id = decode_cursor(cursor)
+            members = [
+                member
+                for member in members
+                if (member.joined_at, member.user_id) > (cursor_ts, cursor_id)
+            ]
+        has_more = len(members) > limit
+        page = members[:limit]
+        next_cursor = (
+            encode_cursor(page[-1].joined_at, page[-1].user_id) if has_more else None
+        )
+        return page, next_cursor
 
     async def remove_member(self, project_id: UUID, user_id: UUID) -> bool:
         """Remove a user from a project."""

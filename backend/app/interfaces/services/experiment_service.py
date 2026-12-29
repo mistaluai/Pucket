@@ -1,7 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.experiments import (
     CreateExperimentRequest,
     ExperimentResponse,
@@ -20,8 +20,12 @@ class ExperimentServiceProtocol(Protocol):
     ) -> ExperimentResponse: ...
 
     async def list_experiments(
-        self, project_id: UUID
-    ) -> ListResponse[ExperimentResponse]: ...
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> CursorPaginatedResponse[ExperimentResponse]: ...
 
     async def update_status(
         self,

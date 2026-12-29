@@ -1,6 +1,7 @@
+from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencies import (
     get_current_user,
@@ -10,7 +11,7 @@ from app.core.dependencies import (
 from app.interfaces.services.project_service import ProjectServiceProtocol
 from app.models.auth import UserRecord
 from app.models.project import ProjectMemberRecord
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
@@ -34,12 +35,16 @@ async def create_project(
     return await service.create_project(owner_id=current_user.id, request=body)
 
 
-@router.get("", response_model=ListResponse[ProjectResponse])
+@router.get("", response_model=CursorPaginatedResponse[ProjectResponse])
 async def list_my_projects(
+    cursor: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
     current_user: UserRecord = Depends(get_current_user),
     service: ProjectServiceProtocol = Depends(get_project_service),
-) -> ListResponse[ProjectResponse]:
-    return await service.list_user_projects(user_id=current_user.id)
+) -> CursorPaginatedResponse[ProjectResponse]:
+    return await service.list_user_projects(
+        user_id=current_user.id, cursor=cursor, limit=limit
+    )
 
 
 @router.get("/{project_id}", response_model=ProjectResponse)
@@ -83,16 +88,20 @@ async def delete_project(
 
 @router.get(
     "/{project_id}/members",
-    response_model=ListResponse[ProjectMemberResponse],
+    response_model=CursorPaginatedResponse[ProjectMemberResponse],
 )
 async def list_project_members(
     project_id: UUID,
+    cursor: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
     member: ProjectMemberRecord = Depends(
         require_project_role(ProjectRole.COLLABORATOR)
     ),
     service: ProjectServiceProtocol = Depends(get_project_service),
-) -> ListResponse[ProjectMemberResponse]:
-    return await service.list_members(project_id=project_id, actor_id=member.user_id)
+) -> CursorPaginatedResponse[ProjectMemberResponse]:
+    return await service.list_members(
+        project_id=project_id, actor_id=member.user_id, cursor=cursor, limit=limit
+    )
 
 
 @router.post(

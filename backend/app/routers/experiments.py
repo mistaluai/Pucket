@@ -1,6 +1,7 @@
+from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencies import (
     get_experiment_metrics_service,
@@ -11,7 +12,7 @@ from app.interfaces.services.experiment_metrics_service import (
     ExperimentMetricsServiceProtocol,
 )
 from app.interfaces.services.experiment_service import ExperimentServiceProtocol
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.experiments import (
     CreateExperimentRequest,
     ExperimentMetricsResponse,
@@ -44,14 +45,16 @@ async def create_experiment(
 
 @router.get(
     "",
-    response_model=ListResponse[ExperimentResponse],
+    response_model=CursorPaginatedResponse[ExperimentResponse],
     dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_experiments(
     project_id: UUID,
+    cursor: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
     service: ExperimentServiceProtocol = Depends(get_experiment_service),
-) -> ListResponse[ExperimentResponse]:
-    return await service.list_experiments(project_id)
+) -> CursorPaginatedResponse[ExperimentResponse]:
+    return await service.list_experiments(project_id, cursor=cursor, limit=limit)
 
 
 @router.get(

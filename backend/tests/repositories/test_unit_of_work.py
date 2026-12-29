@@ -143,7 +143,8 @@ async def test_mock_uow_rolls_back_partial_writes_across_multiple_repositories()
             raise RuntimeError("boom")
 
     assert await auth_repo.get_by_email("rollback@example.com") is None
-    assert len(await project_repo.list_projects_for_user(SEED_OWNER_ID)) == 1
+    projects, _ = await project_repo.list_projects_for_user(SEED_OWNER_ID)
+    assert len(projects) == 1
     assert await prompt_repo.get_prompt(SEED_PROJECT_ID, "welcome-email") is not None
     schemas, _ = await eval_repo.list_schemas(SEED_PROJECT_ID)
     assert schemas[0].name == "quality-review"
