@@ -39,6 +39,7 @@ PUBLIC_ROUTES: frozenset[RouteKey] = frozenset(
 
 AUTHENTICATED_ROUTES: frozenset[RouteKey] = frozenset(
     {
+        ("POST", "/auth/logout"),
         ("GET", "/auth/me"),
         ("POST", "/projects"),
         ("GET", "/projects"),

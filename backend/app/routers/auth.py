@@ -1,10 +1,15 @@
 from fastapi import APIRouter, Depends, status
 
-from app.core.dependencies import get_auth_service, get_current_user
+from app.core.dependencies import (
+    get_auth_service,
+    get_bearer_token,
+    get_current_user,
+)
 from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.models.auth import UserRecord
 from app.schemas.auth import (
     LoginRequest,
+    LogoutResponse,
     RegisterRequest,
     TokenResponse,
     UserResponse,
@@ -36,6 +41,14 @@ async def login(
         email=body.email,
         password=body.password,
     )
+
+
+@router.post("/logout", status_code=status.HTTP_200_OK, response_model=LogoutResponse)
+async def logout(
+    token: str = Depends(get_bearer_token),
+    service: AuthServiceProtocol = Depends(get_auth_service),
+) -> LogoutResponse:
+    return await service.logout(token)
 
 
 @router.get("/me", response_model=UserResponse)

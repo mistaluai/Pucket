@@ -572,3 +572,29 @@ def test_auth_endpoints_reject_oversized_email_and_full_name(client):
     assert login_email.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert reg_name.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert reg_name.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_logout_revokes_session_and_blocks_subsequent_requests(client):
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "owner@pucket.dev", "password": "password123"},
+    )
+    assert login_resp.status_code == status.HTTP_200_OK
+    headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+    assert client.get("/auth/me", headers=headers).status_code == status.HTTP_200_OK
+
+    logout_resp = client.post("/auth/logout", headers=headers)
+    assert logout_resp.status_code == status.HTTP_200_OK
+    assert logout_resp.json() == {"status": "logged_out"}
+
+    # Token is now revoked and rejected by both /auth/me and /auth/logout
+    me_after = client.get("/auth/me", headers=headers)
+    assert me_after.status_code == status.HTTP_401_UNAUTHORIZED
+    assert me_after.json()["code"] == "UNAUTHORIZED"
+
+    logout_again = client.post("/auth/logout", headers=headers)
+    assert logout_again.status_code == status.HTTP_401_UNAUTHORIZED
+
+    # Missing header returns 401
+    assert client.post("/auth/logout").status_code == status.HTTP_401_UNAUTHORIZED

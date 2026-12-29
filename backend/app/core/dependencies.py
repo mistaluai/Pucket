@@ -199,16 +199,22 @@ def get_experiment_metrics_service(
     return ExperimentMetricsService(uow=uow)
 
 
+def get_bearer_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> str:
+    """Extract the raw Bearer token from the Authorization header."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise UnauthorizedError("Missing or invalid authorization header")
+    return credentials.credentials
+
+
 async def get_current_user(
     request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    token: str = Depends(get_bearer_token),
     auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
 ) -> UserRecord:
     """Resolve the currently authenticated user from the Bearer token."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise UnauthorizedError("Missing or invalid authorization header")
-
-    user = await auth_service.resolve_token(credentials.credentials)
+    user = await auth_service.resolve_token(token)
     request.state.user_id = user.id
     user_id_var.set(str(user.id))
     return user

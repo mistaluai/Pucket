@@ -25,7 +25,7 @@ from app.models.constants import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
 )
-from app.schemas.auth import TokenResponse, UserResponse
+from app.schemas.auth import LogoutResponse, TokenResponse, UserResponse
 from app.services.errors import BadRequestError, ConflictError, UnauthorizedError
 from app.services.validators import normalize_email, validate_email
 
@@ -243,6 +243,30 @@ class AuthService(AuthServiceProtocol, AuthTokenResolverProtocol):
             logger.warning("Token resolution failed: missing or inactive user")
             raise UnauthorizedError("Invalid or expired token")
         return user
+
+    async def logout(self, token: str) -> LogoutResponse:
+        if not isinstance(token, str) or not token.strip():
+            raise UnauthorizedError("Invalid or expired token")
+        token_hash = self._token_hash(token)
+        now = self._clock.now()
+
+        async with self._uow:
+            session = await self._uow.auth.get_by_token_hash(token_hash)
+            if (
+                session is None
+                or session.revoked_at is not None
+                or session.expires_at <= now
+            ):
+                logger.warning("Logout failed: invalid, expired, or revoked token")
+                raise UnauthorizedError("Invalid or expired token")
+            user = await self._uow.auth.get_by_id(session.user_id)
+            if user is None or not user.is_active:
+                logger.warning("Logout failed: missing or inactive user")
+                raise UnauthorizedError("Invalid or expired token")
+            await self._uow.auth.revoke(session.id, revoked_at=now)
+
+        logger.info("User logged out: user_id=%s", user.id)
+        return LogoutResponse()
 
     async def get_me(self, token: str) -> UserResponse:
         return self._public_user(await self.resolve_token(token))

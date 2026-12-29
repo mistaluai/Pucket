@@ -365,3 +365,22 @@ async def test_register_rejects_oversized_email_and_full_name():
 
     assert hasher.hash_calls == 0
     assert hasher.verify_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_active_session_and_rejects_invalid_tokens():
+    service, _, _ = _build_service()
+    await service.register("logout-user@example.com", "securepassword123", "User")
+    token = (
+        await service.login("logout-user@example.com", "securepassword123")
+    ).access_token
+
+    result = await service.logout(token)
+    assert result.status == "logged_out"
+
+    with pytest.raises(UnauthorizedError):
+        await service.resolve_token(token)
+    with pytest.raises(UnauthorizedError):
+        await service.logout(token)
+    with pytest.raises(UnauthorizedError):
+        await service.logout("   ")
