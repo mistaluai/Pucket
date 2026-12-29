@@ -141,7 +141,8 @@ class PromptVersionService(PromptVersionServiceProtocol):
             )
             if prompt.archived:
                 raise ConflictError(
-                    f"Cannot add versions to archived prompt '{prompt_name}'."
+                    f"Cannot add versions to archived prompt '{prompt_name}'.",
+                    code="PROMPT_ARCHIVED",
                 )
 
             try:

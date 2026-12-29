@@ -1,10 +1,15 @@
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status as http_status
+from fastapi import APIRouter, Depends, Header, Query, Response, status as http_status
 
-from app.core.dependencies import get_evaluation_service, require_project_role
+from app.core.dependencies import (
+    get_evaluation_service,
+    require_execution_context,
+    require_project_role,
+)
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
+from app.models.context import ExecutionContext
 from app.schemas.common import CursorPaginatedResponse
 from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
@@ -23,7 +28,6 @@ from app.routers.params import OptionalNonBlankQuery
 router = APIRouter(
     prefix="/projects/{project_id}",
     tags=["evaluations"],
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 
 
@@ -36,6 +40,7 @@ router = APIRouter(
     status_code=http_status.HTTP_201_CREATED,
     summary="Create an evaluation schema",
     description="Creates a new evaluation schema with its initial version (v1).",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def create_evaluation_schema(
     project_id: UUID,
@@ -51,6 +56,7 @@ async def create_evaluation_schema(
     status_code=http_status.HTTP_200_OK,
     summary="List evaluation schemas",
     description="Returns cursor-paginated evaluation schemas for a project.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_evaluation_schemas(
     project_id: UUID,
@@ -73,6 +79,7 @@ async def list_evaluation_schemas(
     status_code=http_status.HTTP_200_OK,
     summary="Get an evaluation schema",
     description="Retrieves an evaluation schema along with its latest fields definition.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def get_evaluation_schema(
     project_id: UUID,
@@ -91,6 +98,7 @@ async def get_evaluation_schema(
         "Renames an evaluation schema and/or updates its fields "
         "(internally creating a new immutable schema version)."
     ),
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def update_evaluation_schema(
     project_id: UUID,
@@ -111,6 +119,7 @@ async def update_evaluation_schema(
     status_code=http_status.HTTP_200_OK,
     summary="Archive an evaluation schema",
     description="Soft-deletes an evaluation schema so historical runs stay intact.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def archive_evaluation_schema(
     project_id: UUID,
@@ -129,6 +138,7 @@ async def archive_evaluation_schema(
         "Clears archived_at so an archived evaluation schema can be updated "
         "and used for new runs again."
     ),
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def restore_evaluation_schema(
     project_id: UUID,
@@ -151,9 +161,21 @@ async def restore_evaluation_schema(
 async def create_run(
     project_id: UUID,
     body: CreateRunRequest,
+    response: Response,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    context: ExecutionContext = Depends(require_execution_context),
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> RunResponse:
-    return await service.create_run(project_id=project_id, request=body)
+    run, created = await service.record_run(
+        project_id=project_id,
+        request=body,
+        context=context,
+        idempotency_key=idempotency_key,
+    )
+    if not created:
+        response.status_code = http_status.HTTP_200_OK
+        response.headers["Idempotent-Replay"] = "true"
+    return run
 
 
 @router.get(
@@ -162,6 +184,7 @@ async def create_run(
     status_code=http_status.HTTP_200_OK,
     summary="List prompt runs",
     description="Returns cursor-paginated prompt runs with optional filters.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def list_runs(
     project_id: UUID,
@@ -196,6 +219,7 @@ async def list_runs(
     status_code=http_status.HTTP_200_OK,
     summary="Get a prompt run",
     description="Retrieves slim run metrics and evaluation scores without the heavy payload.",
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def get_run(
     project_id: UUID,
@@ -214,6 +238,7 @@ async def get_run(
         "Retrieves input_variables and raw_output for a run. "
         "Returns 410 Gone if the payload has expired past retention."
     ),
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
 )
 async def get_run_payload(
     project_id: UUID,

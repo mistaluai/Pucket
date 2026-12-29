@@ -14,6 +14,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.dependencies import (  # noqa: E402
+    get_api_key_repository,
     get_auth_repository,
     get_project_repository,
     get_prompt_repository,
@@ -29,12 +30,14 @@ def reset_mock_repository():
     """Ensure the shared in-memory repositories start clean for every test."""
     get_prompt_repository().reset()
     get_auth_repository().reset()
+    get_api_key_repository().reset()
     get_project_repository().reset()
     get_evaluation_repository().reset()
     get_experiment_repository().reset()
     yield
     get_prompt_repository().reset()
     get_auth_repository().reset()
+    get_api_key_repository().reset()
     get_project_repository().reset()
     get_evaluation_repository().reset()
     get_experiment_repository().reset()

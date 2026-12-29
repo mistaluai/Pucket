@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -75,3 +76,7 @@ class UserResponse(BaseModel):
 class TokenResponse(BaseModel):
     token_type: str = "bearer"
     access_token: str
+
+
+class LogoutResponse(BaseModel):
+    status: Literal["logged_out"] = "logged_out"

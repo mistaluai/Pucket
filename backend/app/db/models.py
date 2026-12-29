@@ -601,3 +601,36 @@ class RunPayload(Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     raw_output: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class RunIdempotencyKey(Base):
+    __tablename__ = "run_idempotency_keys"
+    __table_args__ = (
+        PrimaryKeyConstraint(
+            "project_id",
+            "idempotency_key",
+            name="pk_run_idempotency_keys",
+        ),
+        CheckConstraint(
+            "length(btrim(idempotency_key)) > 0",
+            name="ck_run_idempotency_keys_not_blank",
+        ),
+        CheckConstraint(
+            "length(idempotency_key) <= 128",
+            name="ck_run_idempotency_keys_length",
+        ),
+        Index("ix_run_idempotency_keys_created_at", "created_at"),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    run_id: Mapped[UUID] = mapped_column(UUID_TYPE, nullable=False)
+    run_created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    request_hash: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )

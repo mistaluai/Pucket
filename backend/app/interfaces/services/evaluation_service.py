@@ -1,6 +1,7 @@
 from typing import Optional, Protocol
 from uuid import UUID
 
+from app.models.context import ExecutionContext
 from app.schemas.common import CursorPaginatedResponse
 from app.schemas.evaluations import (
     ArchiveEvaluationSchemaResponse,
@@ -61,7 +62,19 @@ class EvaluationServiceProtocol(Protocol):
         self,
         project_id: UUID,
         request: CreateRunRequest,
+        *,
+        context: ExecutionContext | None = None,
+        idempotency_key: Optional[str] = None,
     ) -> RunResponse: ...
+
+    async def record_run(
+        self,
+        project_id: UUID,
+        request: CreateRunRequest,
+        *,
+        context: ExecutionContext | None = None,
+        idempotency_key: Optional[str] = None,
+    ) -> tuple[RunResponse, bool]: ...
 
     async def list_runs(
         self,

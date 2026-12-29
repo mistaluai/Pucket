@@ -16,6 +16,7 @@ from app.models.experiment import (
     PromptExperimentRecord,
     PromptExperimentVariantRecord,
 )
+from app.repositories.cursor import decode_cursor, encode_cursor
 from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
 from app.repositories.mock.prompt_mock_repository import (
     SEED_REVIEWER_PROMPT_ID,
@@ -240,14 +241,34 @@ class MockExperimentRepository:
             result[exp_id] = variants
         return result
 
-    async def list_experiments(self, project_id: UUID) -> list[PromptExperimentRecord]:
+    async def list_experiments(
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[PromptExperimentRecord], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Experiment limit must be between 1 and 100.")
         records = [
             self._copy_experiment(record)
             for record in self._experiments.values()
             if record.project_id == project_id
         ]
         records.sort(key=lambda record: (record.created_at, record.id))
-        return records
+        if cursor is not None:
+            cursor_ts, cursor_id = decode_cursor(cursor)
+            records = [
+                record
+                for record in records
+                if (record.created_at, record.id) > (cursor_ts, cursor_id)
+            ]
+        has_more = len(records) > limit
+        page = records[:limit]
+        next_cursor = (
+            encode_cursor(page[-1].created_at, page[-1].id) if has_more else None
+        )
+        return page, next_cursor
 
     async def has_running_experiment(self, project_id: UUID, prompt_id: UUID) -> bool:
         return any(

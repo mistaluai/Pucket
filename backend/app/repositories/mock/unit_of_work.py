@@ -1,6 +1,7 @@
 from types import TracebackType
 from typing import Any, Protocol, Self
 
+from app.repositories.mock.api_key_mock_repository import MockApiKeyRepository
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
@@ -23,12 +24,14 @@ class MockUnitOfWork:
         self,
         *,
         auth: MockAuthRepository | None = None,
+        api_keys: MockApiKeyRepository | None = None,
         projects: MockProjectRepository | None = None,
         prompts: MockPromptRepository | None = None,
         evaluations: MockEvaluationRepository | None = None,
         experiments: MockExperimentRepository | None = None,
     ) -> None:
         self._auth = auth
+        self._api_keys = api_keys
         self._projects = projects
         self._prompts = prompts
         self._evaluations = evaluations
@@ -41,6 +44,12 @@ class MockUnitOfWork:
         if self._auth is None:
             raise RuntimeError("Auth repository is not attached to this UnitOfWork.")
         return self._auth
+
+    @property
+    def api_keys(self) -> MockApiKeyRepository:
+        if self._api_keys is None:
+            raise RuntimeError("API key repository is not attached to this UnitOfWork.")
+        return self._api_keys
 
     @property
     def projects(self) -> MockProjectRepository:
@@ -74,6 +83,7 @@ class MockUnitOfWork:
         repos: list[SnapshotableRepository] = []
         for repo in (
             self._auth,
+            self._api_keys,
             self._projects,
             self._prompts,
             self._evaluations,

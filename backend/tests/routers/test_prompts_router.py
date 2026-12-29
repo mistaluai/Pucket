@@ -525,3 +525,69 @@ def test_prompts_routes_enforce_auth_and_membership(client, collab_headers):
         ).status_code
         == status.HTTP_403_FORBIDDEN
     )
+
+
+def test_get_single_prompt_and_restore_lifecycle(client, owner_headers):
+    # GET active prompt with labels
+    active = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/welcome-email", headers=owner_headers
+    )
+    assert active.status_code == status.HTTP_200_OK
+    assert active.json()["name"] == "welcome-email"
+    assert active.json()["archived"] is False
+    assert active.json()["labels"] == {"production": 1}
+
+    # GET archived prompt directly works
+    archived = client.get(
+        f"/projects/{SEED_PROJECT_ID}/prompts/old-archived-prompt",
+        headers=owner_headers,
+    )
+    assert archived.status_code == status.HTTP_200_OK
+    assert archived.json()["archived"] is True
+
+    # Missing prompt -> 404; invalid slug -> 422
+    assert (
+        client.get(
+            f"/projects/{SEED_PROJECT_ID}/prompts/does-not-exist",
+            headers=owner_headers,
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert (
+        client.get(
+            f"/projects/{SEED_PROJECT_ID}/prompts/Bad_Slug!",
+            headers=owner_headers,
+        ).status_code
+        == status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+
+    # Restore archived prompt -> active again and accepts new versions
+    restored = client.post(
+        f"/projects/{SEED_PROJECT_ID}/prompts/old-archived-prompt/restore",
+        headers=owner_headers,
+    )
+    assert restored.status_code == status.HTTP_200_OK
+    assert restored.json()["archived"] is False
+    assert restored.json()["name"] == "old-archived-prompt"
+
+    # Restoring missing prompt -> 404
+    assert (
+        client.post(
+            f"/projects/{SEED_PROJECT_ID}/prompts/missing-prompt/restore",
+            headers=owner_headers,
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+
+    # Specific error codes on archive conflicts
+    active_labels_conflict = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/welcome-email", headers=owner_headers
+    )
+    assert active_labels_conflict.status_code == status.HTTP_409_CONFLICT
+    assert active_labels_conflict.json()["code"] == "PROMPT_HAS_ACTIVE_LABELS"
+
+    running_exp_conflict = client.delete(
+        f"/projects/{SEED_PROJECT_ID}/prompts/code-reviewer", headers=owner_headers
+    )
+    assert running_exp_conflict.status_code == status.HTTP_409_CONFLICT
+    assert running_exp_conflict.json()["code"] == "PROMPT_HAS_RUNNING_EXPERIMENT"

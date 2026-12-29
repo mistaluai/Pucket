@@ -52,6 +52,7 @@ class MockEvaluationRepository:
         self._versions: dict[tuple[UUID, int], EvaluationSchemaVersionRecord] = {}
         self._runs: dict[UUID, RunRecord] = {}
         self._payloads: dict[UUID, RunPayloadRecord] = {}
+        self._idempotency_keys: dict[tuple[UUID, str], tuple[UUID, str | None]] = {}
         self._seed_data()
 
     @staticmethod
@@ -88,6 +89,7 @@ class MockEvaluationRepository:
             evaluation_schema_id=record.evaluation_schema_id,
             evaluation_schema_version=record.evaluation_schema_version,
             api_key_id=record.api_key_id,
+            user_id=record.user_id,
             source=record.source,
             status=record.status,
             error_code=record.error_code,
@@ -115,6 +117,7 @@ class MockEvaluationRepository:
         self._versions.clear()
         self._runs.clear()
         self._payloads.clear()
+        self._idempotency_keys.clear()
         self._seed_data()
 
     def snapshot_state(self) -> dict[str, Any]:
@@ -125,6 +128,7 @@ class MockEvaluationRepository:
                 "versions": self._versions,
                 "runs": self._runs,
                 "payloads": self._payloads,
+                "idempotency_keys": self._idempotency_keys,
             }
         )
 
@@ -135,6 +139,7 @@ class MockEvaluationRepository:
         self._versions = restored["versions"]
         self._runs = restored["runs"]
         self._payloads = restored["payloads"]
+        self._idempotency_keys = restored["idempotency_keys"]
 
     def _create_schema_sync(
         self,
@@ -191,12 +196,15 @@ class MockEvaluationRepository:
         evaluation_schema_id: UUID | None = None,
         evaluation_schema_version: int | None = None,
         api_key_id: UUID | None = None,
+        user_id: UUID | None = None,
         error_code: str | None = None,
         eval_scores: dict[str, Any] | None = None,
         input_variables: dict[str, Any] | None = None,
         raw_output: Any = None,
         run_id: UUID | None = None,
         created_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         if source not in self.VALID_SOURCES:
             raise ValueError(f"Invalid run source '{source}'.")
@@ -225,6 +233,7 @@ class MockEvaluationRepository:
             evaluation_schema_id=evaluation_schema_id,
             evaluation_schema_version=evaluation_schema_version,
             api_key_id=api_key_id,
+            user_id=user_id,
             source=source,
             status=status,
             error_code=error_code,
@@ -235,6 +244,17 @@ class MockEvaluationRepository:
             cost_micros=cost_micros,
             eval_scores=self._copy(eval_scores),
         )
+        if idempotency_key is not None:
+            if not idempotency_key.strip() or len(idempotency_key) > 128:
+                raise ValueError("Invalid idempotency key.")
+            if (project_id, idempotency_key) in self._idempotency_keys:
+                raise DuplicateEntityError(
+                    f"Idempotency key '{idempotency_key}' already exists in project '{project_id}'.",
+                    entity="run_idempotency_key",
+                    field="idempotency_key",
+                    value=idempotency_key,
+                    constraint="pk_run_idempotency_keys",
+                )
         if record.id in self._runs:
             raise DuplicateEntityError(
                 f"Run '{record.id}' already exists.",
@@ -250,6 +270,11 @@ class MockEvaluationRepository:
             input_variables=self._copy(input_variables or {}),
             raw_output=self._copy(raw_output),
         )
+        if idempotency_key is not None:
+            self._idempotency_keys[(project_id, idempotency_key)] = (
+                record.id,
+                request_hash,
+            )
         return self._copy_run(record)
 
     def _seed_data(self) -> None:
@@ -499,12 +524,15 @@ class MockEvaluationRepository:
         evaluation_schema_id: UUID | None = None,
         evaluation_schema_version: int | None = None,
         api_key_id: UUID | None = None,
+        user_id: UUID | None = None,
         error_code: str | None = None,
         eval_scores: dict[str, Any] | None = None,
         input_variables: dict[str, Any] | None = None,
         raw_output: Any = None,
         run_id: UUID | None = None,
         created_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         if self.prompt_repository is not None:
             prompt_version = await self.prompt_repository.get_prompt_version_by_id(
@@ -528,13 +556,28 @@ class MockEvaluationRepository:
             evaluation_schema_id=evaluation_schema_id,
             evaluation_schema_version=evaluation_schema_version,
             api_key_id=api_key_id,
+            user_id=user_id,
             error_code=error_code,
             eval_scores=eval_scores,
             input_variables=input_variables,
             raw_output=raw_output,
             run_id=run_id,
             created_at=created_at,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
         )
+
+    async def get_run_by_idempotency_key(
+        self, project_id: UUID, idempotency_key: str
+    ) -> tuple[RunRecord, str | None] | None:
+        entry = self._idempotency_keys.get((project_id, idempotency_key))
+        if entry is None:
+            return None
+        run_id, request_hash = entry
+        record = self._runs.get(run_id)
+        if record is None or record.project_id != project_id:
+            return None
+        return self._copy_run(record), request_hash
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
         record = self._runs.get(run_id)

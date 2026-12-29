@@ -77,9 +77,11 @@ async def test_experiment_repository_persists_variants_scopes_queries_and_update
         )
         assert updated is not None
         assert updated.status == "running"
-        assert [
-            item.id for item in await uow.experiments.list_experiments(project_id)
-        ] == [experiment.id]
+        listed_experiments, next_cursor = await uow.experiments.list_experiments(
+            project_id
+        )
+        assert [item.id for item in listed_experiments] == [experiment.id]
+        assert next_cursor is None
 
 
 @pytest.mark.asyncio

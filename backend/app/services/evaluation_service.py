@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import logging
 from dataclasses import replace
 from datetime import timedelta
@@ -9,7 +11,12 @@ from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.interfaces.security.auth_security import ClockProtocol
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
-from app.models.constants import VALID_RUN_SOURCES, VALID_RUN_STATUSES
+from app.models.constants import (
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    VALID_RUN_SOURCES,
+    VALID_RUN_STATUSES,
+)
+from app.models.context import ExecutionContext
 from app.models.evaluation import (
     EvaluationSchemaRecord,
     EvaluationSchemaVersionRecord,
@@ -28,7 +35,17 @@ from app.schemas.evaluations import (
     UpdateEvaluationSchemaRequest,
 )
 from app.security.clock import SystemClock
-from app.services.errors import BadRequestError, ConflictError, GoneError, NotFoundError
+from app.services.eval_score_validator import (
+    validate_eval_schema_definition,
+    validate_eval_scores_against_schema,
+)
+from app.services.errors import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    GoneError,
+    NotFoundError,
+)
 from app.services.validators import (
     validate_non_blank_str,
     validate_positive_int,
@@ -70,6 +87,63 @@ class EvaluationService(EvaluationServiceProtocol):
     @staticmethod
     def _validate_schema_version(value: Any) -> int:
         return validate_positive_int(value, "Evaluation schema version")
+
+    @staticmethod
+    def _validate_idempotency_key(value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise BadRequestError(
+                "Idempotency-Key must be a string.",
+                code="INVALID_IDEMPOTENCY_KEY",
+            )
+        if any(not (32 <= ord(ch) <= 126) for ch in value):
+            raise BadRequestError(
+                "Idempotency-Key must contain only printable ASCII characters.",
+                code="INVALID_IDEMPOTENCY_KEY",
+            )
+        cleaned = value.strip()
+        if not cleaned:
+            raise BadRequestError(
+                "Idempotency-Key cannot be blank.",
+                code="INVALID_IDEMPOTENCY_KEY",
+            )
+        if len(cleaned) > MAX_IDEMPOTENCY_KEY_LENGTH:
+            raise BadRequestError(
+                f"Idempotency-Key must be at most {MAX_IDEMPOTENCY_KEY_LENGTH} characters.",
+                code="INVALID_IDEMPOTENCY_KEY",
+            )
+        return cleaned
+
+    @staticmethod
+    def _hash_run_request(request: CreateRunRequest) -> str:
+        """Compute a canonical SHA-256 fingerprint for idempotency conflict checks."""
+        canonical = json.dumps(
+            request.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _resolve_idempotent_replay(
+        existing: RunRecord,
+        stored_hash: Optional[str],
+        request_hash: str,
+        project_id: UUID,
+    ) -> RunResponse:
+        if stored_hash is not None and stored_hash != request_hash:
+            logger.warning(
+                "Idempotency key reused with different payload: project_id=%s run_id=%s",
+                project_id,
+                existing.id,
+            )
+            raise ConflictError(
+                "Idempotency-Key was already used with a different request payload.",
+                code="IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+            )
+        return EvaluationService._to_run_response(existing)
 
     @staticmethod
     def _json_values_equal(left: Any, right: Any) -> bool:
@@ -141,6 +215,7 @@ class EvaluationService(EvaluationServiceProtocol):
             evaluation_schema_id=run.evaluation_schema_id,
             evaluation_schema_version=run.evaluation_schema_version,
             api_key_id=run.api_key_id,
+            user_id=run.user_id,
             source=cast(RunSource, run.source),
             status=cast(RunStatus, run.status),
             error_code=run.error_code,
@@ -156,6 +231,7 @@ class EvaluationService(EvaluationServiceProtocol):
         self, project_id: UUID, request: CreateEvaluationSchemaRequest
     ) -> EvaluationSchemaResponse:
         project_id = validate_uuid(project_id, "Project ID")
+        validate_eval_schema_definition(request.fields)
 
         async with self._uow:
             try:
@@ -242,6 +318,8 @@ class EvaluationService(EvaluationServiceProtocol):
     ) -> EvaluationSchemaResponse:
         project_id = validate_uuid(project_id, "Project ID")
         schema_id = validate_uuid(schema_id, "Schema ID")
+        if request.fields is not None:
+            validate_eval_schema_definition(request.fields)
 
         async with self._uow:
             schema = await self._require_schema(project_id, schema_id)
@@ -359,9 +437,39 @@ class EvaluationService(EvaluationServiceProtocol):
         return response
 
     async def create_run(
-        self, project_id: UUID, request: CreateRunRequest
+        self,
+        project_id: UUID,
+        request: CreateRunRequest,
+        *,
+        context: ExecutionContext | None = None,
+        idempotency_key: Optional[str] = None,
     ) -> RunResponse:
+        response, _ = await self.record_run(
+            project_id=project_id,
+            request=request,
+            context=context,
+            idempotency_key=idempotency_key,
+        )
+        return response
+
+    async def record_run(
+        self,
+        project_id: UUID,
+        request: CreateRunRequest,
+        *,
+        context: ExecutionContext | None = None,
+        idempotency_key: Optional[str] = None,
+    ) -> tuple[RunResponse, bool]:
         project_id = validate_uuid(project_id, "Project ID")
+        if context is not None and context.project_id != project_id:
+            raise ForbiddenError(
+                "Execution context is not authorized for this project.",
+                code="API_KEY_PROJECT_MISMATCH",
+            )
+        normalized_key = self._validate_idempotency_key(idempotency_key)
+        request_hash = (
+            self._hash_run_request(request) if normalized_key is not None else None
+        )
         prompt_version_id = validate_uuid(
             request.prompt_version_id, "Prompt version ID"
         )
@@ -381,6 +489,22 @@ class EvaluationService(EvaluationServiceProtocol):
                 )
 
         async with self._uow:
+            if normalized_key is not None and request_hash is not None:
+                entry = await self._uow.evaluations.get_run_by_idempotency_key(
+                    project_id, normalized_key
+                )
+                if entry is not None:
+                    existing, stored_hash = entry
+                    response = self._resolve_idempotent_replay(
+                        existing, stored_hash, request_hash, project_id
+                    )
+                    logger.info(
+                        "Prompt run idempotent replay: project_id=%s run_id=%s",
+                        project_id,
+                        existing.id,
+                    )
+                    return response, False
+
             prompt_version = await self._uow.prompts.get_prompt_version_by_id(
                 project_id, prompt_version_id
             )
@@ -419,17 +543,23 @@ class EvaluationService(EvaluationServiceProtocol):
                     raise ConflictError(
                         f"Cannot record runs using archived evaluation schema '{schema.id}'."
                     )
-                if schema_version is not None:
-                    version = await self._uow.evaluations.get_schema_version(
-                        project_id, schema.id, schema_version
+                resolved_version = (
+                    schema_version
+                    if schema_version is not None
+                    else schema.latest_version
+                )
+                if schema_version is not None or request.eval_scores is not None:
+                    version_record = await self._uow.evaluations.get_schema_version(
+                        project_id, schema.id, resolved_version
                     )
-                    if version is None:
+                    if version_record is None:
                         raise NotFoundError(
-                            f"Evaluation schema version {schema_version} not found."
+                            f"Evaluation schema version {resolved_version} not found."
                         )
-                    resolved_version = schema_version
-                else:
-                    resolved_version = schema.latest_version
+                    if request.eval_scores is not None:
+                        validate_eval_scores_against_schema(
+                            request.eval_scores, version_record.fields
+                        )
 
             try:
                 run = await self._uow.evaluations.create_run(
@@ -445,14 +575,36 @@ class EvaluationService(EvaluationServiceProtocol):
                     cost_micros=request.cost_micros,
                     evaluation_schema_id=schema_id,
                     evaluation_schema_version=resolved_version,
-                    api_key_id=request.api_key_id,
+                    api_key_id=context.api_key_id if context is not None else None,
+                    user_id=context.user_id if context is not None else None,
                     error_code=request.error_code,
                     eval_scores=request.eval_scores,
                     input_variables=request.input_variables,
                     raw_output=request.raw_output,
                     created_at=self._clock.now(),
+                    idempotency_key=normalized_key,
+                    request_hash=request_hash,
                 )
             except DuplicateEntityError as exc:
+                if (
+                    normalized_key is not None
+                    and request_hash is not None
+                    and exc.constraint == "pk_run_idempotency_keys"
+                ):
+                    entry = await self._uow.evaluations.get_run_by_idempotency_key(
+                        project_id, normalized_key
+                    )
+                    if entry is not None:
+                        existing, stored_hash = entry
+                        response = self._resolve_idempotent_replay(
+                            existing, stored_hash, request_hash, project_id
+                        )
+                        logger.info(
+                            "Prompt run concurrent idempotent replay: project_id=%s run_id=%s",
+                            project_id,
+                            existing.id,
+                        )
+                        return response, False
                 raise ConflictError(str(exc)) from exc
 
         logger.info(
@@ -464,7 +616,7 @@ class EvaluationService(EvaluationServiceProtocol):
             run.source,
             run.model,
         )
-        return self._to_run_response(run)
+        return self._to_run_response(run), True
 
     async def list_runs(
         self,
@@ -556,7 +708,10 @@ class EvaluationService(EvaluationServiceProtocol):
                     project_id,
                     run_id,
                 )
-                raise GoneError(f"Payload for run '{run_id}' has expired.")
+                raise GoneError(
+                    f"Payload for run '{run_id}' has expired.",
+                    code="PAYLOAD_EXPIRED",
+                )
             payload = await self._uow.evaluations.get_run_payload(
                 project_id,
                 run_id,

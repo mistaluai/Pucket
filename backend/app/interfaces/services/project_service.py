@@ -1,7 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
@@ -19,8 +19,12 @@ class ProjectServiceProtocol(Protocol):
     ) -> ProjectResponse: ...
 
     async def list_user_projects(
-        self, user_id: UUID
-    ) -> ListResponse[ProjectResponse]: ...
+        self,
+        user_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> CursorPaginatedResponse[ProjectResponse]: ...
 
     async def get_project(self, project_id: UUID, user_id: UUID) -> ProjectResponse: ...
 
@@ -33,8 +37,13 @@ class ProjectServiceProtocol(Protocol):
     ) -> DeleteProjectResponse: ...
 
     async def list_members(
-        self, project_id: UUID, actor_id: UUID
-    ) -> ListResponse[ProjectMemberResponse]: ...
+        self,
+        project_id: UUID,
+        actor_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> CursorPaginatedResponse[ProjectMemberResponse]: ...
 
     async def add_member(
         self, project_id: UUID, actor_id: UUID, request: AddProjectMemberRequest

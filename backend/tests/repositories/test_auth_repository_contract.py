@@ -227,6 +227,33 @@ class AuthRepositoryContractTests:
         assert persisted_session is not None
         assert persisted_session.revoked_at is None
 
+    @pytest.mark.asyncio
+    async def test_revoke_session_clamps_clock_skew_to_created_at(
+        self,
+        uow_factory: UowFactory,
+    ) -> None:
+        t_created = datetime(2026, 12, 10, 14, 0, tzinfo=timezone.utc)
+        token_hash = _token_hash("clock-skew-session-token")
+        async with uow_factory() as uow:
+            user = await uow.auth.create_user(
+                email="skew@example.com",
+                password_hash="hashed-password",
+                created_at=t_created,
+            )
+            session = await uow.auth.create_session(
+                user_id=user.id,
+                token_hash=token_hash,
+                expires_at=t_created + timedelta(hours=1),
+                created_at=t_created,
+            )
+            await uow.auth.revoke(
+                session.id, revoked_at=t_created - timedelta(seconds=5)
+            )
+            fetched = await uow.auth.get_by_token_hash(token_hash)
+
+        assert fetched is not None
+        assert fetched.revoked_at == t_created
+
 
 class TestMockAuthRepositoryContract(AuthRepositoryContractTests):
     """Run the shared Auth repository contract suite against MockAuthRepository."""

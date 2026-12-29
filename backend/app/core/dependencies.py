@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import Settings, get_settings
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+from app.interfaces.services.api_key_service import ApiKeyServiceProtocol
 from app.interfaces.services.auth_service import AuthServiceProtocol
 from app.interfaces.services.auth_token_resolver import AuthTokenResolverProtocol
 from app.interfaces.services.evaluation_service import EvaluationServiceProtocol
@@ -21,7 +22,10 @@ from app.interfaces.services.prompt_label_service import PromptLabelServiceProto
 from app.interfaces.services.prompt_service import PromptServiceProtocol
 from app.interfaces.services.prompt_version_service import PromptVersionServiceProtocol
 from app.models.auth import UserRecord
+from app.models.constants import API_KEY_PREFIX
+from app.models.context import ExecutionContext
 from app.models.project import ProjectMemberRecord, ProjectRole
+from app.repositories.mock.api_key_mock_repository import MockApiKeyRepository
 from app.repositories.mock.auth_mock_repository import MockAuthRepository
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
@@ -32,8 +36,9 @@ from app.repositories.postgres.unit_of_work import PostgresUnitOfWork
 from app.security.clock import SystemClock
 from app.security.password_hasher import PasswordHasher
 from app.security.token_generator import TokenGenerator
+from app.services.api_key_service import ApiKeyService
 from app.services.auth_service import AuthService
-from app.services.errors import UnauthorizedError
+from app.services.errors import ForbiddenError, UnauthorizedError
 from app.services.evaluation_service import EvaluationService
 from app.services.experiment_service import ExperimentService
 from app.services.experiment_metrics_service import ExperimentMetricsService
@@ -54,6 +59,9 @@ _project_authorizer = ProjectAuthorizer()
 
 _mock_auth_repository = MockAuthRepository()
 _mock_project_repository = MockProjectRepository()
+_mock_api_key_repository = MockApiKeyRepository(
+    project_repository=_mock_project_repository
+)
 _mock_prompt_repository = MockPromptRepository()
 _mock_evaluation_repository = MockEvaluationRepository(
     prompt_repository=_mock_prompt_repository
@@ -74,6 +82,11 @@ def get_app_settings(request: Request) -> Settings:
 def get_auth_repository() -> MockAuthRepository:
     """Return the shared in-memory auth repository instance."""
     return _mock_auth_repository
+
+
+def get_api_key_repository() -> MockApiKeyRepository:
+    """Return the shared in-memory API key repository instance."""
+    return _mock_api_key_repository
 
 
 def get_project_repository() -> MockProjectRepository:
@@ -112,6 +125,7 @@ def get_unit_of_work(request: Request = cast(Request, None)) -> UnitOfWorkProtoc
         return PostgresUnitOfWork(session_factory)
     return MockUnitOfWork(
         auth=_mock_auth_repository,
+        api_keys=_mock_api_key_repository,
         projects=_mock_project_repository,
         prompts=_mock_prompt_repository,
         evaluations=_mock_evaluation_repository,
@@ -137,6 +151,17 @@ def get_auth_token_resolver(
     auth_service: AuthTokenResolverProtocol = Depends(get_auth_service),
 ) -> AuthTokenResolverProtocol:
     return auth_service
+
+
+def get_api_key_service(
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+) -> ApiKeyServiceProtocol:
+    """Return an ApiKeyService bound to the request's UnitOfWork."""
+    return ApiKeyService(
+        uow=uow,
+        key_generator=_token_generator,
+        clock=_system_clock,
+    )
 
 
 def get_project_service(
@@ -199,30 +224,92 @@ def get_experiment_metrics_service(
     return ExperimentMetricsService(uow=uow)
 
 
+def get_bearer_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> str:
+    """Extract the raw Bearer token from the Authorization header."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise UnauthorizedError("Missing or invalid authorization header")
+    return credentials.credentials
+
+
 async def get_current_user(
     request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    token: str = Depends(get_bearer_token),
     auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
 ) -> UserRecord:
     """Resolve the currently authenticated user from the Bearer token."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise UnauthorizedError("Missing or invalid authorization header")
-
-    user = await auth_service.resolve_token(credentials.credentials)
+    user = await auth_service.resolve_token(token)
     request.state.user_id = user.id
     user_id_var.set(str(user.id))
     return user
+
+
+async def require_execution_context(
+    request: Request,
+    project_id: UUID,
+    token: str = Depends(get_bearer_token),
+    auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
+    api_key_service: ApiKeyServiceProtocol = Depends(get_api_key_service),
+    uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
+    authorizer: ProjectAuthorizer = Depends(get_project_authorizer),
+) -> ExecutionContext:
+    """Authorize either a project API key or a collaborator user session."""
+    if token.startswith(API_KEY_PREFIX):
+        api_key = await api_key_service.resolve_api_key(
+            token,
+            expected_project_id=project_id,
+        )
+        request.state.api_key_id = api_key.id
+        return ExecutionContext(
+            actor_type="api_key",
+            actor_id=api_key.id,
+            project_id=project_id,
+            api_key_id=api_key.id,
+        )
+
+    user = await auth_service.resolve_token(token)
+    request.state.user_id = user.id
+    user_id_var.set(str(user.id))
+    await authorizer.authorize(
+        uow=uow,
+        project_id=project_id,
+        actor_id=user.id,
+        min_role=ProjectRole.COLLABORATOR,
+    )
+    return ExecutionContext(
+        actor_type="user",
+        actor_id=user.id,
+        project_id=project_id,
+        user_id=user.id,
+    )
 
 
 def require_project_role(min_role: ProjectRole) -> Callable:
     """Dependency factory enforcing project existence and minimum RBAC role."""
 
     async def _dependency(
+        request: Request,
         project_id: UUID,
-        current_user: UserRecord = Depends(get_current_user),
+        token: str = Depends(get_bearer_token),
+        auth_service: AuthTokenResolverProtocol = Depends(get_auth_token_resolver),
+        api_key_service: ApiKeyServiceProtocol = Depends(get_api_key_service),
         uow: UnitOfWorkProtocol = Depends(get_unit_of_work),
         authorizer: ProjectAuthorizer = Depends(get_project_authorizer),
     ) -> ProjectMemberRecord:
+        if token.startswith(API_KEY_PREFIX):
+            await api_key_service.resolve_api_key(
+                token,
+                expected_project_id=project_id,
+                touch_last_used=False,
+            )
+            raise ForbiddenError(
+                "API keys cannot perform this action.",
+                code="API_KEY_FORBIDDEN",
+            )
+        current_user = await auth_service.resolve_token(token)
+        request.state.user_id = current_user.id
+        user_id_var.set(str(current_user.id))
         _, member = await authorizer.authorize(
             uow=uow,
             project_id=project_id,

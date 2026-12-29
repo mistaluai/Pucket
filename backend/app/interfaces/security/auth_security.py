@@ -12,5 +12,9 @@ class TokenGeneratorProtocol(Protocol):
     def generate(self) -> str: ...
 
 
+class ApiKeyGeneratorProtocol(Protocol):
+    def generate_api_key(self) -> str: ...
+
+
 class ClockProtocol(Protocol):
     def now(self) -> datetime: ...

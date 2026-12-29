@@ -59,7 +59,7 @@ def test_create_and_list_my_projects(client):
     # New user starts with no projects
     empty_resp = client.get("/projects", headers=headers)
     assert empty_resp.status_code == status.HTTP_200_OK
-    assert empty_resp.json() == {"items": []}
+    assert empty_resp.json() == {"items": [], "next_cursor": None}
 
     # Create project -> creator becomes owner
     create_resp = client.post(
@@ -287,3 +287,62 @@ def test_update_project_can_clear_description_and_preserve_omitted_fields(client
     assert clear_desc.status_code == status.HTTP_200_OK
     assert clear_desc.json()["name"] == "Pucket Updated"
     assert clear_desc.json()["description"] is None
+
+
+def test_list_projects_and_members_support_cursor_pagination(client):
+    _, headers = _register_and_login(client, "pager@example.com")
+    created_ids = []
+    for idx in range(3):
+        resp = client.post(
+            "/projects", json={"name": f"Project {idx}"}, headers=headers
+        )
+        assert resp.status_code == status.HTTP_201_CREATED
+        created_ids.append(resp.json()["id"])
+
+    page1 = client.get("/projects", params={"limit": 2}, headers=headers)
+    assert page1.status_code == status.HTTP_200_OK
+    p1 = page1.json()
+    assert len(p1["items"]) == 2
+    assert p1["next_cursor"] is not None
+
+    page2 = client.get(
+        "/projects",
+        params={"limit": 2, "cursor": p1["next_cursor"]},
+        headers=headers,
+    )
+    assert page2.status_code == status.HTTP_200_OK
+    p2 = page2.json()
+    assert len(p2["items"]) == 1
+    assert p2["next_cursor"] is None
+    assert [i["id"] for i in p1["items"] + p2["items"]] == created_ids
+
+    # Bad cursor returns 400 with BAD_REQUEST code
+    bad_cursor = client.get(
+        "/projects", params={"cursor": "not-a-cursor!"}, headers=headers
+    )
+    assert bad_cursor.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_cursor.json()["code"] == "BAD_REQUEST"
+
+    # Members cursor pagination on seeded project (2 seeded members)
+    owner_headers = _auth_header(client, "owner@pucket.dev")
+    m1 = client.get(
+        f"/projects/{SEED_PROJECT_ID}/members",
+        params={"limit": 1},
+        headers=owner_headers,
+    )
+    assert m1.status_code == status.HTTP_200_OK
+    assert len(m1.json()["items"]) == 1
+    assert m1.json()["next_cursor"] is not None
+
+    m2 = client.get(
+        f"/projects/{SEED_PROJECT_ID}/members",
+        params={"limit": 1, "cursor": m1.json()["next_cursor"]},
+        headers=owner_headers,
+    )
+    assert m2.status_code == status.HTTP_200_OK
+    assert len(m2.json()["items"]) == 1
+    assert m2.json()["next_cursor"] is None
+    assert {m1.json()["items"][0]["user_id"], m2.json()["items"][0]["user_id"]} == {
+        str(SEED_OWNER_ID),
+        str(SEED_COLLAB_ID),
+    }

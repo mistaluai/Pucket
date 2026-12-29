@@ -8,7 +8,7 @@ from app.interfaces.security.auth_security import ClockProtocol
 from app.interfaces.services.project_service import ProjectServiceProtocol
 from app.models.project import ProjectRecord
 from app.models.sentinel import UNSET
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.projects import (
     AddProjectMemberRequest,
     CreateProjectRequest,
@@ -104,13 +104,43 @@ class ProjectService(ProjectServiceProtocol):
         logger.info("Project created: project_id=%s owner_id=%s", project.id, owner_id)
         return self._to_project_response(project, ProjectRole.OWNER)
 
-    async def list_user_projects(self, user_id: UUID) -> ListResponse[ProjectResponse]:
+    @staticmethod
+    def _validate_cursor(cursor: str | None) -> str | None:
+        if cursor is not None and (not isinstance(cursor, str) or not cursor):
+            raise BadRequestError("Cursor must be a non-empty string.")
+        return cursor
+
+    @staticmethod
+    def _validate_limit(limit: int) -> int:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 100
+        ):
+            raise BadRequestError("Limit must be between 1 and 100.")
+        return limit
+
+    async def list_user_projects(
+        self,
+        user_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> CursorPaginatedResponse[ProjectResponse]:
         user_id = validate_uuid(user_id, "User ID")
+        cursor = self._validate_cursor(cursor)
+        limit = self._validate_limit(limit)
 
         async with self._uow:
-            pairs = await self._uow.projects.list_projects_for_user(user_id)
-        return ListResponse(
-            items=[self._to_project_response(proj, role) for proj, role in pairs]
+            try:
+                pairs, next_cursor = await self._uow.projects.list_projects_for_user(
+                    user_id, cursor=cursor, limit=limit
+                )
+            except ValueError as exc:
+                raise BadRequestError(str(exc)) from exc
+        return CursorPaginatedResponse(
+            items=[self._to_project_response(proj, role) for proj, role in pairs],
+            next_cursor=next_cursor,
         )
 
     async def get_project(self, project_id: UUID, user_id: UUID) -> ProjectResponse:
@@ -194,10 +224,17 @@ class ProjectService(ProjectServiceProtocol):
         return DeleteProjectResponse(project_id=project_id)
 
     async def list_members(
-        self, project_id: UUID, actor_id: UUID
-    ) -> ListResponse[ProjectMemberResponse]:
+        self,
+        project_id: UUID,
+        actor_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> CursorPaginatedResponse[ProjectMemberResponse]:
         project_id = validate_uuid(project_id, "Project ID")
         actor_id = validate_uuid(actor_id, "Actor ID")
+        cursor = self._validate_cursor(cursor)
+        limit = self._validate_limit(limit)
 
         async with self._uow:
             await self._authorizer.authorize_in_tx(
@@ -206,7 +243,12 @@ class ProjectService(ProjectServiceProtocol):
                 actor_id=actor_id,
                 min_role=ProjectRole.COLLABORATOR,
             )
-            members = await self._uow.projects.list_members(project_id)
+            try:
+                members, next_cursor = await self._uow.projects.list_members(
+                    project_id, cursor=cursor, limit=limit
+                )
+            except ValueError as exc:
+                raise BadRequestError(str(exc)) from exc
             users_by_id = await self._uow.auth.get_by_ids(
                 [member.user_id for member in members]
             )
@@ -224,7 +266,7 @@ class ProjectService(ProjectServiceProtocol):
                         )
                     )
 
-        return ListResponse(items=items)
+        return CursorPaginatedResponse(items=items, next_cursor=next_cursor)
 
     async def add_member(
         self, project_id: UUID, actor_id: UUID, request: AddProjectMemberRequest

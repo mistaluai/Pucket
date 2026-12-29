@@ -43,7 +43,8 @@ class PromptLabelService(PromptLabelServiceProtocol):
 
         if prompt.archived:
             raise ConflictError(
-                f"Cannot manage labels for archived prompt '{prompt_name}'."
+                f"Cannot manage labels for archived prompt '{prompt_name}'.",
+                code="PROMPT_ARCHIVED",
             )
 
         return prompt
@@ -129,7 +130,8 @@ class PromptLabelService(PromptLabelServiceProtocol):
                 project_id, prompt.id, label_value
             ):
                 raise ConflictError(
-                    f"Cannot delete label '{label_value}' while it is used as a fallback by an active experiment."
+                    f"Cannot delete label '{label_value}' while it is used as a fallback by an active experiment.",
+                    code="LABEL_IN_USE",
                 )
 
             deleted = await self._uow.prompts.delete_label(

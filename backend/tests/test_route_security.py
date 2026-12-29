@@ -39,6 +39,7 @@ PUBLIC_ROUTES: frozenset[RouteKey] = frozenset(
 
 AUTHENTICATED_ROUTES: frozenset[RouteKey] = frozenset(
     {
+        ("POST", "/auth/logout"),
         ("GET", "/auth/me"),
         ("POST", "/projects"),
         ("GET", "/projects"),
@@ -51,7 +52,9 @@ PROJECT_COLLABORATOR_ROUTES: frozenset[RouteKey] = frozenset(
         ("GET", "/projects/{project_id}/members"),
         ("POST", "/projects/{project_id}/prompts"),
         ("GET", "/projects/{project_id}/prompts"),
+        ("GET", "/projects/{project_id}/prompts/{prompt_name}"),
         ("DELETE", "/projects/{project_id}/prompts/{prompt_name}"),
+        ("POST", "/projects/{project_id}/prompts/{prompt_name}/restore"),
         ("POST", "/projects/{project_id}/prompts/{prompt_name}/versions"),
         ("GET", "/projects/{project_id}/prompts/{prompt_name}/versions"),
         (
@@ -87,12 +90,35 @@ PROJECT_COLLABORATOR_ROUTES: frozenset[RouteKey] = frozenset(
     }
 )
 
+API_KEY_ALLOWED_ROUTES: frozenset[RouteKey] = frozenset(
+    {
+        ("GET", "/projects/{project_id}/prompts"),
+        ("GET", "/projects/{project_id}/prompts/{prompt_name}"),
+        ("GET", "/projects/{project_id}/prompts/{prompt_name}/versions"),
+        (
+            "GET",
+            "/projects/{project_id}/prompts/{prompt_name}/versions/labels/{label_value}",
+        ),
+        (
+            "GET",
+            "/projects/{project_id}/prompts/{prompt_name}/versions/{version_number}",
+        ),
+        ("POST", "/projects/{project_id}/runs"),
+        ("GET", "/projects/{project_id}/experiments"),
+        ("GET", "/projects/{project_id}/experiments/{experiment_id}"),
+        ("POST", "/projects/{project_id}/experiments/{experiment_id}/resolve"),
+    }
+)
+
 PROJECT_OWNER_ROUTES: frozenset[RouteKey] = frozenset(
     {
         ("PATCH", "/projects/{project_id}"),
         ("DELETE", "/projects/{project_id}"),
         ("POST", "/projects/{project_id}/members"),
         ("DELETE", "/projects/{project_id}/members/{user_id}"),
+        ("POST", "/projects/{project_id}/api-keys"),
+        ("GET", "/projects/{project_id}/api-keys"),
+        ("DELETE", "/projects/{project_id}/api-keys/{api_key_id}"),
     }
 )
 
@@ -159,6 +185,7 @@ def _format_sample_path(path: str) -> str:
         schema_id=str(SEED_EVALUATION_SCHEMA_ID),
         run_id=str(SEED_RUN_IDS[0]),
         experiment_id=str(SEED_EXPERIMENT_ID),
+        api_key_id="99999999-9999-9999-9999-999999999999",
     )
 
 
@@ -276,3 +303,44 @@ def test_all_project_scoped_routes_reject_non_member_and_enforce_owner_role_with
             f"Expected 403 for collaborator on owner-only {method} {path}, "
             f"got {resp.status_code}"
         )
+
+
+def test_api_key_least_privilege_route_matrix(client, owner_headers):
+    assert API_KEY_ALLOWED_ROUTES.issubset(PROJECT_COLLABORATOR_ROUTES)
+
+    created = client.post(
+        f"/projects/{SEED_PROJECT_ID}/api-keys",
+        json={"name": "audit-key"},
+        headers=owner_headers,
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    api_key_headers = {"Authorization": f"Bearer {created.json()['raw_key']}"}
+
+    # Human-only project routes MUST reject a valid API key with 403 API_KEY_FORBIDDEN
+    human_only_project_routes = sorted(PROJECT_SCOPED_ROUTES - API_KEY_ALLOWED_ROUTES)
+    for method, path in human_only_project_routes:
+        resp = client.request(
+            method, _format_sample_path(path), headers=api_key_headers
+        )
+        assert resp.status_code == status.HTTP_403_FORBIDDEN, (
+            f"Expected 403 for API key on human-only {method} {path}, "
+            f"got {resp.status_code}"
+        )
+        assert resp.json()["code"] == "API_KEY_FORBIDDEN"
+
+    # Authenticated non-project routes (/auth/*, /projects) MUST reject API keys with 401
+    for method, path in sorted(AUTHENTICATED_ROUTES):
+        resp = client.request(method, path, headers=api_key_headers)
+        assert (
+            resp.status_code == status.HTTP_401_UNAUTHORIZED
+        ), f"Expected 401 for API key on {method} {path}, got {resp.status_code}"
+
+    # SDK-allowed routes pass auth/authz (not 401 or 403)
+    for method, path in sorted(API_KEY_ALLOWED_ROUTES):
+        resp = client.request(
+            method, _format_sample_path(path), headers=api_key_headers
+        )
+        assert resp.status_code not in (
+            status.HTTP_401_UNAUTHORIZED,
+            status.HTTP_403_FORBIDDEN,
+        ), f"API key unexpectedly denied on {method} {path}: {resp.status_code}"

@@ -123,14 +123,28 @@ class EvaluationRepositoryProtocol(Protocol):
         evaluation_schema_id: UUID | None = None,
         evaluation_schema_version: int | None = None,
         api_key_id: UUID | None = None,
+        user_id: UUID | None = None,
         error_code: str | None = None,
         eval_scores: dict[str, Any] | None = None,
         input_variables: dict[str, Any] | None = None,
         raw_output: Any = None,
         run_id: UUID | None = None,
         created_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
-        """Persist a slim run record alongside its separate payload record."""
+        """Persist a slim run record alongside its separate payload record.
+
+        When idempotency_key is supplied, records (project_id, idempotency_key)
+        atomically in the same transaction and raises DuplicateEntityError with
+        constraint 'pk_run_idempotency_keys' if that key already exists.
+        """
+        ...
+
+    async def get_run_by_idempotency_key(
+        self, project_id: UUID, idempotency_key: str
+    ) -> tuple[RunRecord, str | None] | None:
+        """Retrieve (run, request_hash) for (project_id, idempotency_key), or None."""
         ...
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:

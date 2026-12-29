@@ -104,8 +104,18 @@ class ExperimentRepositoryContractTests:
             )
             assert await uow.experiments.get_experiment(project_id, uuid4()) is None
 
-            listed = await uow.experiments.list_experiments(project_id)
+            listed, listed_cursor = await uow.experiments.list_experiments(project_id)
             assert [item.id for item in listed] == [exp1.id, exp2.id]
+            assert listed_cursor is None
+
+            ep1, ec1 = await uow.experiments.list_experiments(project_id, limit=1)
+            assert [item.id for item in ep1] == [exp1.id]
+            assert ec1 is not None
+            ep2, ec2 = await uow.experiments.list_experiments(
+                project_id, cursor=ec1, limit=1
+            )
+            assert [item.id for item in ep2] == [exp2.id]
+            assert ec2 is None
 
             assert await uow.experiments.get_variants(project_id, exp1.id) == [
                 var_a,
@@ -280,7 +290,7 @@ class ExperimentRepositoryContractTests:
                 raise RuntimeError("abort experiment transaction")
 
         async with uow_factory() as uow:
-            experiments = await uow.experiments.list_experiments(project_id)
+            experiments, _ = await uow.experiments.list_experiments(project_id)
             persisted = await uow.experiments.get_experiment(project_id, baseline.id)
 
         assert [item.id for item in experiments] == [baseline.id]

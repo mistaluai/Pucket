@@ -170,6 +170,26 @@ class PromptService(PromptServiceProtocol):
             assigned_labels,
         )
 
+    async def get_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+    ) -> PromptSummaryResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
+
+        async with self._uow:
+            prompt = await self._uow.prompts.get_prompt(project_id, prompt_name)
+            if prompt is None:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                )
+            labels = await self._uow.prompts.get_labels_for_prompt(
+                project_id, prompt_name
+            )
+
+        return self._to_prompt_summary(prompt, labels)
+
     async def list_prompts(
         self,
         project_id: UUID,
@@ -235,13 +255,15 @@ class PromptService(PromptServiceProtocol):
             )
             if active_labels:
                 raise ConflictError(
-                    f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
+                    f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}",
+                    code="PROMPT_HAS_ACTIVE_LABELS",
                 )
             if await self._uow.experiments.has_running_experiment(
                 project_id, prompt.id
             ):
                 raise ConflictError(
-                    f"Cannot archive prompt '{prompt_name}' while it has a running experiment."
+                    f"Cannot archive prompt '{prompt_name}' while it has a running experiment.",
+                    code="PROMPT_HAS_RUNNING_EXPERIMENT",
                 )
 
             archived_prompt = await self._uow.prompts.archive_prompt(
@@ -269,3 +291,39 @@ class PromptService(PromptServiceProtocol):
             prompt_name=archived_prompt.name,
             archived_at=archived_prompt.archived_at,
         )
+
+    async def restore_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+    ) -> PromptSummaryResponse:
+        project_id = validate_uuid(project_id, "Project ID")
+        prompt_name = validate_slug(prompt_name, "Prompt name")
+
+        async with self._uow:
+            prompt = await self._uow.prompts.get_prompt(
+                project_id, prompt_name, for_update=True
+            )
+            if prompt is None:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                )
+            restored = await self._uow.prompts.restore_prompt(
+                project_id=project_id,
+                prompt_name=prompt_name,
+                updated_at=self._clock.now(),
+            )
+            if restored is None:
+                raise NotFoundError(
+                    f"Prompt '{prompt_name}' not found in project '{project_id}'."
+                )
+            labels = await self._uow.prompts.get_labels_for_prompt(
+                project_id, prompt_name
+            )
+
+        logger.info(
+            "Prompt restored: project_id=%s prompt_name=%s",
+            project_id,
+            prompt_name,
+        )
+        return self._to_prompt_summary(restored, labels)

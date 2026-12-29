@@ -17,6 +17,7 @@ from app.db.models import (
     Prompt,
     PromptVersion,
     Run,
+    RunIdempotencyKey,
     RunPayload,
 )
 from app.interfaces.repositories.evaluation_repository import (
@@ -338,12 +339,15 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
         evaluation_schema_id: UUID | None = None,
         evaluation_schema_version: int | None = None,
         api_key_id: UUID | None = None,
+        user_id: UUID | None = None,
         error_code: str | None = None,
         eval_scores: dict[str, Any] | None = None,
         input_variables: dict[str, Any] | None = None,
         raw_output: Any = None,
         run_id: UUID | None = None,
         created_at: datetime | None = None,
+        idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         if (evaluation_schema_id is None) != (evaluation_schema_version is None):
             raise ValueError(
@@ -382,6 +386,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             evaluation_schema_id=evaluation_schema_id,
             evaluation_schema_version=evaluation_schema_version,
             api_key_id=api_key_id,
+            user_id=user_id,
             source=source,
             status=status,
             error_code=error_code,
@@ -398,14 +403,51 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
             input_variables=copy.deepcopy(input_variables) if input_variables else {},
             raw_output=copy.deepcopy(raw_output),
         )
+        if idempotency_key is not None and (
+            not idempotency_key.strip() or len(idempotency_key) > 128
+        ):
+            raise ValueError("Invalid idempotency key.")
         try:
             await self.session.flush()
             async with self.session.begin_nested():
+                if idempotency_key is not None:
+                    self.session.add(
+                        RunIdempotencyKey(
+                            project_id=project_id,
+                            idempotency_key=idempotency_key,
+                            run_id=run.id,
+                            run_created_at=now,
+                            request_hash=request_hash,
+                            created_at=now,
+                        )
+                    )
+                    # Flush key first so concurrent retries block on the unique PK lock.
+                    await self.session.flush()
                 self.session.add_all([run, payload])
                 await self.session.flush()
         except IntegrityError as exc:
             self._raise_translated_integrity(exc)
         return run_to_record(run)
+
+    async def get_run_by_idempotency_key(
+        self, project_id: UUID, idempotency_key: str
+    ) -> tuple[RunRecord, str | None] | None:
+        key_row = await self.session.get(
+            RunIdempotencyKey,
+            (project_id, idempotency_key),
+        )
+        if key_row is None:
+            return None
+        row = await self.session.scalar(
+            select(Run).where(
+                Run.project_id == project_id,
+                Run.id == key_row.run_id,
+                Run.created_at == key_row.run_created_at,
+            )
+        )
+        if row is None:
+            return None
+        return run_to_record(row), key_row.request_hash
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
         """ID-only lookup; PostgreSQL may scan run partitions without a time hint."""

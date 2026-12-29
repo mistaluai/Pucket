@@ -24,9 +24,13 @@ class ProjectRepositoryProtocol(Protocol):
         ...
 
     async def list_projects_for_user(
-        self, user_id: UUID
-    ) -> list[tuple[ProjectRecord, ProjectRole]]:
-        """Return (project, role) pairs for user_id ordered by (created_at ASC, id ASC)."""
+        self,
+        user_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[tuple[ProjectRecord, ProjectRole]], str | None]:
+        """Return paginated (project, role) pairs for user_id ordered by (created_at ASC, id ASC)."""
         ...
 
     async def update_project(
@@ -68,8 +72,14 @@ class ProjectRepositoryProtocol(Protocol):
         """
         ...
 
-    async def list_members(self, project_id: UUID) -> list[ProjectMemberRecord]:
-        """List memberships in project_id ordered by (joined_at ASC, user_id ASC)."""
+    async def list_members(
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[ProjectMemberRecord], str | None]:
+        """Return paginated memberships in project_id ordered by (joined_at ASC, user_id ASC)."""
         ...
 
     async def remove_member(self, project_id: UUID, user_id: UUID) -> bool:

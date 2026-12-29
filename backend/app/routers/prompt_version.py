@@ -3,6 +3,7 @@ from uuid import UUID
 from app.core.dependencies import (
     get_prompt_comparison_service,
     get_prompt_version_service,
+    require_execution_context,
     require_project_role,
 )
 from fastapi import APIRouter, Depends, Path, Query, status
@@ -68,7 +69,7 @@ async def create_prompt_version(
     status_code=status.HTTP_200_OK,
     summary="List prompt versions",
     description="Returns paginated version history for a prompt.",
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def list_prompt_versions(
     project_id: UUID,
@@ -102,7 +103,7 @@ async def list_prompt_versions(
     status_code=status.HTTP_200_OK,
     summary="Get prompt version by label",
     description="Resolves a label and retrieves its associated prompt version.",
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def get_prompt_version_by_label(
     project_id: UUID,
@@ -150,7 +151,7 @@ async def compare_prompt_versions(
     status_code=status.HTTP_200_OK,
     summary="Get a specific prompt version",
     description="Retrieves a specific immutable version of a prompt.",
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def get_prompt_version(
     project_id: UUID,

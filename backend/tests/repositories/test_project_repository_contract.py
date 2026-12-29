@@ -64,14 +64,30 @@ class ProjectRepositoryContractTests:
             fetched = await uow.projects.get_project(p_first.id)
             missing = await uow.projects.get_project(uuid4())
             owner_membership = await uow.projects.get_member(p_first.id, owner_id)
-            owner_projects = await uow.projects.list_projects_for_user(owner_id)
-            outsider_projects = await uow.projects.list_projects_for_user(other_user_id)
+            owner_projects, owner_cursor = await uow.projects.list_projects_for_user(
+                owner_id
+            )
+            outsider_projects, outsider_cursor = (
+                await uow.projects.list_projects_for_user(other_user_id)
+            )
 
         assert fetched == p_first
         assert missing is None
         assert owner_membership is not None
         assert owner_membership.role == ProjectRole.OWNER
+        assert owner_cursor is None
         assert outsider_projects == []
+        assert outsider_cursor is None
+
+        # Verify cursor pagination across the 3 projects
+        async with uow_factory() as uow:
+            page1, c1 = await uow.projects.list_projects_for_user(owner_id, limit=2)
+            assert len(page1) == 2 and c1 is not None
+            page2, c2 = await uow.projects.list_projects_for_user(
+                owner_id, cursor=c1, limit=2
+            )
+            assert len(page2) == 1 and c2 is None
+        assert [p.id for p, _ in page1 + page2] == [p.id for p, _ in owner_projects]
 
         expected_t2_order = sorted(
             [p_later, p_shared], key=lambda item: (item.created_at, str(item.id))
@@ -163,8 +179,8 @@ class ProjectRepositoryContractTests:
             assert await uow.projects.get_project(project.id) is None
             assert await uow.projects.get_member(project.id, owner_id) is None
             assert await uow.projects.get_member(project.id, collab_id) is None
-            assert await uow.projects.list_members(project.id) == []
-            assert await uow.projects.list_projects_for_user(collab_id) == []
+            assert await uow.projects.list_members(project.id) == ([], None)
+            assert await uow.projects.list_projects_for_user(collab_id) == ([], None)
 
     # --- Memberships CRUD, Ordering & Uniqueness ---
 
@@ -197,7 +213,17 @@ class ProjectRepositoryContractTests:
                 )
 
         async with uow_factory() as uow:
-            members = await uow.projects.list_members(project.id)
+            members, members_cursor = await uow.projects.list_members(project.id)
+            assert members_cursor is None
+            m_page1, mc1 = await uow.projects.list_members(project.id, limit=2)
+            assert len(m_page1) == 2 and mc1 is not None
+            m_page2, mc2 = await uow.projects.list_members(
+                project.id, cursor=mc1, limit=2
+            )
+            assert len(m_page2) == 1 and mc2 is None
+            assert [m.user_id for m in m_page1 + m_page2] == [
+                m.user_id for m in members
+            ]
             fetched = await uow.projects.get_member(project.id, collab_id)
             removed_first = await uow.projects.remove_member(project.id, collab_id)
             removed_again = await uow.projects.remove_member(project.id, collab_id)
@@ -240,9 +266,9 @@ class ProjectRepositoryContractTests:
                 raise RuntimeError("abort project transaction")
 
         async with uow_factory() as uow:
-            projects = await uow.projects.list_projects_for_user(owner_id)
+            projects, _ = await uow.projects.list_projects_for_user(owner_id)
             persisted = await uow.projects.get_project(baseline.id)
-            members = await uow.projects.list_members(baseline.id)
+            members, _ = await uow.projects.list_members(baseline.id)
 
         assert [p.id for p, _ in projects] == [baseline.id]
         assert persisted is not None

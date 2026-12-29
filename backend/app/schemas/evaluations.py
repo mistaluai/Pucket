@@ -124,7 +124,6 @@ class CreateRunRequest(BaseModel):
     evaluation_schema_version: Optional[int] = Field(
         default=None, ge=1, le=PG_INTEGER_MAX
     )
-    api_key_id: Optional[UUID] = None
     error_code: Optional[str] = Field(default=None, max_length=100)
     eval_scores: Optional[Dict[str, Any]] = None
     input_variables: Dict[str, Any] = Field(default_factory=dict)
@@ -212,6 +211,7 @@ class RunResponse(BaseModel):
     evaluation_schema_id: Optional[UUID] = None
     evaluation_schema_version: Optional[int] = None
     api_key_id: Optional[UUID] = None
+    user_id: Optional[UUID] = None
     source: RunSource
     status: RunStatus
     error_code: Optional[str] = None

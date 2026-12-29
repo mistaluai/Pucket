@@ -1,6 +1,7 @@
 from types import TracebackType
 from typing import Protocol, Self
 
+from app.interfaces.repositories.api_key_repository import ApiKeyRepositoryProtocol
 from app.interfaces.repositories.auth_repository import AuthRepositoryProtocol
 from app.interfaces.repositories.evaluation_repository import (
     EvaluationRepositoryProtocol,
@@ -20,6 +21,9 @@ class UnitOfWorkProtocol(Protocol):
 
     @property
     def auth(self) -> AuthRepositoryProtocol: ...
+
+    @property
+    def api_keys(self) -> ApiKeyRepositoryProtocol: ...
 
     @property
     def projects(self) -> ProjectRepositoryProtocol: ...

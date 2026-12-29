@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import exists, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from app.models.experiment import (
     PromptExperimentRecord,
     PromptExperimentVariantRecord,
 )
+from app.repositories.cursor import decode_cursor, encode_cursor
 from app.repositories.postgres.errors import translate_integrity_error
 from app.repositories.postgres.mappers import experiment_to_record, variant_to_record
 
@@ -221,19 +222,47 @@ class PostgresExperimentRepository(ExperimentRepositoryProtocol):
             result.setdefault(row.experiment_id, []).append(variant_to_record(row))
         return result
 
-    async def list_experiments(self, project_id: UUID) -> list[PromptExperimentRecord]:
+    async def list_experiments(
+        self,
+        project_id: UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[PromptExperimentRecord], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Experiment limit must be between 1 and 100.")
+        query = (
+            select(PromptExperiment, Prompt.name)
+            .join(Prompt, Prompt.id == PromptExperiment.prompt_id)
+            .where(
+                PromptExperiment.project_id == project_id,
+                PromptExperiment.deleted_at.is_(None),
+            )
+        )
+        if cursor is not None:
+            cursor_ts, cursor_id = decode_cursor(cursor)
+            query = query.where(
+                or_(
+                    PromptExperiment.created_at > cursor_ts,
+                    and_(
+                        PromptExperiment.created_at == cursor_ts,
+                        PromptExperiment.id > cursor_id,
+                    ),
+                )
+            )
         rows = (
             await self.session.execute(
-                select(PromptExperiment, Prompt.name)
-                .join(Prompt, Prompt.id == PromptExperiment.prompt_id)
-                .where(
-                    PromptExperiment.project_id == project_id,
-                    PromptExperiment.deleted_at.is_(None),
+                query.order_by(PromptExperiment.created_at, PromptExperiment.id).limit(
+                    limit + 1
                 )
-                .order_by(PromptExperiment.created_at, PromptExperiment.id)
             )
         ).all()
-        return [experiment_to_record(row, name) for row, name in rows]
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = (
+            encode_cursor(rows[-1][0].created_at, rows[-1][0].id) if has_more else None
+        )
+        return [experiment_to_record(row, name) for row, name in rows], next_cursor
 
     async def has_running_experiment(self, project_id: UUID, prompt_id: UUID) -> bool:
         result = await self.session.scalar(

@@ -1,17 +1,19 @@
+from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencies import (
     get_experiment_metrics_service,
     get_experiment_service,
+    require_execution_context,
     require_project_role,
 )
 from app.interfaces.services.experiment_metrics_service import (
     ExperimentMetricsServiceProtocol,
 )
 from app.interfaces.services.experiment_service import ExperimentServiceProtocol
-from app.schemas.common import ListResponse
+from app.schemas.common import CursorPaginatedResponse
 from app.schemas.experiments import (
     CreateExperimentRequest,
     ExperimentMetricsResponse,
@@ -44,20 +46,22 @@ async def create_experiment(
 
 @router.get(
     "",
-    response_model=ListResponse[ExperimentResponse],
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    response_model=CursorPaginatedResponse[ExperimentResponse],
+    dependencies=[Depends(require_execution_context)],
 )
 async def list_experiments(
     project_id: UUID,
+    cursor: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
     service: ExperimentServiceProtocol = Depends(get_experiment_service),
-) -> ListResponse[ExperimentResponse]:
-    return await service.list_experiments(project_id)
+) -> CursorPaginatedResponse[ExperimentResponse]:
+    return await service.list_experiments(project_id, cursor=cursor, limit=limit)
 
 
 @router.get(
     "/{experiment_id}",
     response_model=ExperimentResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def get_experiment(
     project_id: UUID,
@@ -84,7 +88,7 @@ async def update_experiment_status(
 @router.post(
     "/{experiment_id}/resolve",
     response_model=ResolvedPromptResponse,
-    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+    dependencies=[Depends(require_execution_context)],
 )
 async def resolve_experiment(
     project_id: UUID,

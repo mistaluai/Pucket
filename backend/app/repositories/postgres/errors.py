@@ -12,6 +12,8 @@ def translate_integrity_error(exc: IntegrityError) -> DuplicateEntityError | Non
     mapping = {
         "uq_users_email": ("user", "email"),
         "uq_sessions_token_hash": ("session", "token_hash"),
+        "uq_api_keys_key_hash": ("api_key", "key_hash"),
+        "uq_api_keys_project_name_live": ("api_key", "name"),
         "project_members_pkey": ("project_member", "user_id"),
         "uq_project_members_project_id_user_id": ("project_member", "user_id"),
         "uq_prompts_project_name_live": ("prompt", "name"),
@@ -25,6 +27,7 @@ def translate_integrity_error(exc: IntegrityError) -> DuplicateEntityError | Non
         ),
         "runs_pkey": ("run", "id"),
         "runs_default_pkey": ("run", "id"),
+        "pk_run_idempotency_keys": ("run_idempotency_key", "idempotency_key"),
     }
     if constraint not in mapping:
         return None

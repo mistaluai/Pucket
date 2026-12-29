@@ -347,7 +347,10 @@ def test_bad_cursor_returns_400(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_schema_cursor.status_code == status.HTTP_400_BAD_REQUEST
-    assert bad_schema_cursor.json() == {"detail": "Invalid pagination cursor."}
+    assert bad_schema_cursor.json() == {
+        "detail": "Invalid pagination cursor.",
+        "code": "BAD_REQUEST",
+    }
 
     bad_run_cursor = client.get(
         f"/projects/{SEED_PROJECT_ID}/runs",
@@ -355,12 +358,17 @@ def test_bad_cursor_returns_400(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_run_cursor.status_code == status.HTTP_400_BAD_REQUEST
-    assert bad_run_cursor.json() == {"detail": "Invalid pagination cursor."}
+    assert bad_run_cursor.json() == {
+        "detail": "Invalid pagination cursor.",
+        "code": "BAD_REQUEST",
+    }
 
 
 def test_router_maps_gone_bad_request_and_not_found_errors(client, owner_headers):
     mock_service = AsyncMock()
-    mock_service.get_run_payload.side_effect = GoneError("Payload expired")
+    mock_service.get_run_payload.side_effect = GoneError(
+        "Payload expired", code="PAYLOAD_EXPIRED"
+    )
     mock_service.list_runs.side_effect = BadRequestError("Malformed cursor")
     mock_service.get_schema.side_effect = NotFoundError("Schema missing")
     app.dependency_overrides[get_evaluation_service] = lambda: mock_service
@@ -370,21 +378,27 @@ def test_router_maps_gone_bad_request_and_not_found_errors(client, owner_headers
         headers=owner_headers,
     )
     assert gone_resp.status_code == status.HTTP_410_GONE
-    assert gone_resp.json() == {"detail": "Payload expired"}
+    assert gone_resp.json() == {
+        "detail": "Payload expired",
+        "code": "PAYLOAD_EXPIRED",
+    }
 
     bad_req_resp = client.get(
         f"/projects/{SEED_PROJECT_ID}/runs",
         headers=owner_headers,
     )
     assert bad_req_resp.status_code == status.HTTP_400_BAD_REQUEST
-    assert bad_req_resp.json() == {"detail": "Malformed cursor"}
+    assert bad_req_resp.json() == {
+        "detail": "Malformed cursor",
+        "code": "BAD_REQUEST",
+    }
 
     not_found_resp = client.get(
         f"/projects/{SEED_PROJECT_ID}/evaluation-schemas/{uuid4()}",
         headers=owner_headers,
     )
     assert not_found_resp.status_code == status.HTTP_404_NOT_FOUND
-    assert not_found_resp.json() == {"detail": "Schema missing"}
+    assert not_found_resp.json() == {"detail": "Schema missing", "code": "NOT_FOUND"}
 
 
 # --- RBAC Enforcement ---
@@ -431,6 +445,118 @@ def test_evaluation_routes_enforce_auth_and_rbac(client, collab_headers):
         client.get(runs_url, headers=outsider_headers).status_code
         == status.HTTP_403_FORBIDDEN
     )
+
+
+def test_create_run_idempotency_key_and_schema_validation(client, owner_headers):
+    schema_url = f"/projects/{SEED_PROJECT_ID}/evaluation-schemas"
+    runs_url = f"/projects/{SEED_PROJECT_ID}/runs"
+
+    # Unsafe / invalid schema definitions are rejected with INVALID_EVALUATION_SCHEMA
+    bad_ref = client.post(
+        schema_url,
+        json={"name": "ssrf-schema", "fields": {"$ref": "http://127.0.0.1/x"}},
+        headers=owner_headers,
+    )
+    assert bad_ref.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_ref.json()["code"] == "INVALID_EVALUATION_SCHEMA"
+
+    bad_pattern = client.post(
+        schema_url,
+        json={
+            "name": "redos-schema",
+            "fields": {"properties": {"note": {"type": "string", "pattern": "(a+)+$"}}},
+        },
+        headers=owner_headers,
+    )
+    assert bad_pattern.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_pattern.json()["code"] == "INVALID_EVALUATION_SCHEMA"
+
+    # Create strict evaluation schema
+    created_schema = client.post(
+        schema_url,
+        json={
+            "name": "strict-quality",
+            "fields": {
+                "type": "object",
+                "required": ["accuracy"],
+                "additionalProperties": False,
+                "properties": {
+                    "accuracy": {"type": "number", "minimum": 0, "maximum": 1}
+                },
+            },
+        },
+        headers=owner_headers,
+    )
+    assert created_schema.status_code == status.HTTP_201_CREATED
+    schema_id = created_schema.json()["id"]
+
+    # Invalid eval_scores rejected with INVALID_EVAL_SCORES
+    invalid_run = client.post(
+        runs_url,
+        json={
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 50,
+            "evaluation_schema_id": schema_id,
+            "eval_scores": {"acuracy": "good"},
+        },
+        headers=owner_headers,
+    )
+    assert invalid_run.status_code == status.HTTP_400_BAD_REQUEST
+    assert invalid_run.json()["code"] == "INVALID_EVAL_SCORES"
+
+    # Blank / overly long / control-char Idempotency-Key rejected
+    base_payload = {
+        "prompt_version_id": str(SEED_WELCOME_V1_ID),
+        "source": "sdk",
+        "status": "success",
+        "model": "gpt-4.1",
+        "latency_ms": 50,
+        "evaluation_schema_id": schema_id,
+        "eval_scores": {"accuracy": 0.91},
+    }
+    for bad_key in ("   ", "a" * 129, "bad\tkey"):
+        bad_resp = client.post(
+            runs_url,
+            json=base_payload,
+            headers={**owner_headers, "Idempotency-Key": bad_key},
+        )
+        assert bad_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert bad_resp.json()["code"] == "INVALID_IDEMPOTENCY_KEY"
+
+    # First call -> 201 Created; replay (even after archiving schema) -> 200 OK
+    first = client.post(
+        runs_url,
+        json=base_payload,
+        headers={**owner_headers, "Idempotency-Key": "run-key-001"},
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert "Idempotent-Replay" not in first.headers
+
+    assert (
+        client.delete(f"{schema_url}/{schema_id}", headers=owner_headers).status_code
+        == status.HTTP_200_OK
+    )
+
+    replay = client.post(
+        runs_url,
+        json=base_payload,
+        headers={**owner_headers, "Idempotency-Key": "run-key-001"},
+    )
+    assert replay.status_code == status.HTTP_200_OK
+    assert replay.headers.get("Idempotent-Replay") == "true"
+    assert replay.json()["id"] == first.json()["id"]
+
+    # Reusing the same Idempotency-Key with a different payload -> 409 mismatch
+    mismatch = client.post(
+        runs_url,
+        json={**base_payload, "latency_ms": 999},
+        headers={**owner_headers, "Idempotency-Key": "run-key-001"},
+    )
+    assert mismatch.status_code == status.HTTP_409_CONFLICT
+    assert mismatch.json()["code"] == "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
 
 
 def test_restore_evaluation_schema_lifecycle_and_rbac(

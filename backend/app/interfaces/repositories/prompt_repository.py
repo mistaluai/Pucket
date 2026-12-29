@@ -54,6 +54,18 @@ class PromptRepositoryProtocol(Protocol):
         """
         ...
 
+    async def restore_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        updated_at: datetime | None = None,
+    ) -> PromptRecord | None:
+        """Idempotently restore an archived prompt, clearing archived/archived_at.
+
+        Preserves updated_at if already active. Returns None if missing.
+        """
+        ...
+
     async def create_prompt_version(
         self,
         project_id: UUID,

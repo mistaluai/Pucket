@@ -147,6 +147,28 @@ class PostgresPromptRepository(PromptRepositoryProtocol):
             await self.session.flush()
         return prompt_to_record(row)
 
+    async def restore_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        updated_at: datetime | None = None,
+    ) -> PromptRecord | None:
+        row = await self._prompt(project_id, prompt_name, lock=True)
+        if row is None:
+            return None
+
+        if row.archived:
+            timestamp = (
+                self._aware(updated_at, "updated_at")
+                if updated_at is not None
+                else datetime.now(timezone.utc)
+            )
+            row.archived = False
+            row.archived_at = None
+            row.updated_at = timestamp
+            await self.session.flush()
+        return prompt_to_record(row)
+
     async def _version_row(
         self,
         project_id: UUID,
