@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { CodeEditor } from '../../../components/ui/CodeEditor'
+import { JsonEditor } from '../../../components/ui/JsonEditor'
 import { SelectMenu } from '../../../components/ui/SelectMenu'
 import type { SelectOption } from '../../../components/ui/SelectMenu'
 import { ApiError } from '../../../lib/api/client'
@@ -811,23 +812,22 @@ export function PromptDetailPage({
                           Format
                         </button>
                       </div>
-                      <textarea
+                      <JsonEditor
                         id={configId}
-                        ref={configRef}
+                        textareaRef={configRef}
                         name="prompt-config"
+                        ariaLabel="Configuration JSON"
                         rows={7}
-                        spellCheck={false}
                         value={configDraft}
-                        onChange={(event) => {
-                          setConfigDraft(event.target.value)
+                        onChange={(nextValue) => {
+                          setConfigDraft(nextValue)
                           if (fieldErrors.config) {
                             setFieldErrors((prev) => ({ ...prev, config: undefined }))
                           }
                         }}
                         placeholder="{}"
-                        aria-invalid={Boolean(fieldErrors.config)}
+                        invalid={Boolean(fieldErrors.config)}
                         disabled={isSaving || isVersionLoading}
-                        className="mono-textarea"
                       />
                       {fieldErrors.config && (
                         <p className="field-error" role="alert">

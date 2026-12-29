@@ -2384,6 +2384,18 @@
   min-height: 140px;
 }
 
+.code-editor__cm-host--json,
+.code-editor--json .code-editor__surface {
+  height: 180px;
+  min-height: 120px;
+}
+
+.code-editor--json.code-editor--compact .code-editor__cm-host--json,
+.code-editor--json.code-editor--compact .code-editor__surface {
+  height: 120px;
+  min-height: 96px;
+}
+
 .cm-template-var {
   padding: 1px 3px;
   border-radius: 3px;
