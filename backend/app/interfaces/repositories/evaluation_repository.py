@@ -130,8 +130,20 @@ class EvaluationRepositoryProtocol(Protocol):
         raw_output: Any = None,
         run_id: UUID | None = None,
         created_at: datetime | None = None,
+        idempotency_key: str | None = None,
     ) -> RunRecord:
-        """Persist a slim run record alongside its separate payload record."""
+        """Persist a slim run record alongside its separate payload record.
+
+        When idempotency_key is supplied, records (project_id, idempotency_key)
+        atomically in the same transaction and raises DuplicateEntityError with
+        constraint 'pk_run_idempotency_keys' if that key already exists.
+        """
+        ...
+
+    async def get_run_by_idempotency_key(
+        self, project_id: UUID, idempotency_key: str
+    ) -> RunRecord | None:
+        """Retrieve a previously recorded run by (project_id, idempotency_key)."""
         ...
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:

@@ -1,9 +1,10 @@
 # Database schema
 
 The database schema is managed with Alembic migrations starting from the
-`0001_initial_schema` baseline followed by incremental revisions (`0002`–`0005`:
+`0001_initial_schema` baseline followed by incremental revisions (`0002`–`0006`:
 `0002_pg_compat`, `0003_run_partition`, `0004_harden_schema`,
-`0005_constraints_fks`) applied in sequence by `alembic upgrade head`. Do not
+`0005_constraints_fks`, `0006_run_idempotency_keys`) applied in sequence by
+`alembic upgrade head`. Do not
 edit already-applied revisions; add new incremental revisions for future schema
 changes.
 

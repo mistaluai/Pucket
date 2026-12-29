@@ -64,7 +64,17 @@ class EvaluationServiceProtocol(Protocol):
         request: CreateRunRequest,
         *,
         context: ExecutionContext | None = None,
+        idempotency_key: Optional[str] = None,
     ) -> RunResponse: ...
+
+    async def record_run(
+        self,
+        project_id: UUID,
+        request: CreateRunRequest,
+        *,
+        context: ExecutionContext | None = None,
+        idempotency_key: Optional[str] = None,
+    ) -> tuple[RunResponse, bool]: ...
 
     async def list_runs(
         self,

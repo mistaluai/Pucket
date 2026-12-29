@@ -27,6 +27,7 @@ def translate_integrity_error(exc: IntegrityError) -> DuplicateEntityError | Non
         ),
         "runs_pkey": ("run", "id"),
         "runs_default_pkey": ("run", "id"),
+        "pk_run_idempotency_keys": ("run_idempotency_key", "idempotency_key"),
     }
     if constraint not in mapping:
         return None

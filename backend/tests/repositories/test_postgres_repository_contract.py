@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.db.models import Run, RunIdempotencyKey, RunPayload
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
+from app.schemas.evaluations import CreateRunRequest
+from app.services.evaluation_service import EvaluationService
 from tests.repositories.postgres_test_support import seed_projects, seed_user_records
 from tests.repositories.test_api_key_repository_contract import (
     ApiKeyRepositoryContractTests,
@@ -118,6 +125,139 @@ class TestPostgresApiKeyRepositoryContract(ApiKeyRepositoryContractTests):
             assert (
                 fetched_key_run is not None and fetched_key_run.api_key_id == api_key.id
             )
+
+    @pytest.mark.asyncio
+    async def test_concurrent_idempotent_create_run_persists_exactly_one_run(
+        self,
+        postgres_db: AsyncEngine,
+        uow_factory: UowFactory,
+        project_id: UUID,
+        other_project_id: UUID,
+        creator_id: UUID,
+    ) -> None:
+        async with uow_factory() as uow:
+            await uow.prompts.create_prompt(project_id, "idem-prompt")
+            version = await uow.prompts.create_prompt_version(
+                project_id, "idem-prompt", "Hello"
+            )
+            await uow.prompts.create_prompt(other_project_id, "idem-prompt-other")
+            other_version = await uow.prompts.create_prompt_version(
+                other_project_id, "idem-prompt-other", "Hello"
+            )
+
+        both_checked = asyncio.Event()
+        arrived = 0
+
+        class _BarrierEvaluations:
+            def __init__(self, inner: object) -> None:
+                self._inner = inner
+
+            async def get_run_by_idempotency_key(self, pid: UUID, key: str) -> object:
+                nonlocal arrived
+                result = await getattr(self._inner, "get_run_by_idempotency_key")(
+                    pid, key
+                )
+                if result is None and arrived < 2:
+                    arrived += 1
+                    if arrived == 2:
+                        both_checked.set()
+                    await asyncio.wait_for(both_checked.wait(), timeout=5.0)
+                return result
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(self._inner, name)
+
+        class _BarrierUoW:
+            def __init__(self, inner: UnitOfWorkProtocol) -> None:
+                self._inner = inner
+
+            @property
+            def evaluations(self) -> object:
+                return _BarrierEvaluations(self._inner.evaluations)
+
+            async def __aenter__(self) -> "_BarrierUoW":
+                await self._inner.__aenter__()
+                return self
+
+            async def __aexit__(self, *args: object) -> None:
+                await self._inner.__aexit__(*args)  # type: ignore[arg-type]
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(self._inner, name)
+
+        req = CreateRunRequest(
+            prompt_version_id=version.id,
+            source="sdk",
+            status="success",
+            model="gpt-4.1",
+            latency_ms=42,
+        )
+        svc1 = EvaluationService(cast(UnitOfWorkProtocol, _BarrierUoW(uow_factory())))
+        svc2 = EvaluationService(cast(UnitOfWorkProtocol, _BarrierUoW(uow_factory())))
+
+        (run1, created1), (run2, created2) = await asyncio.gather(
+            svc1.record_run(project_id, req, idempotency_key="retry-key-1"),
+            svc2.record_run(project_id, req, idempotency_key="retry-key-1"),
+        )
+        assert run1.id == run2.id
+        assert sorted([created1, created2]) == [False, True]
+
+        # Same key in a different project is completely isolated
+        other_svc = EvaluationService(uow_factory())
+        other_run, other_created = await other_svc.record_run(
+            other_project_id,
+            CreateRunRequest(
+                prompt_version_id=other_version.id,
+                source="sdk",
+                status="success",
+                model="gpt-4.1",
+                latency_ms=10,
+            ),
+            idempotency_key="retry-key-1",
+        )
+        assert other_created is True
+        assert other_run.id != run1.id
+
+        # Rolled-back write must not leave behind a dangling idempotency key
+        with pytest.raises(RuntimeError, match="abort-after-key"):
+            async with uow_factory() as uow:
+                await uow.evaluations.create_run(
+                    project_id=project_id,
+                    prompt_version_id=version.id,
+                    source="sdk",
+                    status="success",
+                    model="gpt-4.1",
+                    latency_ms=10,
+                    idempotency_key="rolled-back-key",
+                )
+                raise RuntimeError("abort-after-key")
+        async with uow_factory() as uow:
+            assert (
+                await uow.evaluations.get_run_by_idempotency_key(
+                    project_id, "rolled-back-key"
+                )
+                is None
+            )
+
+        async with postgres_db.connect() as conn:
+            run_count = await conn.scalar(
+                select(func.count())
+                .select_from(Run)
+                .where(Run.project_id == project_id)
+            )
+            payload_count = await conn.scalar(
+                select(func.count())
+                .select_from(RunPayload)
+                .where(RunPayload.run_id == run1.id)
+            )
+            key_count = await conn.scalar(
+                select(func.count())
+                .select_from(RunIdempotencyKey)
+                .where(RunIdempotencyKey.project_id == project_id)
+            )
+        assert run_count == 1
+        assert payload_count == 1
+        assert key_count == 1
 
 
 class TestPostgresProjectRepositoryContract(ProjectRepositoryContractTests):

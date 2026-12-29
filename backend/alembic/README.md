@@ -13,6 +13,8 @@ through incremental revisions applied in sequence by `alembic upgrade head`:
   `prompt_versions` creators, and drop duplicate prompt FK.
 - `0005_constraints_fks`: align CHECK constraint names with `app/db/models.py`
   and add composite `(prompt_id, project_id)` ownership foreign keys.
+- `0006_run_idempotency_keys`: add `run_idempotency_keys` table for atomic
+  per-project `Idempotency-Key` deduplication on partitioned `runs`.
 
 For a clean local database reset:
 

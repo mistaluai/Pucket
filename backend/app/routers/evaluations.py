@@ -1,7 +1,7 @@
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status as http_status
+from fastapi import APIRouter, Depends, Header, Query, Response, status as http_status
 
 from app.core.dependencies import (
     get_evaluation_service,
@@ -161,14 +161,21 @@ async def restore_evaluation_schema(
 async def create_run(
     project_id: UUID,
     body: CreateRunRequest,
+    response: Response,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
     context: ExecutionContext = Depends(require_execution_context),
     service: EvaluationServiceProtocol = Depends(get_evaluation_service),
 ) -> RunResponse:
-    return await service.create_run(
+    run, created = await service.record_run(
         project_id=project_id,
         request=body,
         context=context,
+        idempotency_key=idempotency_key,
     )
+    if not created:
+        response.status_code = http_status.HTTP_200_OK
+        response.headers["Idempotent-Replay"] = "true"
+    return run
 
 
 @router.get(

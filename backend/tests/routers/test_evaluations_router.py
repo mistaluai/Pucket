@@ -447,6 +447,109 @@ def test_evaluation_routes_enforce_auth_and_rbac(client, collab_headers):
     )
 
 
+def test_create_run_idempotency_key_and_schema_validation(client, owner_headers):
+    schema_url = f"/projects/{SEED_PROJECT_ID}/evaluation-schemas"
+    runs_url = f"/projects/{SEED_PROJECT_ID}/runs"
+
+    # Unsafe / invalid schema definitions are rejected with INVALID_EVALUATION_SCHEMA
+    bad_ref = client.post(
+        schema_url,
+        json={"name": "ssrf-schema", "fields": {"$ref": "http://127.0.0.1/x"}},
+        headers=owner_headers,
+    )
+    assert bad_ref.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_ref.json()["code"] == "INVALID_EVALUATION_SCHEMA"
+
+    bad_pattern = client.post(
+        schema_url,
+        json={
+            "name": "redos-schema",
+            "fields": {"properties": {"note": {"type": "string", "pattern": "(a+)+$"}}},
+        },
+        headers=owner_headers,
+    )
+    assert bad_pattern.status_code == status.HTTP_400_BAD_REQUEST
+    assert bad_pattern.json()["code"] == "INVALID_EVALUATION_SCHEMA"
+
+    # Create strict evaluation schema
+    created_schema = client.post(
+        schema_url,
+        json={
+            "name": "strict-quality",
+            "fields": {
+                "type": "object",
+                "required": ["accuracy"],
+                "additionalProperties": False,
+                "properties": {
+                    "accuracy": {"type": "number", "minimum": 0, "maximum": 1}
+                },
+            },
+        },
+        headers=owner_headers,
+    )
+    assert created_schema.status_code == status.HTTP_201_CREATED
+    schema_id = created_schema.json()["id"]
+
+    # Invalid eval_scores rejected with INVALID_EVAL_SCORES
+    invalid_run = client.post(
+        runs_url,
+        json={
+            "prompt_version_id": str(SEED_WELCOME_V1_ID),
+            "source": "sdk",
+            "status": "success",
+            "model": "gpt-4.1",
+            "latency_ms": 50,
+            "evaluation_schema_id": schema_id,
+            "eval_scores": {"acuracy": "good"},
+        },
+        headers=owner_headers,
+    )
+    assert invalid_run.status_code == status.HTTP_400_BAD_REQUEST
+    assert invalid_run.json()["code"] == "INVALID_EVAL_SCORES"
+
+    # Blank / overly long / control-char Idempotency-Key rejected
+    base_payload = {
+        "prompt_version_id": str(SEED_WELCOME_V1_ID),
+        "source": "sdk",
+        "status": "success",
+        "model": "gpt-4.1",
+        "latency_ms": 50,
+        "evaluation_schema_id": schema_id,
+        "eval_scores": {"accuracy": 0.91},
+    }
+    for bad_key in ("   ", "a" * 129, "bad\tkey"):
+        bad_resp = client.post(
+            runs_url,
+            json=base_payload,
+            headers={**owner_headers, "Idempotency-Key": bad_key},
+        )
+        assert bad_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert bad_resp.json()["code"] == "INVALID_IDEMPOTENCY_KEY"
+
+    # First call -> 201 Created; replay (even after archiving schema) -> 200 OK
+    first = client.post(
+        runs_url,
+        json=base_payload,
+        headers={**owner_headers, "Idempotency-Key": "run-key-001"},
+    )
+    assert first.status_code == status.HTTP_201_CREATED
+    assert "Idempotent-Replay" not in first.headers
+
+    assert (
+        client.delete(f"{schema_url}/{schema_id}", headers=owner_headers).status_code
+        == status.HTTP_200_OK
+    )
+
+    replay = client.post(
+        runs_url,
+        json=base_payload,
+        headers={**owner_headers, "Idempotency-Key": "run-key-001"},
+    )
+    assert replay.status_code == status.HTTP_200_OK
+    assert replay.headers.get("Idempotent-Replay") == "true"
+    assert replay.json()["id"] == first.json()["id"]
+
+
 def test_restore_evaluation_schema_lifecycle_and_rbac(
     client, owner_headers, collab_headers, fresh_project_id
 ):
