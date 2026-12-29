@@ -235,13 +235,15 @@ class PromptService(PromptServiceProtocol):
             )
             if active_labels:
                 raise ConflictError(
-                    f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}"
+                    f"Cannot archive prompt '{prompt_name}' because it has active labels: {active_labels}",
+                    code="PROMPT_HAS_ACTIVE_LABELS",
                 )
             if await self._uow.experiments.has_running_experiment(
                 project_id, prompt.id
             ):
                 raise ConflictError(
-                    f"Cannot archive prompt '{prompt_name}' while it has a running experiment."
+                    f"Cannot archive prompt '{prompt_name}' while it has a running experiment.",
+                    code="PROMPT_HAS_RUNNING_EXPERIMENT",
                 )
 
             archived_prompt = await self._uow.prompts.archive_prompt(

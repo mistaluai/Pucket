@@ -99,7 +99,10 @@ def test_register_duplicate_email_returns_409(client):
         json={"email": "DUP@example.com", "password": "anotherpassword"},
     )
     assert second.status_code == status.HTTP_409_CONFLICT
-    assert second.json() == {"detail": "Email already registered"}
+    assert second.json() == {
+        "detail": "Email already registered",
+        "code": "CONFLICT",
+    }
 
 
 @pytest.mark.parametrize(
@@ -215,7 +218,10 @@ def test_login_wrong_password_returns_401(client):
     )
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Invalid email or password"}
+    assert response.json() == {
+        "detail": "Invalid email or password",
+        "code": "UNAUTHORIZED",
+    }
 
 
 def test_login_unknown_email_returns_401(client):
@@ -225,7 +231,10 @@ def test_login_unknown_email_returns_401(client):
     )
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Invalid email or password"}
+    assert response.json() == {
+        "detail": "Invalid email or password",
+        "code": "UNAUTHORIZED",
+    }
 
 
 def test_login_invalid_email_returns_422(client):
@@ -266,7 +275,10 @@ def test_get_me_success(client):
 def test_get_me_missing_header_returns_401(client):
     response = client.get("/auth/me")
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Missing or invalid authorization header"}
+    assert response.json() == {
+        "detail": "Missing or invalid authorization header",
+        "code": "UNAUTHORIZED",
+    }
 
 
 def test_get_me_non_bearer_scheme_returns_401(client):
@@ -277,7 +289,10 @@ def test_get_me_non_bearer_scheme_returns_401(client):
 def test_get_me_invalid_token_returns_401(client):
     response = client.get("/auth/me", headers={"Authorization": "Bearer fake-token"})
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Invalid or expired token"}
+    assert response.json() == {
+        "detail": "Invalid or expired token",
+        "code": "UNAUTHORIZED",
+    }
 
 
 def test_get_me_rejects_expired_token(client):
@@ -306,7 +321,10 @@ def test_get_me_rejects_expired_token(client):
     response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Invalid or expired token"}
+    assert response.json() == {
+        "detail": "Invalid or expired token",
+        "code": "UNAUTHORIZED",
+    }
 
 
 def test_get_me_rejects_revoked_token(client):
@@ -336,7 +354,10 @@ def test_get_me_rejects_revoked_token(client):
     response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Invalid or expired token"}
+    assert response.json() == {
+        "detail": "Invalid or expired token",
+        "code": "UNAUTHORIZED",
+    }
 
 
 # --- Service Error Mapping via Dependency Override ---
@@ -353,7 +374,7 @@ def test_register_propagates_conflict_error_from_service(client):
     )
 
     assert response.status_code == status.HTTP_409_CONFLICT
-    assert response.json() == {"detail": "Duplicate from DB"}
+    assert response.json() == {"detail": "Duplicate from DB", "code": "CONFLICT"}
 
 
 def test_get_me_propagates_unauthorized_error_from_service(client):
@@ -364,7 +385,7 @@ def test_get_me_propagates_unauthorized_error_from_service(client):
     response = client.get("/auth/me", headers={"Authorization": "Bearer any-token"})
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert response.json() == {"detail": "Token revoked"}
+    assert response.json() == {"detail": "Token revoked", "code": "UNAUTHORIZED"}
     mock_service.resolve_token.assert_awaited_once_with("any-token")
 
 
@@ -550,3 +571,4 @@ def test_auth_endpoints_reject_oversized_email_and_full_name(client):
     assert reg_email.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert login_email.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert reg_name.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert reg_name.json()["code"] == "VALIDATION_ERROR"

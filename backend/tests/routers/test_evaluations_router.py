@@ -347,7 +347,10 @@ def test_bad_cursor_returns_400(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_schema_cursor.status_code == status.HTTP_400_BAD_REQUEST
-    assert bad_schema_cursor.json() == {"detail": "Invalid pagination cursor."}
+    assert bad_schema_cursor.json() == {
+        "detail": "Invalid pagination cursor.",
+        "code": "BAD_REQUEST",
+    }
 
     bad_run_cursor = client.get(
         f"/projects/{SEED_PROJECT_ID}/runs",
@@ -355,12 +358,17 @@ def test_bad_cursor_returns_400(client, owner_headers):
         headers=owner_headers,
     )
     assert bad_run_cursor.status_code == status.HTTP_400_BAD_REQUEST
-    assert bad_run_cursor.json() == {"detail": "Invalid pagination cursor."}
+    assert bad_run_cursor.json() == {
+        "detail": "Invalid pagination cursor.",
+        "code": "BAD_REQUEST",
+    }
 
 
 def test_router_maps_gone_bad_request_and_not_found_errors(client, owner_headers):
     mock_service = AsyncMock()
-    mock_service.get_run_payload.side_effect = GoneError("Payload expired")
+    mock_service.get_run_payload.side_effect = GoneError(
+        "Payload expired", code="PAYLOAD_EXPIRED"
+    )
     mock_service.list_runs.side_effect = BadRequestError("Malformed cursor")
     mock_service.get_schema.side_effect = NotFoundError("Schema missing")
     app.dependency_overrides[get_evaluation_service] = lambda: mock_service
@@ -370,21 +378,27 @@ def test_router_maps_gone_bad_request_and_not_found_errors(client, owner_headers
         headers=owner_headers,
     )
     assert gone_resp.status_code == status.HTTP_410_GONE
-    assert gone_resp.json() == {"detail": "Payload expired"}
+    assert gone_resp.json() == {
+        "detail": "Payload expired",
+        "code": "PAYLOAD_EXPIRED",
+    }
 
     bad_req_resp = client.get(
         f"/projects/{SEED_PROJECT_ID}/runs",
         headers=owner_headers,
     )
     assert bad_req_resp.status_code == status.HTTP_400_BAD_REQUEST
-    assert bad_req_resp.json() == {"detail": "Malformed cursor"}
+    assert bad_req_resp.json() == {
+        "detail": "Malformed cursor",
+        "code": "BAD_REQUEST",
+    }
 
     not_found_resp = client.get(
         f"/projects/{SEED_PROJECT_ID}/evaluation-schemas/{uuid4()}",
         headers=owner_headers,
     )
     assert not_found_resp.status_code == status.HTTP_404_NOT_FOUND
-    assert not_found_resp.json() == {"detail": "Schema missing"}
+    assert not_found_resp.json() == {"detail": "Schema missing", "code": "NOT_FOUND"}
 
 
 # --- RBAC Enforcement ---

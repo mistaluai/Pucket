@@ -110,7 +110,10 @@ def test_unhandled_exception_returns_safe_500_and_logs_error(caplog):
             response = test_client.get("/boom", headers={"X-Request-ID": request_id})
 
     assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-    assert response.json() == {"detail": "Internal server error"}
+    assert response.json() == {
+        "detail": "Internal server error",
+        "code": "INTERNAL_ERROR",
+    }
     assert response.headers.get("x-request-id") == request_id
     assert "secret-db-connection-string" not in response.text
     error_records = [

@@ -556,7 +556,10 @@ class EvaluationService(EvaluationServiceProtocol):
                     project_id,
                     run_id,
                 )
-                raise GoneError(f"Payload for run '{run_id}' has expired.")
+                raise GoneError(
+                    f"Payload for run '{run_id}' has expired.",
+                    code="PAYLOAD_EXPIRED",
+                )
             payload = await self._uow.evaluations.get_run_payload(
                 project_id,
                 run_id,

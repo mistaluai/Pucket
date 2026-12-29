@@ -116,7 +116,8 @@ class ExperimentService(ExperimentServiceProtocol):
                 )
             if prompt.archived:
                 raise ConflictError(
-                    "Cannot create an experiment for an archived prompt."
+                    "Cannot create an experiment for an archived prompt.",
+                    code="PROMPT_ARCHIVED",
                 )
 
             versions = []
@@ -241,7 +242,8 @@ class ExperimentService(ExperimentServiceProtocol):
                 )
                 if prompt is None or prompt.archived:
                     raise ConflictError(
-                        "Cannot start an experiment for an archived prompt."
+                        "Cannot start an experiment for an archived prompt.",
+                        code="PROMPT_ARCHIVED",
                     )
                 if len(variants) < 2 or sum(v.traffic_weight for v in variants) != 100:
                     raise ConflictError(
@@ -256,7 +258,8 @@ class ExperimentService(ExperimentServiceProtocol):
             )
             if updated is None:
                 raise ConflictError(
-                    "Experiment status changed concurrently; reload and retry."
+                    "Experiment status changed concurrently; reload and retry.",
+                    code="EXPERIMENT_CONCURRENT_MODIFICATION",
                 )
             logger.info(
                 "Prompt experiment status updated: project_id=%s experiment_id=%s status=%s",

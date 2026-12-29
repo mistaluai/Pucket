@@ -24,6 +24,7 @@ from app.routers.prompts import router as prompts_router
 from app.services.errors import (
     BadRequestError,
     ConflictError,
+    DomainError,
     ForbiddenError,
     GoneError,
     NotFoundError,
@@ -83,7 +84,7 @@ def register_exception_handlers(application: FastAPI) -> None:
         sanitized = _sanitize_non_finite_floats(jsonable_encoder(errors))
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            content={"detail": sanitized},
+            content={"detail": sanitized, "code": "VALIDATION_ERROR"},
         )
 
     application.add_exception_handler(RequestValidationError, _validation_handler)
@@ -109,7 +110,11 @@ def register_exception_handlers(application: FastAPI) -> None:
                     request.url.path,
                     exc,
                 )
-            return JSONResponse(status_code=code, content={"detail": str(exc)})
+            error_code = exc.code if isinstance(exc, DomainError) else "DOMAIN_ERROR"
+            return JSONResponse(
+                status_code=code,
+                content={"detail": str(exc), "code": error_code},
+            )
 
         application.add_exception_handler(exc_class, _handler)
 
@@ -127,7 +132,7 @@ def register_exception_handlers(application: FastAPI) -> None:
         headers = {"X-Request-ID": request_id} if request_id else None
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"detail": "Internal server error"},
+            content={"detail": "Internal server error", "code": "INTERNAL_ERROR"},
             headers=headers,
         )
 
