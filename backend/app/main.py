@@ -63,6 +63,7 @@ def configure_cors(application: FastAPI, settings: Settings | None = None) -> No
         allow_credentials="*" not in cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-ID", "Idempotent-Replay"],
     )
 
 

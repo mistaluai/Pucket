@@ -37,6 +37,9 @@ def test_cors_default_allows_origin_and_preflight(client):
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["access-control-allow-origin"] == "*"
     assert "access-control-allow-credentials" not in response.headers
+    expose_headers = response.headers.get("access-control-expose-headers", "").lower()
+    assert "x-request-id" in expose_headers
+    assert "idempotent-replay" in expose_headers
 
     preflight = client.options(
         "/health",
