@@ -7,7 +7,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import ApiKey
+from app.db.models import ApiKey, Project
 from app.interfaces.repositories.api_key_repository import ApiKeyRepositoryProtocol
 from app.models.api_key import ApiKeyRecord
 from app.repositories.cursor import decode_cursor, encode_cursor
@@ -82,7 +82,9 @@ class PostgresApiKeyRepository(ApiKeyRepositoryProtocol):
 
     async def get_by_key_hash(self, key_hash: str) -> ApiKeyRecord | None:
         row = await self.session.scalar(
-            select(ApiKey).where(ApiKey.key_hash == key_hash)
+            select(ApiKey)
+            .join(Project, Project.id == ApiKey.project_id)
+            .where(ApiKey.key_hash == key_hash, Project.deleted_at.is_(None))
         )
         return api_key_to_record(row) if row is not None else None
 
@@ -142,7 +144,7 @@ class PostgresApiKeyRepository(ApiKeyRepositoryProtocol):
         if row is None:
             return None
         if row.revoked_at is None:
-            row.revoked_at = timestamp
+            row.revoked_at = max(timestamp, row.created_at)
             await self.session.flush()
         return api_key_to_record(row)
 

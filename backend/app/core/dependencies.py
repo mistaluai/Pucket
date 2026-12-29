@@ -58,8 +58,10 @@ _system_clock = SystemClock()
 _project_authorizer = ProjectAuthorizer()
 
 _mock_auth_repository = MockAuthRepository()
-_mock_api_key_repository = MockApiKeyRepository()
 _mock_project_repository = MockProjectRepository()
+_mock_api_key_repository = MockApiKeyRepository(
+    project_repository=_mock_project_repository
+)
 _mock_prompt_repository = MockPromptRepository()
 _mock_evaluation_repository = MockEvaluationRepository(
     prompt_repository=_mock_prompt_repository

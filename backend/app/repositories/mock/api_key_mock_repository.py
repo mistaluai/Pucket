@@ -1,18 +1,27 @@
+from __future__ import annotations
+
 import copy
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.models.api_key import ApiKeyRecord
 from app.repositories.cursor import decode_cursor, encode_cursor
 
+if TYPE_CHECKING:
+    from app.interfaces.repositories.project_repository import ProjectRepositoryProtocol
+
 
 class MockApiKeyRepository:
     """In-memory async implementation of ApiKeyRepositoryProtocol."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        project_repository: ProjectRepositoryProtocol | None = None,
+    ) -> None:
+        self.project_repository = project_repository
         self._keys_by_id: dict[UUID, ApiKeyRecord] = {}
         self._keys_by_hash: dict[str, UUID] = {}
 
@@ -109,7 +118,12 @@ class MockApiKeyRepository:
         if api_key_id is None:
             return None
         record = self._keys_by_id.get(api_key_id)
-        return copy.copy(record) if record is not None else None
+        if record is None:
+            return None
+        if self.project_repository is not None:
+            if await self.project_repository.get_project(record.project_id) is None:
+                return None
+        return copy.copy(record)
 
     async def list_api_keys(
         self,
@@ -159,7 +173,7 @@ class MockApiKeyRepository:
                 if revoked_at is not None
                 else self._now()
             )
-            record = replace(record, revoked_at=timestamp)
+            record = replace(record, revoked_at=max(timestamp, record.created_at))
             self._keys_by_id[api_key_id] = record
         return copy.copy(record)
 

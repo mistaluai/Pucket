@@ -265,10 +265,52 @@ class ApiKeyRepositoryContractTests:
         async with uow_factory() as uow:
             assert await uow.api_keys.get_by_key_hash(key_hash) is None
 
+    @pytest.mark.asyncio
+    async def test_revoke_clamps_clock_skew_and_deleted_project_invalidates_key(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+        creator_id: UUID,
+    ) -> None:
+        created_at = datetime(2026, 12, 16, 15, 0, tzinfo=timezone.utc)
+        key_hash = hash_token(f"pck_key_{uuid4().hex}")
+        async with uow_factory() as uow:
+            created = await uow.api_keys.create_api_key(
+                project_id=project_id,
+                name="skew-key",
+                key_prefix="pck_key_sk01",
+                key_hash=key_hash,
+                created_by=creator_id,
+                created_at=created_at,
+            )
+            assert await uow.api_keys.get_by_key_hash(key_hash) is not None
+            # Revoking with an earlier timestamp must clamp to created_at
+            revoked = await uow.api_keys.revoke(
+                project_id, created.id, revoked_at=created_at - timedelta(minutes=5)
+            )
+            assert revoked is not None
+            assert revoked.revoked_at == created_at
+
+        active_hash = hash_token(f"pck_key_{uuid4().hex}")
+        async with uow_factory() as uow:
+            await uow.api_keys.create_api_key(
+                project_id=project_id,
+                name="live-before-delete",
+                key_prefix="pck_key_dl01",
+                key_hash=active_hash,
+                created_by=creator_id,
+                created_at=created_at,
+            )
+            assert await uow.api_keys.get_by_key_hash(active_hash) is not None
+            assert await uow.projects.delete_project(project_id) is True
+
+        async with uow_factory() as uow:
+            assert await uow.api_keys.get_by_key_hash(active_hash) is None
+
 
 class TestMockApiKeyRepositoryContract(ApiKeyRepositoryContractTests):
     @pytest.fixture()
     def uow_factory(self) -> UowFactory:
-        api_keys = MockApiKeyRepository()
         projects = MockProjectRepository()
+        api_keys = MockApiKeyRepository(project_repository=projects)
         return lambda: MockUnitOfWork(api_keys=api_keys, projects=projects)

@@ -13,6 +13,7 @@ from app.models.constants import (
     API_KEY_DISPLAY_PREFIX_LENGTH,
     API_KEY_LAST_USED_DEBOUNCE_SECONDS,
     API_KEY_PREFIX,
+    MAX_API_KEY_NAME_LENGTH,
 )
 from app.schemas.api_keys import (
     ApiKeyResponse,
@@ -88,6 +89,12 @@ class ApiKeyService(ApiKeyServiceProtocol):
         project_id = validate_uuid(project_id, "Project ID")
         actor_id = validate_uuid(actor_id, "Actor ID")
         name = validate_non_blank_str(request.name, "API key name")
+        if "\x00" in name:
+            raise BadRequestError("API key name must not contain NUL bytes.")
+        if len(name) > MAX_API_KEY_NAME_LENGTH:
+            raise BadRequestError(
+                f"API key name must be at most {MAX_API_KEY_NAME_LENGTH} characters."
+            )
 
         raw_key = self._key_generator.generate_api_key()
         key_prefix = raw_key[:API_KEY_DISPLAY_PREFIX_LENGTH]

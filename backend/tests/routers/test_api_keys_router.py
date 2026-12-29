@@ -112,3 +112,30 @@ def test_run_attribution_uses_verified_context_and_ignores_spoofed_api_key_id(
     )
     assert cross_project.status_code == status.HTTP_403_FORBIDDEN
     assert cross_project.json()["code"] == "API_KEY_PROJECT_MISMATCH"
+
+    # Deleting a project immediately invalidates its API keys
+    deleted_key = client.post(
+        f"/projects/{fresh_project_id}/api-keys",
+        json={"name": "ephemeral-key"},
+        headers=owner_headers,
+    )
+    assert deleted_key.status_code == status.HTTP_201_CREATED
+    ephemeral_headers = {"Authorization": f"Bearer {deleted_key.json()['raw_key']}"}
+    assert (
+        client.get(
+            f"/projects/{fresh_project_id}/prompts", headers=ephemeral_headers
+        ).status_code
+        == status.HTTP_200_OK
+    )
+    assert (
+        client.delete(
+            f"/projects/{fresh_project_id}", headers=owner_headers
+        ).status_code
+        == status.HTTP_200_OK
+    )
+    assert (
+        client.get(
+            f"/projects/{fresh_project_id}/prompts", headers=ephemeral_headers
+        ).status_code
+        == status.HTTP_401_UNAUTHORIZED
+    )

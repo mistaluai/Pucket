@@ -3,13 +3,20 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.constants import API_KEY_DISPLAY_PREFIX_LENGTH, API_KEY_PREFIX
+from app.models.constants import (
+    API_KEY_DISPLAY_PREFIX_LENGTH,
+    API_KEY_PREFIX,
+    MAX_API_KEY_NAME_LENGTH,
+)
 from app.models.context import ExecutionContext
 from app.repositories.mock.api_key_mock_repository import MockApiKeyRepository
 from app.repositories.mock.auth_mock_repository import SEED_OWNER_ID
 from app.repositories.mock.evaluation_mock_repository import MockEvaluationRepository
 from app.repositories.mock.experiment_mock_repository import MockExperimentRepository
-from app.repositories.mock.project_mock_repository import SEED_PROJECT_ID
+from app.repositories.mock.project_mock_repository import (
+    MockProjectRepository,
+    SEED_PROJECT_ID,
+)
 from app.repositories.mock.prompt_mock_repository import (
     MockPromptRepository,
     SEED_WELCOME_V1_ID,
@@ -17,9 +24,10 @@ from app.repositories.mock.prompt_mock_repository import (
 from app.repositories.mock.unit_of_work import MockUnitOfWork
 from app.schemas.api_keys import CreateApiKeyRequest
 from app.schemas.evaluations import CreateRunRequest
-from app.security.token_generator import hash_token
+from app.security.token_generator import TokenGenerator, hash_token
 from app.services.api_key_service import ApiKeyService
 from app.services.errors import (
+    BadRequestError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
@@ -147,6 +155,41 @@ async def test_api_key_lifecycle_hash_storage_and_resolution():
     with pytest.raises(NotFoundError) as nf_exc:
         await service.revoke_api_key(SEED_PROJECT_ID, uuid4())
     assert nf_exc.value.code == "API_KEY_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_api_key_direct_call_validation_and_deleted_project_rejection():
+    projects = MockProjectRepository()
+    repo = MockApiKeyRepository(project_repository=projects)
+    service = ApiKeyService(uow=MockUnitOfWork(api_keys=repo, projects=projects))
+
+    oversized_request = CreateApiKeyRequest.model_construct(
+        name="a" * (MAX_API_KEY_NAME_LENGTH + 1)
+    )
+    with pytest.raises(BadRequestError):
+        await service.create_api_key(SEED_PROJECT_ID, SEED_OWNER_ID, oversized_request)
+
+    nul_request = CreateApiKeyRequest.model_construct(name="bad\x00name")
+    with pytest.raises(BadRequestError):
+        await service.create_api_key(SEED_PROJECT_ID, SEED_OWNER_ID, nul_request)
+
+    created = await service.create_api_key(
+        SEED_PROJECT_ID, SEED_OWNER_ID, CreateApiKeyRequest(name="live-key")
+    )
+    await projects.delete_project(SEED_PROJECT_ID)
+    with pytest.raises(UnauthorizedError) as exc_info:
+        await service.resolve_api_key(
+            created.raw_key, expected_project_id=SEED_PROJECT_ID
+        )
+    assert exc_info.value.code == "INVALID_API_KEY"
+
+
+def test_session_token_generator_avoids_api_key_prefix():
+    generator = TokenGenerator()
+    for _ in range(25):
+        token = generator.generate()
+        assert token.startswith("pck_")
+        assert not token.startswith(API_KEY_PREFIX)
 
 
 @pytest.mark.asyncio
