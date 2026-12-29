@@ -14,6 +14,7 @@ from app.db.models import Run, RunIdempotencyKey, RunPayload
 from app.interfaces.repositories.errors import DuplicateEntityError
 from app.interfaces.repositories.unit_of_work import UnitOfWorkProtocol
 from app.schemas.evaluations import CreateRunRequest
+from app.services.errors import ConflictError
 from app.services.evaluation_service import EvaluationService
 from tests.repositories.postgres_test_support import seed_projects, seed_user_records
 from tests.repositories.test_api_key_repository_contract import (
@@ -201,6 +202,21 @@ class TestPostgresApiKeyRepositoryContract(ApiKeyRepositoryContractTests):
         )
         assert run1.id == run2.id
         assert sorted([created1, created2]) == [False, True]
+
+        # Reusing the same key with a different payload raises ConflictError
+        with pytest.raises(ConflictError) as mismatch_exc:
+            await EvaluationService(uow_factory()).record_run(
+                project_id,
+                CreateRunRequest(
+                    prompt_version_id=version.id,
+                    source="sdk",
+                    status="success",
+                    model="gpt-4.1",
+                    latency_ms=999,
+                ),
+                idempotency_key="retry-key-1",
+            )
+        assert mismatch_exc.value.code == "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
 
         # Same key in a different project is completely isolated
         other_svc = EvaluationService(uow_factory())

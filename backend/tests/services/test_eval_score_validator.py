@@ -127,3 +127,13 @@ def test_validate_eval_scores_supports_additional_properties_subschema():
     with pytest.raises(BadRequestError) as exc_info:
         validate_eval_scores_against_schema({"a": -1}, schema)
     assert exc_info.value.code == "INVALID_EVAL_SCORES"
+
+
+def test_validate_idempotency_key_rejects_non_ascii_control_chars():
+    from app.services.evaluation_service import EvaluationService
+
+    assert EvaluationService._validate_idempotency_key("  run-key-01  ") == "run-key-01"
+    for bad in ("bad\u200bkey", "bad\x85key", "مفتاح", "bad\tkey", "   "):
+        with pytest.raises(BadRequestError) as exc_info:
+            EvaluationService._validate_idempotency_key(bad)
+        assert exc_info.value.code == "INVALID_IDEMPOTENCY_KEY", bad

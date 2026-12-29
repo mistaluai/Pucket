@@ -52,7 +52,7 @@ class MockEvaluationRepository:
         self._versions: dict[tuple[UUID, int], EvaluationSchemaVersionRecord] = {}
         self._runs: dict[UUID, RunRecord] = {}
         self._payloads: dict[UUID, RunPayloadRecord] = {}
-        self._idempotency_keys: dict[tuple[UUID, str], UUID] = {}
+        self._idempotency_keys: dict[tuple[UUID, str], tuple[UUID, str | None]] = {}
         self._seed_data()
 
     @staticmethod
@@ -204,6 +204,7 @@ class MockEvaluationRepository:
         run_id: UUID | None = None,
         created_at: datetime | None = None,
         idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         if source not in self.VALID_SOURCES:
             raise ValueError(f"Invalid run source '{source}'.")
@@ -270,7 +271,10 @@ class MockEvaluationRepository:
             raw_output=self._copy(raw_output),
         )
         if idempotency_key is not None:
-            self._idempotency_keys[(project_id, idempotency_key)] = record.id
+            self._idempotency_keys[(project_id, idempotency_key)] = (
+                record.id,
+                request_hash,
+            )
         return self._copy_run(record)
 
     def _seed_data(self) -> None:
@@ -528,6 +532,7 @@ class MockEvaluationRepository:
         run_id: UUID | None = None,
         created_at: datetime | None = None,
         idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         if self.prompt_repository is not None:
             prompt_version = await self.prompt_repository.get_prompt_version_by_id(
@@ -559,18 +564,20 @@ class MockEvaluationRepository:
             run_id=run_id,
             created_at=created_at,
             idempotency_key=idempotency_key,
+            request_hash=request_hash,
         )
 
     async def get_run_by_idempotency_key(
         self, project_id: UUID, idempotency_key: str
-    ) -> RunRecord | None:
-        run_id = self._idempotency_keys.get((project_id, idempotency_key))
-        if run_id is None:
+    ) -> tuple[RunRecord, str | None] | None:
+        entry = self._idempotency_keys.get((project_id, idempotency_key))
+        if entry is None:
             return None
+        run_id, request_hash = entry
         record = self._runs.get(run_id)
         if record is None or record.project_id != project_id:
             return None
-        return self._copy_run(record)
+        return self._copy_run(record), request_hash
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
         record = self._runs.get(run_id)

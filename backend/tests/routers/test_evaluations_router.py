@@ -549,6 +549,15 @@ def test_create_run_idempotency_key_and_schema_validation(client, owner_headers)
     assert replay.headers.get("Idempotent-Replay") == "true"
     assert replay.json()["id"] == first.json()["id"]
 
+    # Reusing the same Idempotency-Key with a different payload -> 409 mismatch
+    mismatch = client.post(
+        runs_url,
+        json={**base_payload, "latency_ms": 999},
+        headers={**owner_headers, "Idempotency-Key": "run-key-001"},
+    )
+    assert mismatch.status_code == status.HTTP_409_CONFLICT
+    assert mismatch.json()["code"] == "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
+
 
 def test_restore_evaluation_schema_lifecycle_and_rbac(
     client, owner_headers, collab_headers, fresh_project_id

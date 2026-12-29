@@ -630,6 +630,7 @@ class RunIdempotencyKey(Base):
     run_created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    request_hash: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

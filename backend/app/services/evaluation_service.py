@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import logging
 from dataclasses import replace
 from datetime import timedelta
@@ -95,9 +97,9 @@ class EvaluationService(EvaluationServiceProtocol):
                 "Idempotency-Key must be a string.",
                 code="INVALID_IDEMPOTENCY_KEY",
             )
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        if any(not (32 <= ord(ch) <= 126) for ch in value):
             raise BadRequestError(
-                "Idempotency-Key must not contain control characters.",
+                "Idempotency-Key must contain only printable ASCII characters.",
                 code="INVALID_IDEMPOTENCY_KEY",
             )
         cleaned = value.strip()
@@ -112,6 +114,36 @@ class EvaluationService(EvaluationServiceProtocol):
                 code="INVALID_IDEMPOTENCY_KEY",
             )
         return cleaned
+
+    @staticmethod
+    def _hash_run_request(request: CreateRunRequest) -> str:
+        """Compute a canonical SHA-256 fingerprint for idempotency conflict checks."""
+        canonical = json.dumps(
+            request.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _resolve_idempotent_replay(
+        existing: RunRecord,
+        stored_hash: Optional[str],
+        request_hash: str,
+        project_id: UUID,
+    ) -> RunResponse:
+        if stored_hash is not None and stored_hash != request_hash:
+            logger.warning(
+                "Idempotency key reused with different payload: project_id=%s run_id=%s",
+                project_id,
+                existing.id,
+            )
+            raise ConflictError(
+                "Idempotency-Key was already used with a different request payload.",
+                code="IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+            )
+        return EvaluationService._to_run_response(existing)
 
     @staticmethod
     def _json_values_equal(left: Any, right: Any) -> bool:
@@ -435,6 +467,9 @@ class EvaluationService(EvaluationServiceProtocol):
                 code="API_KEY_PROJECT_MISMATCH",
             )
         normalized_key = self._validate_idempotency_key(idempotency_key)
+        request_hash = (
+            self._hash_run_request(request) if normalized_key is not None else None
+        )
         prompt_version_id = validate_uuid(
             request.prompt_version_id, "Prompt version ID"
         )
@@ -454,17 +489,21 @@ class EvaluationService(EvaluationServiceProtocol):
                 )
 
         async with self._uow:
-            if normalized_key is not None:
-                existing = await self._uow.evaluations.get_run_by_idempotency_key(
+            if normalized_key is not None and request_hash is not None:
+                entry = await self._uow.evaluations.get_run_by_idempotency_key(
                     project_id, normalized_key
                 )
-                if existing is not None:
+                if entry is not None:
+                    existing, stored_hash = entry
+                    response = self._resolve_idempotent_replay(
+                        existing, stored_hash, request_hash, project_id
+                    )
                     logger.info(
                         "Prompt run idempotent replay: project_id=%s run_id=%s",
                         project_id,
                         existing.id,
                     )
-                    return self._to_run_response(existing), False
+                    return response, False
 
             prompt_version = await self._uow.prompts.get_prompt_version_by_id(
                 project_id, prompt_version_id
@@ -544,22 +583,28 @@ class EvaluationService(EvaluationServiceProtocol):
                     raw_output=request.raw_output,
                     created_at=self._clock.now(),
                     idempotency_key=normalized_key,
+                    request_hash=request_hash,
                 )
             except DuplicateEntityError as exc:
                 if (
                     normalized_key is not None
+                    and request_hash is not None
                     and exc.constraint == "pk_run_idempotency_keys"
                 ):
-                    existing = await self._uow.evaluations.get_run_by_idempotency_key(
+                    entry = await self._uow.evaluations.get_run_by_idempotency_key(
                         project_id, normalized_key
                     )
-                    if existing is not None:
+                    if entry is not None:
+                        existing, stored_hash = entry
+                        response = self._resolve_idempotent_replay(
+                            existing, stored_hash, request_hash, project_id
+                        )
                         logger.info(
                             "Prompt run concurrent idempotent replay: project_id=%s run_id=%s",
                             project_id,
                             existing.id,
                         )
-                        return self._to_run_response(existing), False
+                        return response, False
                 raise ConflictError(str(exc)) from exc
 
         logger.info(

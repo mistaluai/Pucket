@@ -347,6 +347,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
         run_id: UUID | None = None,
         created_at: datetime | None = None,
         idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         if (evaluation_schema_id is None) != (evaluation_schema_version is None):
             raise ValueError(
@@ -416,6 +417,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                             idempotency_key=idempotency_key,
                             run_id=run.id,
                             run_created_at=now,
+                            request_hash=request_hash,
                             created_at=now,
                         )
                     )
@@ -429,7 +431,7 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
 
     async def get_run_by_idempotency_key(
         self, project_id: UUID, idempotency_key: str
-    ) -> RunRecord | None:
+    ) -> tuple[RunRecord, str | None] | None:
         key_row = await self.session.get(
             RunIdempotencyKey,
             (project_id, idempotency_key),
@@ -443,7 +445,9 @@ class PostgresEvaluationRepository(EvaluationRepositoryProtocol):
                 Run.created_at == key_row.run_created_at,
             )
         )
-        return run_to_record(row) if row is not None else None
+        if row is None:
+            return None
+        return run_to_record(row), key_row.request_hash
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
         """ID-only lookup; PostgreSQL may scan run partitions without a time hint."""

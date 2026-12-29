@@ -131,6 +131,7 @@ class EvaluationRepositoryProtocol(Protocol):
         run_id: UUID | None = None,
         created_at: datetime | None = None,
         idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ) -> RunRecord:
         """Persist a slim run record alongside its separate payload record.
 
@@ -142,8 +143,8 @@ class EvaluationRepositoryProtocol(Protocol):
 
     async def get_run_by_idempotency_key(
         self, project_id: UUID, idempotency_key: str
-    ) -> RunRecord | None:
-        """Retrieve a previously recorded run by (project_id, idempotency_key)."""
+    ) -> tuple[RunRecord, str | None] | None:
+        """Retrieve (run, request_hash) for (project_id, idempotency_key), or None."""
         ...
 
     async def get_run(self, project_id: UUID, run_id: UUID) -> RunRecord | None:
