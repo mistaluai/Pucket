@@ -164,6 +164,7 @@ class MockAuthRepository:
     ) -> None:
         session = self._sessions_by_id.get(session_id)
         if session is not None and session.revoked_at is None:
+            timestamp = revoked_at or self._now()
             self._sessions_by_id[session_id] = replace(
-                session, revoked_at=revoked_at or self._now()
+                session, revoked_at=max(timestamp, session.created_at)
             )

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -124,5 +124,5 @@ class PostgresAuthRepository(AuthRepositoryProtocol):
         await self.session.execute(
             update(Session)
             .where(Session.id == session_id, Session.revoked_at.is_(None))
-            .values(revoked_at=timestamp)
+            .values(revoked_at=func.greatest(timestamp, Session.created_at))
         )
