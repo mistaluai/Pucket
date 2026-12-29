@@ -377,6 +377,29 @@ class MockPromptRepository:
             self._prompts[prompt_id] = record
         return self._copy_prompt(record)
 
+    async def restore_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+        updated_at: datetime | None = None,
+    ) -> PromptRecord | None:
+        """Restore an archived prompt while preserving its version history."""
+        prompt_id = self._prompt_index.get((project_id, prompt_name))
+        if prompt_id is None:
+            return None
+
+        record = self._prompts[prompt_id]
+        if record.archived:
+            timestamp = updated_at or self._now()
+            record = replace(
+                record,
+                archived=False,
+                archived_at=None,
+                updated_at=timestamp,
+            )
+            self._prompts[prompt_id] = record
+        return self._copy_prompt(record)
+
     async def create_prompt_version(
         self,
         project_id: UUID,

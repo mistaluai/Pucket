@@ -22,6 +22,12 @@ class PromptServiceProtocol(Protocol):
         created_by_type: ActorType = "user",
     ) -> PromptResponse: ...
 
+    async def get_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+    ) -> PromptSummaryResponse: ...
+
     async def list_prompts(
         self,
         project_id: UUID,
@@ -35,3 +41,9 @@ class PromptServiceProtocol(Protocol):
         project_id: UUID,
         prompt_name: str,
     ) -> ArchivePromptResponse: ...
+
+    async def restore_prompt(
+        self,
+        project_id: UUID,
+        prompt_name: str,
+    ) -> PromptSummaryResponse: ...

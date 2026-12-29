@@ -521,6 +521,41 @@ class PromptRepositoryContractTests:
                 == 1
             )
 
+    @pytest.mark.asyncio
+    async def test_restore_prompt_clears_archive_state_and_is_idempotent(
+        self,
+        uow_factory: UowFactory,
+        project_id: UUID,
+    ) -> None:
+        from datetime import datetime, timezone
+
+        t1 = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+        t2 = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
+        t3 = datetime(2026, 12, 10, 11, 0, tzinfo=timezone.utc)
+        t4 = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+
+        async with uow_factory() as uow:
+            await uow.prompts.create_prompt(project_id, "restorable", created_at=t1)
+            await uow.prompts.archive_prompt(project_id, "restorable", archived_at=t2)
+
+        async with uow_factory() as uow:
+            assert await uow.prompts.restore_prompt(project_id, "missing") is None
+            restored = await uow.prompts.restore_prompt(
+                project_id, "restorable", updated_at=t3
+            )
+            assert restored is not None
+            assert restored.archived is False
+            assert restored.archived_at is None
+            assert restored.updated_at == t3
+
+            # Restoring an already-active prompt preserves updated_at
+            noop = await uow.prompts.restore_prompt(
+                project_id, "restorable", updated_at=t4
+            )
+            assert noop is not None
+            assert noop.archived is False
+            assert noop.updated_at == t3
+
 
 class TestMockPromptRepositoryContract(PromptRepositoryContractTests):
     """Run the shared Prompt repository contract suite against MockPromptRepository."""

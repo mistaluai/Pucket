@@ -52,7 +52,9 @@ PROJECT_COLLABORATOR_ROUTES: frozenset[RouteKey] = frozenset(
         ("GET", "/projects/{project_id}/members"),
         ("POST", "/projects/{project_id}/prompts"),
         ("GET", "/projects/{project_id}/prompts"),
+        ("GET", "/projects/{project_id}/prompts/{prompt_name}"),
         ("DELETE", "/projects/{project_id}/prompts/{prompt_name}"),
+        ("POST", "/projects/{project_id}/prompts/{prompt_name}/restore"),
         ("POST", "/projects/{project_id}/prompts/{prompt_name}/versions"),
         ("GET", "/projects/{project_id}/prompts/{prompt_name}/versions"),
         (

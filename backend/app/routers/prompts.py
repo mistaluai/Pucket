@@ -61,6 +61,20 @@ async def list_prompts(
     )
 
 
+@router.get(
+    "/{prompt_name}",
+    status_code=status.HTTP_200_OK,
+    response_model=PromptSummaryResponse,
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+)
+async def get_prompt(
+    project_id: UUID,
+    prompt_name: SlugPath,
+    service: PromptServiceProtocol = Depends(get_prompt_service),
+) -> PromptSummaryResponse:
+    return await service.get_prompt(project_id=project_id, prompt_name=prompt_name)
+
+
 @router.delete(
     "/{prompt_name}",
     status_code=status.HTTP_200_OK,
@@ -73,3 +87,17 @@ async def archive_prompt(
     service: PromptServiceProtocol = Depends(get_prompt_service),
 ) -> ArchivePromptResponse:
     return await service.archive_prompt(project_id=project_id, prompt_name=prompt_name)
+
+
+@router.post(
+    "/{prompt_name}/restore",
+    status_code=status.HTTP_200_OK,
+    response_model=PromptSummaryResponse,
+    dependencies=[Depends(require_project_role(ProjectRole.COLLABORATOR))],
+)
+async def restore_prompt(
+    project_id: UUID,
+    prompt_name: SlugPath,
+    service: PromptServiceProtocol = Depends(get_prompt_service),
+) -> PromptSummaryResponse:
+    return await service.restore_prompt(project_id=project_id, prompt_name=prompt_name)
