@@ -1,6 +1,14 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
+import { Suspense, lazy, useState } from 'react'
+import type { RefObject } from 'react'
+import { FallbackCodeTextarea } from './FallbackCodeTextarea'
 import { MarkdownPreview } from './MarkdownPreview'
+
+const LazyMarkdownCodeMirror = lazy(() =>
+  import('./MarkdownCodeMirror').then((m) => ({ default: m.MarkdownCodeMirror })),
+)
+
+const isJsdom =
+  typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('jsdom')
 
 type CodeEditorProps = {
   id: string
@@ -28,45 +36,19 @@ export function CodeEditor({
   textareaRef,
 }: CodeEditorProps) {
   const [mode, setMode] = useState<'write' | 'preview'>('write')
-  const internalRef = useRef<HTMLTextAreaElement>(null)
-  const gutterRef = useRef<HTMLDivElement>(null)
 
-  const resolvedRef = textareaRef ?? internalRef
-
-  const lineCount = useMemo(() => {
-    if (!value) return 1
-    return value.split('\n').length
-  }, [value])
-
-  const lineNumbers = useMemo(
-    () => Array.from({ length: lineCount }, (_, index) => index + 1),
-    [lineCount],
-  )
-
-  const syncScroll = useCallback(() => {
-    const el = resolvedRef.current
-    if (!el || !gutterRef.current) return
-    gutterRef.current.scrollTop = el.scrollTop
-  }, [resolvedRef])
-
-  const handleKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.key === 'Tab' && !event.shiftKey) {
-        event.preventDefault()
-        const el = event.currentTarget
-        const start = el.selectionStart
-        const end = el.selectionEnd
-        const nextValue = `${value.slice(0, start)}  ${value.slice(end)}`
-        onChange(nextValue)
-        requestAnimationFrame(() => {
-          el.selectionStart = start + 2
-          el.selectionEnd = start + 2
-        })
-      } else if (event.key === 'Escape') {
-        event.currentTarget.blur()
-      }
-    },
-    [value, onChange],
+  const fallback = (
+    <FallbackCodeTextarea
+      id={id}
+      name={name}
+      value={value}
+      onChange={onChange}
+      placeholder={placeholder}
+      disabled={disabled}
+      invalid={invalid}
+      rows={rows}
+      textareaRef={textareaRef}
+    />
   )
 
   return (
@@ -98,33 +80,21 @@ export function CodeEditor({
       </div>
 
       {mode === 'write' ? (
-        <div className="code-editor__surface">
-          <div className="code-editor__gutter" ref={gutterRef} aria-hidden="true">
-            {lineNumbers.map((num) => (
-              <span key={num} className="code-editor__line-num tabular-nums">
-                {num}
-              </span>
-            ))}
-          </div>
-          <textarea
-            id={id}
-            ref={resolvedRef}
-            name={name}
-            rows={rows}
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="off"
-            autoCorrect="off"
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={handleKeyDown}
-            onScroll={syncScroll}
-            placeholder={placeholder}
-            aria-invalid={invalid}
-            disabled={disabled}
-            className="code-editor__textarea"
-          />
-        </div>
+        isJsdom ? (
+          fallback
+        ) : (
+          <Suspense fallback={fallback}>
+            <LazyMarkdownCodeMirror
+              id={id}
+              value={value}
+              onChange={onChange}
+              placeholder={placeholder}
+              disabled={disabled}
+              invalid={invalid}
+              textareaRef={textareaRef}
+            />
+          </Suspense>
+        )
       ) : (
         <div className="code-editor__preview-wrap">
           <MarkdownPreview content={value} />

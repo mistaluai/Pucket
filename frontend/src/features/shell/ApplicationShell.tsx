@@ -862,7 +862,7 @@ function ShellContent({
               onClick={() => setPaletteOpen(true)}
             >
               <Icon name="search" />
-              <span>Search sections…</span>
+              <span>Jump to section…</span>
               <kbd>⌘ K</kbd>
             </button>
             <ThemeToggle />

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CodeEditor } from '../../../components/ui/CodeEditor'
+import { JsonEditor } from '../../../components/ui/JsonEditor'
 import { ApiError } from '../../../lib/api/client'
 import { useAuth } from '../../auth/AuthContext'
 import { readSessionToken } from '../../auth/sessionStorage'
@@ -331,23 +332,23 @@ export function CreatePromptDialog({
               <label htmlFor={configId}>
                 Configuration JSON <span className="optional-label">(optional)</span>
               </label>
-              <textarea
+              <JsonEditor
                 id={configId}
-                ref={configRef}
+                textareaRef={configRef}
                 name="prompt-config"
+                ariaLabel="Configuration JSON"
                 rows={4}
-                spellCheck={false}
+                compact
                 value={configInput}
-                onChange={(event) => {
-                  setConfigInput(event.target.value)
+                onChange={(nextValue) => {
+                  setConfigInput(nextValue)
                   if (fieldErrors.config) {
                     setFieldErrors((prev) => ({ ...prev, config: undefined }))
                   }
                 }}
                 placeholder='{"model": "gpt-4o", "temperature": 0.2}…'
-                aria-invalid={Boolean(fieldErrors.config)}
+                invalid={Boolean(fieldErrors.config)}
                 disabled={isSubmitting}
-                className="mono-textarea"
               />
               {fieldErrors.config && (
                 <p className="field-error" role="alert">
