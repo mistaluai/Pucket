@@ -40,6 +40,16 @@ const PromptDetailPage = lazy(() =>
     default: m.PromptDetailPage,
   })),
 )
+const EvaluationsPage = lazy(() =>
+  import('../evaluations/components/EvaluationsPage').then((m) => ({
+    default: m.EvaluationsPage,
+  })),
+)
+const EvaluationDetailPage = lazy(() =>
+  import('../evaluations/components/EvaluationDetailPage').then((m) => ({
+    default: m.EvaluationDetailPage,
+  })),
+)
 
 type IconName =
   | 'grid'
@@ -101,6 +111,11 @@ function getSegment(path: string): string {
 
 function getPromptName(path: string): string | null {
   const match = path.match(/^\/projects\/[^/]+\/prompts\/([^/]+)$/)
+  return match ? decodeURIComponent(match[1]) : null
+}
+
+function getEvaluationSchemaId(path: string): string | null {
+  const match = path.match(/^\/projects\/[^/]+\/evaluations\/([^/]+)$/)
   return match ? decodeURIComponent(match[1]) : null
 }
 
@@ -740,6 +755,7 @@ function ShellContent({
   const isProjectsIndex = path === '/projects'
   const segment = getSegment(path)
   const promptName = getPromptName(path)
+  const evaluationSchemaId = getEvaluationSchemaId(path)
   const knownRoute = navItems.some((item) => item.segment === segment)
 
   useEffect(() => {
@@ -764,7 +780,8 @@ function ShellContent({
     path === '/' ||
     isProjectsIndex ||
     /^\/projects\/[^/]+(?:\/[^/]+)?$/.test(path) ||
-    /^\/projects\/[^/]+\/prompts\/[^/]+$/.test(path)
+    /^\/projects\/[^/]+\/prompts\/[^/]+$/.test(path) ||
+    /^\/projects\/[^/]+\/evaluations\/[^/]+$/.test(path)
 
   const headerContext = isProjectsIndex ? (
     'Projects'
@@ -806,6 +823,18 @@ function ShellContent({
         )
       }
       return <PromptsPage projectId={projectId} project={activeProject} />
+    }
+    if (segment === 'evaluations') {
+      if (evaluationSchemaId) {
+        return (
+          <EvaluationDetailPage
+            projectId={projectId}
+            schemaId={evaluationSchemaId}
+            project={activeProject}
+          />
+        )
+      }
+      return <EvaluationsPage projectId={projectId} project={activeProject} />
     }
     if (!isLoading && !activeProject) {
       return <ProjectOverviewPage projectId={projectId} fallbackProject={null} />
